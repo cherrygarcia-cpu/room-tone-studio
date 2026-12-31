@@ -75,6 +75,10 @@ The room starts as clean open ground, and the mix is always held still in the ci
 
 **Console faders** turn the level without bending the pitch: a sound pulled nearer or further by a fader arrives at its new distance too slowly to be heard as a Doppler slide.
 
+**Effects** (top bar): standard effects, each done with a real thing in the room — copies (doubling, chorus, a choir of one, a backing pair), echoes (slapback, a valley echo, tape echo), rooms (gated reverb, a hall behind), movement (flanger, phaser, rotary speaker, auto-pan, stutter), tone (telephone, old radio, megaphone, under water, distant) and dirt (distortion, overdrive). They stack: press as many as you like; taking one off lays the rest on again. Below them, each effect by hand, with every effect that is on shown together. In the headset, pinch both hands (or squeeze both grips) in the air with a sound chosen and pull them apart or together to open or close its filter.
+
+**Tips › ? › Hear it done:** a tour of 42 stops. A sound is made here from nothing, then something is done to it: the effects every mixer knows, the same done with things in the room, the unusual (sand blowing round the drums, a fan, a revolving door, snow), and what only a room like this can do (every pitch in its own place, a sound behind you or under the floor, as big as a mountain). Each stop says what you hear and how it is done, and has Plain to hear it without. End the tour and your session comes back; Keep this keeps the stop.
+
 ## Moving round the room
 
 - **N, or Walk only:** nothing in the room can be chosen or lit up, so the keys and the mouse only ever move you. The desk still works.

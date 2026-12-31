@@ -37838,9 +37838,9 @@ void main() {
         }
       }
     }
-    const air = new Mesh((round2 ? round2.clone() : new BoxGeometry(1, 1, 1)).scale(0.985, 0.98, 0.985), new MeshBasicMaterial({ color, transparent: true, opacity: 0.05, blending: AdditiveBlending, depthWrite: false, side: BackSide }));
-    g.add(air);
-    g.userData.air = air;
+    const air2 = new Mesh((round2 ? round2.clone() : new BoxGeometry(1, 1, 1)).scale(0.985, 0.98, 0.985), new MeshBasicMaterial({ color, transparent: true, opacity: 0.05, blending: AdditiveBlending, depthWrite: false, side: BackSide }));
+    g.add(air2);
+    g.userData.air = air2;
     return g;
   };
   var propKey = (p) => PROPS[p.type].kind === "pocket" ? [p.type, p.room, p.shape, Math.round((p.baffles ?? 0) * 16), p.open.toFixed(2), p.density.toFixed(2)].join() : p.type;
@@ -37863,7 +37863,7 @@ void main() {
     const mat2 = new PointsMaterial({ color: P4.color, size: P4.grain, map: DOT, transparent: true, opacity: P4.soft ? 0.22 : P4.glint ? 0.95 : 0.85, depthWrite: false, sizeAttenuation: true, blending: P4.glint ? AdditiveBlending : NormalBlending });
     const pts = new Points(geo, mat2);
     pts.frustumCulled = false;
-    const TAU7 = Math.PI * 2;
+    const TAU8 = Math.PI * 2;
     g.userData.drift = (q, t) => {
       const sc = q.scatter ?? 0.5, wind = q.wind ?? 0.4, blow = q.form === "Blowing", pat = q.pattern ?? (blow ? "Drift" : "Cloud"), shown = Math.max(40, Math.round(n * Math.min(1, 0.15 + (q.density ?? 0.6) * 0.85)));
       geo.setDrawRange(0, shown);
@@ -37872,14 +37872,14 @@ void main() {
         const u = seeds[i * 4], v = seeds[i * 4 + 1], w = seeds[i * 4 + 2], z = seeds[i * 4 + 3], j = (z - 0.5) * sc;
         let x = 0, y = 0, d = 0;
         if (!blow) {
-          const breathe = Math.sin(t * 0.6 + u * TAU7) * 0.012;
+          const breathe = Math.sin(t * 0.6 + u * TAU8) * 0.012;
           if (pat === "Ring") {
-            const a = u * TAU7 + t * 0.03, r = 0.36 + j * 0.25;
+            const a = u * TAU8 + t * 0.03, r = 0.36 + j * 0.25;
             x = Math.cos(a) * r;
             d = Math.sin(a) * r;
             y = (v - 0.5) * 0.08 * (1 + sc * 4);
           } else if (pat === "Spiral") {
-            const a = u * TAU7 * 3 + t * 0.05, r = 0.12 + u * 0.28;
+            const a = u * TAU8 * 3 + t * 0.05, r = 0.12 + u * 0.28;
             x = Math.cos(a) * r;
             d = Math.sin(a) * r;
             y = u - 0.5;
@@ -37888,7 +37888,7 @@ void main() {
             y = (v - 0.5) * 0.9;
             d = Math.sin(u * 9 + t * 0.4) * 0.05 + j * 0.3;
           } else if (pat === "Column") {
-            const a = u * TAU7, r = Math.sqrt(v) * (0.08 + sc * 0.3);
+            const a = u * TAU8, r = Math.sqrt(v) * (0.08 + sc * 0.3);
             x = Math.cos(a) * r;
             d = Math.sin(a) * r;
             y = w - 0.5;
@@ -37897,7 +37897,7 @@ void main() {
             d = v - 0.5;
             y = Math.sin(u * 12 + t * 0.8) * Math.cos(v * 9 + t * 0.5) * 0.18 + j * 0.2;
           } else {
-            const r = Math.cbrt(v) * (0.18 + sc * 0.32), a = u * TAU7, b = Math.acos(2 * w - 1);
+            const r = Math.cbrt(v) * (0.18 + sc * 0.32), a = u * TAU8, b = Math.acos(2 * w - 1);
             x = r * Math.sin(b) * Math.cos(a);
             y = r * Math.cos(b);
             d = r * Math.sin(b) * Math.sin(a);
@@ -37907,7 +37907,7 @@ void main() {
         } else {
           const go = t * wind;
           if (pat === "Swirl") {
-            const r = 0.05 + v * 0.42, a = u * TAU7 + go * 1.2 / (r + 0.15);
+            const r = 0.05 + v * 0.42, a = u * TAU8 + go * 1.2 / (r + 0.15);
             x = Math.cos(a) * r;
             d = Math.sin(a) * r;
             y = (w - 0.5) * 0.9 + Math.sin(a * 2) * 0.04;
@@ -37917,13 +37917,13 @@ void main() {
             y = (v - 0.5) * 0.8 + Math.sin(s2 * 9 + go) * 0.05;
             d = (w - 0.5) * 0.9;
           } else if (pat === "Figure eight") {
-            const s2 = (u + go * 0.05) * TAU7, k = 1 / (1 + Math.sin(s2) ** 2);
+            const s2 = (u + go * 0.05) * TAU8, k = 1 / (1 + Math.sin(s2) ** 2);
             x = 0.42 * Math.cos(s2) * k;
             d = 0.42 * Math.sin(s2) * Math.cos(s2) * k;
             y = (v - 0.5) * 0.5;
           } else if (pat === "Rising") {
             y = frac(v + go * 0.08) - 0.5;
-            const a = u * TAU7 + y * 6;
+            const a = u * TAU8 + y * 6;
             x = Math.cos(a) * (0.1 + w * 0.3);
             d = Math.sin(a) * (0.1 + w * 0.3);
           } else if (pat === "Falling") {
@@ -38232,10 +38232,10 @@ void main() {
     floor2.position.y = -12.1;
     floor2.receiveShadow = true;
     g.add(floor2);
-    for (const [r, h, color, seed2] of [[260, 16, "#8a9c86", 1], [330, 30, "#a3b5bd", 5], [400, 52, "#bccbd8", 9]]) {
+    for (const [r, h, color, seed3] of [[260, 16, "#8a9c86", 1], [330, 30, "#a3b5bd", 5], [400, 52, "#bccbd8", 9]]) {
       const n = 180, v = [], idx = [];
       for (let i = 0; i <= n; i++) {
-        const a = i / n * Math.PI * 2, y = h * (0.45 + 0.55 * Math.abs(lump(Math.cos(a) * 3, seed2, Math.sin(a) * 3)) + 0.16 * lump(Math.cos(a) * 11, seed2, Math.sin(a) * 11));
+        const a = i / n * Math.PI * 2, y = h * (0.45 + 0.55 * Math.abs(lump(Math.cos(a) * 3, seed3, Math.sin(a) * 3)) + 0.16 * lump(Math.cos(a) * 11, seed3, Math.sin(a) * 11));
         v.push(Math.cos(a) * r, -14, Math.sin(a) * r, Math.cos(a) * r, y, Math.sin(a) * r);
         if (i) {
           const k = i * 2;
@@ -39636,14 +39636,14 @@ void main() {
     };
     const rows = [{ t: "note", text: w ? `${K2.say[0].toUpperCase()}${K2.say.slice(1)}.` : "Copies of this sound, each with its own place and moment. Press one; press it again to send them home." }];
     if (w) {
-      const beat2 = 60 / (app.scene.bpm || 120);
+      const beat3 = 60 / (app.scene.bpm || 120);
       rows.push(S3("loud", "How loud they are", -24, 12, (v) => v < -23.5 ? "barely there" : Math.abs(v) < 0.3 ? K2.raw ? "as they would be" : "together, as loud as the sound" : `${v > 0 ? "+" : ""}${v.toFixed(1)} dB`, { mid: 1 }));
       if (K2.n[1] !== K2.n[2]) {
         rows.push(S3("n", K2.walls ? "How many bounces" : "How many", K2.n[1], K2.n[2], (v) => `${Math.round(v)}`));
       }
       if (K2.path) {
-        rows.push(S3("gap", "Time between them", 0.02, 0.5, (v) => `${Math.round(v * 1e3)} ms`, { log: 1 }), { t: "buttons", opts: [["1/32", 0.125], ["1/16", 0.25], ["1/8", 0.5], ["1/4", 1]].filter(([, k]) => beat2 * k <= 0.5).map(([name, k]) => ({ name, on: Math.abs(w.gap - beat2 * k) < 2e-3, do: () => {
-          w.gap = beat2 * k;
+        rows.push(S3("gap", "Time between them", 0.02, 0.5, (v) => `${Math.round(v * 1e3)} ms`, { log: 1 }), { t: "buttons", opts: [["1/32", 0.125], ["1/16", 0.25], ["1/8", 0.5], ["1/4", 1]].filter(([, k]) => beat3 * k <= 0.5).map(([name, k]) => ({ name, on: Math.abs(w.gap - beat3 * k) < 2e-3, do: () => {
+          w.gap = beat3 * k;
         } })) }, { t: "read", label: "trail", get: () => {
           const s2 = w.gap * Math.round(w.n), l = leadOf(w);
           return K2.ahead ? `Begins ${l.toFixed(1)} s early, so the near one still lands on the beat.${s2 * (K2.both ? 0.5 : 1) > LEAD + 0.01 ? ` ${LEAD} s is the most it can begin early; the first ones share a start.` : ""}` : `Dies away over ${s2.toFixed(1)} s.`;
@@ -40262,15 +40262,15 @@ void main() {
     }, opts: MIXES.map((m) => ({ v: m.name, name: m.name, say: `${m.say[0].toUpperCase()}${m.say.slice(1)}. Sets places, room, desk and every sound.` })) });
     const groups = [...new Set(PACKS.map((p) => p.group))], away2 = [];
     for (const g of groups) {
-      const list = PACKS.filter((p) => p.group === g), here = list.length ? members(app, list[0]) : [];
-      if (!here.length) {
+      const list = PACKS.filter((p) => p.group === g), here2 = list.length ? members(app, list[0]) : [];
+      if (!here2.length) {
         away2.push(g.toLowerCase());
         continue;
       }
-      rows.push({ t: "choice", label: `${g}: ${here.map((o) => o.name).join(", ")}`, get: () => here.find((o) => list.some((p) => p.name === o.pack))?.pack ?? null, set: (v) => {
+      rows.push({ t: "choice", label: `${g}: ${here2.map((o) => o.name).join(", ")}`, get: () => here2.find((o) => list.some((p) => p.name === o.pack))?.pack ?? null, set: (v) => {
         const p = list.find((p2) => p2.name === v);
-        if (here.some((o) => o.pack === v)) {
-          here.forEach((o) => {
+        if (here2.some((o) => o.pack === v)) {
+          here2.forEach((o) => {
             if (o.pack === v) {
               bare(app, o);
             }
@@ -42440,12 +42440,12 @@ void main() {
         return;
       }
       R4.t = Math.max(R4.t, t);
-      const here = /* @__PURE__ */ new Set();
+      const here2 = /* @__PURE__ */ new Set();
       for (const [h, vol, sweep, quick, ...notes] of list) {
         if (h === 9) {
           continue;
         }
-        here.add(h);
+        here2.add(h);
         const was = R4.last.get(h);
         if (was && t - was[0] < 0.024 && notes.length + 5 === was.length && notes.every((n, i) => Math.abs(n - was[i + 5]) < 0.3)) {
           continue;
@@ -42458,7 +42458,7 @@ void main() {
         R4.last.set(h, e);
       }
       for (const [h, was] of R4.last) {
-        if (!here.has(h) && was.length > 5) {
+        if (!here2.has(h) && was.length > 5) {
           const e = [t, h, 0, was[3], 0];
           R4.pass.push(e);
           R4.last.set(h, e);
@@ -42766,10 +42766,10 @@ void main() {
           this.text(noteName(m), L - 10, y(m) + 6, root ? 19 : 15, root ? "#ffd98c" : "#a9b4c8", "right");
         }
       }
-      const beat2 = 60 / (this.app.scene.bpm || 120);
-      for (let k = Math.ceil((t - LOOK * NOW) / beat2); k * beat2 < t + LOOK * (1 - NOW); k++) {
+      const beat3 = 60 / (this.app.scene.bpm || 120);
+      for (let k = Math.ceil((t - LOOK * NOW) / beat3); k * beat3 < t + LOOK * (1 - NOW); k++) {
         g.fillStyle = k % 4 ? "rgba(255,255,255,.05)" : "rgba(255,255,255,.16)";
-        g.fillRect(x(k * beat2), top, k % 4 ? 1 : 2, bot - top);
+        g.fillRect(x(k * beat3), top, k % 4 ? 1 : 2, bot - top);
       }
       const thick = Math.max(5, Math.min(17, row2 * 0.8)), bar = (q0, q1, m0, m1, vol, sweep, alpha) => {
         const X0 = Math.max(L, x(q0)), X1 = Math.min(W2, x(q1));
@@ -44447,8 +44447,8 @@ void main() {
       };
       g.fillStyle = "#223038";
       g.fillRect(0, 0, w, h);
-      const beat2 = this.beat, rows = this.rows, floor2 = BAR + RULE;
-      const every = [0.25, 0.5, 1, 4, 8, 16, 32, 64, 128, 256].find((n) => n * beat2 * this.px >= 13) ?? 512, label2 = [1, 4, 8, 16, 32, 64, 128, 256].find((n) => n * beat2 * this.px >= 54) ?? 512;
+      const beat3 = this.beat, rows = this.rows, floor2 = BAR + RULE;
+      const every = [0.25, 0.5, 1, 4, 8, 16, 32, 64, 128, 256].find((n) => n * beat3 * this.px >= 13) ?? 512, label2 = [1, 4, 8, 16, 32, 64, 128, 256].find((n) => n * beat3 * this.px >= 54) ?? 512;
       g.save();
       g.beginPath();
       g.rect(HEAD2, floor2, w - HEAD2, h - floor2);
@@ -44464,9 +44464,9 @@ void main() {
           g.fillRect(HEAD2, r.laneY, w - HEAD2, this.laneH - 1);
         }
       }
-      const first = Math.floor(this.left / (every * beat2));
+      const first = Math.floor(this.left / (every * beat3));
       for (let i = first; ; i++) {
-        const x2 = this.x(i * every * beat2);
+        const x2 = this.x(i * every * beat3);
         if (x2 > w) {
           break;
         }
@@ -44567,8 +44567,8 @@ void main() {
       if (loop) {
         plate(this.x(loop[0]), BAR + 2, (loop[1] - loop[0]) * this.px, 11, app.sound.loop ? "#7fe0ff" : "#4a6069", 3);
       }
-      for (let i = Math.floor(this.left / (label2 * beat2)); ; i++) {
-        const x2 = this.x(i * label2 * beat2);
+      for (let i = Math.floor(this.left / (label2 * beat3)); ; i++) {
+        const x2 = this.x(i * label2 * beat3);
         if (x2 > w) {
           break;
         }
@@ -44576,8 +44576,8 @@ void main() {
         g.fillStyle = DIM;
         g.fillRect(Math.round(x2), BAR + 14, 1, RULE - 14);
         text3(`${Math.floor(n / 4) + 1}${label2 < 4 ? "." + (n % 4 + 1) : ""}`, x2 + 5, BAR + 26, 13, INK);
-        if (label2 * beat2 * this.px > 96) {
-          text3(app.clock(n * beat2), x2 + 32, BAR + 26, 12, "#8fa3a8", "left", 400);
+        if (label2 * beat3 * this.px > 96) {
+          text3(app.clock(n * beat3), x2 + 32, BAR + 26, 12, "#8fa3a8", "left", 400);
         }
       }
       g.restore();
@@ -45759,14 +45759,14 @@ void main() {
       for (const o of scene.objects) {
         let l = this.lights.get(o.id);
         if (!l) {
-          const make = (rear) => {
+          const make2 = (rear) => {
             const m = new Mesh(this.dot, new MeshBasicMaterial({ color: o.color, transparent: true, depthTest: !rear, depthWrite: false, fog: false, toneMapped: false }));
             m.renderOrder = rear ? 15 : 9;
             m.userData.light = o.id;
             m.userData.rear = rear;
             return m;
           };
-          l = { front: make(false), rear: make(true) };
+          l = { front: make2(false), rear: make2(true) };
           this.lights.set(o.id, l);
           this.group.add(l.front);
           this.mirror.add(l.rear);
@@ -46676,9 +46676,9 @@ void main() {
   var at = Float32Array.from(HZ, (f) => Math.min(0.49, f / SR));
   var mag = new Float32Array(BANDS);
   var ph = new Float32Array(BANDS);
-  var through = (make) => {
+  var through = (make2) => {
     const out = new Float64Array(BANDS).fill(1);
-    make((f) => {
+    make2((f) => {
       const c = new BiquadCoeff();
       f(c);
       c.getFrequencyResponse(at, mag, ph);
@@ -50198,11 +50198,11 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
         if (!q) {
           continue;
         }
-        const a = objectPose(this.app.seen(q.a), t).pos, b = objectPose(this.app.seen(q.b), t).pos, p = k.geometry.attributes.position, beat2 = 0.5 + 0.5 * Math.sin(clock5 * 7);
-        k.material.opacity = 0.45 + 0.55 * beat2;
+        const a = objectPose(this.app.seen(q.a), t).pos, b = objectPose(this.app.seen(q.b), t).pos, p = k.geometry.attributes.position, beat3 = 0.5 + 0.5 * Math.sin(clock5 * 7);
+        k.material.opacity = 0.45 + 0.55 * beat3;
         for (let n = 0; n < 25; n++) {
           const u = n / 24, z = n % 2 ? 0.09 : -0.09;
-          p.setXYZ(n, a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u + z * Math.sin(u * Math.PI) * (1 + beat2), a[2] + (b[2] - a[2]) * u);
+          p.setXYZ(n, a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u + z * Math.sin(u * Math.PI) * (1 + beat3), a[2] + (b[2] - a[2]) * u);
         }
         p.needsUpdate = true;
         k.tag.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.28, (a[2] + b[2]) / 2);
@@ -51015,10 +51015,46 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
           d.append(s2, ol);
           return d;
         }));
+      } else if (page === "demos") {
+        const STOPS2 = app.tourStops ?? [], intro = document.createElement("p");
+        intro.textContent = "A sound is made here from nothing, then something is done to it: the effects every mixer knows, the same done with things in the room, then the unusual, then what only a room like this can do. Each stop has Plain, to hear it without. Ending the tour puts your session back.";
+        const go = document.createElement("button");
+        go.type = "button";
+        go.textContent = "Start the tour";
+        go.onclick = () => {
+          guide2.style.display = "none";
+          app.tour?.start(0);
+        };
+        const parts = [intro, go];
+        let group = null, ol = null;
+        STOPS2.forEach((st, i) => {
+          if (!hit(st.title + " " + st.say + " " + st.group)) {
+            return;
+          }
+          if (st.group !== group) {
+            group = st.group;
+            const h = document.createElement("h4");
+            h.textContent = group;
+            ol = document.createElement("ol");
+            parts.push(h, ol);
+          }
+          const li = document.createElement("li");
+          li.textContent = st.title + " ";
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = "Hear it";
+          b.onclick = () => {
+            guide2.style.display = "none";
+            app.tour?.start(i);
+          };
+          li.append(b);
+          ol.append(li);
+        });
+        body3.replaceChildren(...parts);
       } else if (page === "words") {
         const dl = document.createElement("dl");
-        for (const [w, [plain2, pic, here]] of Object.entries(WORDS2).sort((a, b) => a[0].localeCompare(b[0]))) {
-          if (!hit(w + " " + plain2 + " " + (pic ?? "") + " " + (here ?? ""))) {
+        for (const [w, [plain2, pic, here2]] of Object.entries(WORDS2).sort((a, b) => a[0].localeCompare(b[0]))) {
+          if (!hit(w + " " + plain2 + " " + (pic ?? "") + " " + (here2 ?? ""))) {
             continue;
           }
           const dt = document.createElement("dt");
@@ -51031,9 +51067,9 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
             i.textContent = "In Audia: " + pic;
             dd.append(i);
           }
-          if (here) {
+          if (here2) {
             const em = document.createElement("em");
-            em.textContent = "Here: " + here;
+            em.textContent = "Here: " + here2;
             dd.append(em);
           }
           dl.append(dt, dd);
@@ -51057,7 +51093,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
         b.ariaPressed = String(b.dataset.p === page);
       });
     };
-    guide2.innerHTML = `<header><button type="button" data-p="goals">How do I…</button><button type="button" data-p="words">Words</button><button type="button" data-p="keys">Keys</button><input type="search" placeholder="Search" aria-label="Search the tips"><button type="button" data-x aria-label="Close">×</button></header><div class="body"></div>`;
+    guide2.innerHTML = `<header><button type="button" data-p="goals">How do I…</button><button type="button" data-p="demos">Hear it done</button><button type="button" data-p="words">Words</button><button type="button" data-p="keys">Keys</button><input type="search" placeholder="Search" aria-label="Search the tips"><button type="button" data-x aria-label="Close">×</button></header><div class="body"></div>`;
     guide2.querySelectorAll("header [data-p]").forEach((b) => {
       b.onclick = () => {
         page = b.dataset.p;
@@ -52314,8 +52350,8 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
       g.fillStyle = "#0d0f10";
       g.fillRect(0, 0, w, h);
       const lo = -30, hi = 20, X = (v) => (v - lo) / (hi - lo) * w, Y = (v) => h - (v - lo) / (hi - lo) * h;
-      const all2 = s2.ratio === "All", r = all2 ? 12 : s2.ratio, drive = s2.amount * 36, th = 6 - drive, make = drive * 0.8 * (1 - 1 / r) * (all2 ? 1.15 : 1);
-      const out = (v) => (v > th ? th + (v - th) / r : v) + make + s2.out;
+      const all2 = s2.ratio === "All", r = all2 ? 12 : s2.ratio, drive = s2.amount * 36, th = 6 - drive, make2 = drive * 0.8 * (1 - 1 / r) * (all2 ? 1.15 : 1);
+      const out = (v) => (v > th ? th + (v - th) / r : v) + make2 + s2.out;
       g.strokeStyle = "#ffffff22";
       g.beginPath();
       g.moveTo(X(lo), Y(lo));
@@ -53540,6 +53576,343 @@ body.console.tapehidden #tapeback{display:inline-flex}
       return S3.shown;
     }, set onChange(f) {
       onChange = f;
+    } };
+  }
+
+  // src/tour.js
+  var BPM = 120;
+  var BARS = 4;
+  var TAU7 = Math.PI * 2;
+  var beat2 = 60 / BPM;
+  var make = (sr, fill) => {
+    const n = Math.round(beat2 * 4 * BARS * sr), x = new Float32Array(n);
+    fill(x, sr, n);
+    let m = 0;
+    for (const v of x) {
+      m = Math.max(m, Math.abs(v));
+    }
+    if (m > 0) {
+      for (let i = 0; i < n; i++) {
+        x[i] *= 0.7 / m;
+      }
+    }
+    return x;
+  };
+  var reso = (f, q, sr) => {
+    const w = TAU7 * f / sr, r = Math.exp(-w / (2 * q)), a1 = -2 * r * Math.cos(w), a2 = r * r;
+    let y1 = 0, y2 = 0;
+    return (x) => {
+      const y = x - a1 * y1 - a2 * y2;
+      y2 = y1;
+      y1 = y;
+      return y * (1 - r);
+    };
+  };
+  var seed2 = 7;
+  var rnd2 = () => (seed2 = seed2 * 16807 % 2147483647) / 2147483647 * 2 - 1;
+  var SOURCES = {
+    // a sung "aah": a buzzing throat through the three resonances of an open mouth, with a little vibrato
+    voice: (sr) => make(sr, (x, sr2, n) => {
+      const notes = [57, 60, 64, 62, 60, 57, 55, 57], f1 = reso(800, 6, sr2), f2 = reso(1150, 8, sr2), f3 = reso(2900, 10, sr2);
+      let ph2 = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr2, k = Math.floor(t / (beat2 * 2)) % notes.length, inNote = t % (beat2 * 2), hz2 = 440 * 2 ** ((notes[k] - 69) / 12) * (1 + 6e-3 * Math.sin(TAU7 * 5.5 * t)), env = Math.min(1, inNote * 12) * Math.min(1, (beat2 * 2 - inNote) * 6);
+        ph2 = (ph2 + hz2 / sr2) % 1;
+        const buzz = (ph2 < 0.4 ? ph2 / 0.4 : 1 - (ph2 - 0.4) / 0.6) - 0.5;
+        x[i] = (f1(buzz) * 1 + f2(buzz) * 0.6 + f3(buzz) * 0.25) * env;
+      }
+    }),
+    // a drum kit: kick on one and three, snare on two and four, hats in eighths
+    drums: (sr) => make(sr, (x, sr2, n) => {
+      for (let i = 0; i < n; i++) {
+        const t = i / sr2, b = t / beat2, inBeat = b % 1 * beat2, inEighth = b * 2 % 1 * beat2 / 2, k = Math.floor(b) % 4;
+        let v = 0;
+        if (k === 0 || k === 2) {
+          const f = 45 + 90 * Math.exp(-inBeat * 30);
+          v += Math.sin(TAU7 * f * inBeat) * Math.exp(-inBeat * 7);
+        }
+        if (k === 1 || k === 3) {
+          v += (rnd2() * 0.7 + Math.sin(TAU7 * 190 * inBeat) * 0.5) * Math.exp(-inBeat * 16);
+        }
+        v += rnd2() * 0.22 * Math.exp(-inEighth * 60) * (rnd2() > 0 ? 1 : 0.8);
+        x[i] = v;
+      }
+    }),
+    // a plucked string picking out a chord, one note to a beat
+    pluck: (sr) => make(sr, (x, sr2, n) => {
+      const notes = [64, 67, 71, 74, 72, 67, 64, 59], per = Math.round(beat2 * sr2 / 2);
+      let buf = null, at2 = 0;
+      for (let i = 0; i < n; i++) {
+        if (i % per === 0) {
+          const hz2 = 440 * 2 ** ((notes[i / per % notes.length] - 69) / 12);
+          buf = new Float32Array(Math.max(2, Math.round(sr2 / hz2)));
+          for (let j2 = 0; j2 < buf.length; j2++) {
+            buf[j2] = rnd2();
+          }
+          at2 = 0;
+        }
+        const j = at2 % buf.length, nx = (j + 1) % buf.length;
+        const v = buf[j];
+        buf[j] = (buf[j] + buf[nx]) * 0.4985;
+        at2++;
+        x[i] = v;
+      }
+    }),
+    // a slow chord of detuned saws, opening and closing
+    pad: (sr) => make(sr, (x, sr2, n) => {
+      const chord = [48, 55, 60, 64, 67], ph2 = chord.flatMap(() => [0, 0]);
+      let lp = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr2;
+        let v = 0;
+        chord.forEach((m, c) => {
+          for (const d of [0, 1]) {
+            const hz2 = 440 * 2 ** ((m - 69) / 12) * (d ? 1.004 : 0.996), k = c * 2 + d;
+            ph2[k] = (ph2[k] + hz2 / sr2) % 1;
+            v += ph2[k] * 2 - 1;
+          }
+        });
+        const cut = 600 + 1800 * (0.5 + 0.5 * Math.sin(TAU7 * t / (beat2 * 8))), a = 1 - Math.exp(-TAU7 * cut / sr2);
+        lp += (v - lp) * a;
+        x[i] = lp;
+      }
+    }),
+    // a round bass line
+    bass: (sr) => make(sr, (x, sr2, n) => {
+      const notes = [36, 36, 43, 41], per = beat2 * 4;
+      let ph2 = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr2, k = Math.floor(t / per) % notes.length, inN = t % beat2, hz2 = 440 * 2 ** ((notes[k] - 69) / 12);
+        ph2 = (ph2 + hz2 / sr2) % 1;
+        x[i] = (Math.sin(TAU7 * ph2) + 0.3 * (ph2 * 2 - 1)) * Math.min(1, inN * 40) * (0.6 + 0.4 * Math.exp(-inN * 4));
+      }
+    })
+  };
+  var NAMES2 = { voice: "Voice", drums: "Drums", pluck: "Plucked string", pad: "Pad", bass: "Bass" };
+  var std = (group, name) => ({
+    group: "Effects every mixer knows",
+    title: name,
+    src: STANDARD[group][name] && (group === "Rooms" && name === "Gated reverb" ? "drums" : group === "Tone" || group === "Copies" || name === "Slapback" || name === "Hall behind" ? "voice" : group === "Dirt" ? "bass" : name === "Rotary speaker" || name === "Phaser" || name === "Stutter" ? "pad" : name === "Flanger" ? "drums" : "pluck"),
+    say: `In a mixer: ${STANDARD[group][name].is}. Here: ${STANDARD[group][name].how}.`,
+    fx: (app, o) => layer(app, o, name, STANDARD[group][name].a)
+  });
+  var thing = (title, src, type, say2, more) => ({ group: "Done with things in the room", title, src, say: say2, fx: (app, o) => {
+    app.select(o.id, true);
+    app.addProp(type);
+    const p = app.scene.props.at(-1);
+    if (p && more) {
+      more(p, o);
+    }
+  } });
+  var odd2 = (title, src, say2, fx) => ({ group: "Unusual", title, src, say: say2, fx });
+  var here = (title, src, say2, fx) => ({ group: "Only here", title, src, say: say2, fx });
+  var air = (type, form, pattern, more = {}) => (app, o) => {
+    app.select(o.id, true);
+    app.addProp(type);
+    const p = app.scene.props.at(-1);
+    if (p) {
+      Object.assign(p, { form, pattern, spin: form === "Blowing" ? more.wind ?? 0.6 : 0, wind: more.wind ?? 0.6, scatter: more.scatter ?? 0.5 });
+      p.pos = [...o.pos];
+      p.size = more.size ?? [3, 2.6, 3];
+    }
+  };
+  var STOPS = [
+    std("Copies", "Doubling"),
+    std("Copies", "Chorus"),
+    std("Copies", "Choir of one"),
+    std("Echoes", "Slapback"),
+    std("Echoes", "Echo across a valley"),
+    std("Echoes", "Tape echo"),
+    std("Rooms", "Gated reverb"),
+    std("Rooms", "Hall behind"),
+    std("Movement", "Flanger"),
+    std("Movement", "Phaser"),
+    std("Movement", "Rotary speaker"),
+    std("Movement", "Auto-pan"),
+    std("Movement", "Stutter"),
+    std("Tone", "Telephone"),
+    std("Tone", "Old radio"),
+    std("Tone", "Megaphone"),
+    std("Tone", "Under water"),
+    std("Tone", "Distant"),
+    std("Dirt", "Distortion"),
+    std("Dirt", "Overdrive"),
+    thing("A reflector throws it", "voice", "Reflector", "A hard, curved dish beside the voice throws a second copy of it at you from where the dish stands: an echo you can aim."),
+    thing("A speaking tube", "voice", "Speaking tube", "The voice is far off, but one mouth of a brass tube is beside it and the other beside you: it arrives close, thin and brassy, from the wrong place."),
+    thing("A cloud that swallows it", "pad", "Hush", "A soft cloud stands round the pad. The deeper the sound sits in it, the quieter it is, and the highs go first."),
+    thing("A whispering dome", "pluck", "Whisper dome", "A round stone shell gathers every echo back to its middle, so the string rings on long after it is picked."),
+    thing("A horn as big as a house", "voice", "Metal cone", "The voice sings into a steel horn, which throws it forward, louder and brighter, with the horn's own long ring."),
+    thing("A curtain in front", "drums", "Curtain", "A heavy curtain between you and the drums soaks up their top: the same as a low pass, but you can see it and walk round it."),
+    thing("A tiled passage", "drums", "Tiled passage", "The drums stand in a long, hard, tiled corridor: a bright, slappy tail that rings along its length."),
+    thing("A cliff answers", "pluck", "Cliff face", "A cliff far behind the string answers every note, a beat later, from where it stands."),
+    odd2("Sand blowing round it", "drums", "Sand swirls round the drums in the wind. Each grain throws back a little of the top, so what comes back is a shimmering hiss that moves with the wind, and what passes is duller.", air("Sand", "Blowing", "Swirl", { wind: 1 })),
+    odd2("A ring of glass dust", "pluck", "A still ring of glass dust hangs round the string: hard little mirrors that glint the highs back from all round.", air("Glass dust", "Hanging", "Ring", { scatter: 0.2 })),
+    odd2("Snow falling on it", "voice", "Snow falls through the space round the voice. It soaks up the top and gives almost nothing back: the hush of a snowfall.", air("Snow", "Blowing", "Falling", { wind: 0.5, size: [4, 3, 4] })),
+    odd2("A fan chops it", "pad", "A great fan turns in front of the pad. Each blade shadows the sound as it passes, so it pulses with the turning.", (app, o) => {
+      app.select(o.id, true);
+      app.addProp("Great fan");
+    }),
+    odd2("A revolving door", "voice", "The voice is behind a revolving door. As the door turns it opens and shuts the way through, so the voice comes and goes.", (app, o) => {
+      app.select(o.id, true);
+      app.addProp("Revolving door");
+    }),
+    odd2("A swinging boulder", "pluck", "A boulder swings through the path between you and the string, shadowing it each time it passes.", (app, o) => {
+      app.select(o.id, true);
+      app.addProp("Boulder");
+    }),
+    odd2("Behind a waterfall", "voice", "A veil of falling water hangs in front of the voice: a hissing curtain that thins and wets it.", (app, o) => {
+      app.select(o.id, true);
+      app.addProp("Waterfall");
+    }),
+    here("Every pitch in its own place", "pad", "The pad is split into specks, and each speck carries its own slice of pitch and holds its own place round you: the chord is spread out in space, note by note.", (app, o) => {
+      split(o);
+      o.size = [4, 3, 4];
+    }),
+    here("Specks that burst on every hit", "drums", "The drums are a cloud of specks thrown out on every loud hit, settling back between them.", (app, o) => {
+      split(o);
+      o.size = [2.4, 2, 2.4];
+      if (o.swarm) {
+        o.swarm.burst = 0.8;
+      }
+    }),
+    here("A sound that circles you", "pluck", "The string flies round you in a slow circle. Close your eyes: the circle is carried in the print too.", (app, o) => {
+      Object.assign(o, { motion: "Orbit", reach: 3, speed: 0.12 });
+    }),
+    here("A sound behind you", "voice", "The voice stands behind you. In UHJ stereo it is carried by the two speakers being out of step, so it stays behind, not just to one side.", (app, o) => {
+      o.pos = [0, 1.6, 3.2];
+    }),
+    here("A sound under the floor", "bass", "The bass is down below the see-through floor, rising up through it. Low notes from under you feel like a room's foundations.", (app, o) => {
+      o.pos = [0, Math.max(ground.y + 1, -6), -2];
+    }),
+    here("A sound as big as a mountain", "pad", "The pad is made enormous: it comes from everywhere at once, the whole sky singing it.", (app, o) => {
+      o.size = [60, 30, 60];
+    }),
+    here("A moth that never flies the same way twice", "voice", "The voice wanders round you like a moth, never the same path twice.", (app, o) => {
+      Object.assign(o, { motion: "Wander", reach: 2.4, speed: 0.2 });
+    })
+  ];
+  function installTour(app) {
+    const card = document.createElement("section");
+    card.id = "tourcard";
+    card.setAttribute("aria-label", "The tour of effects");
+    card.setAttribute("role", "dialog");
+    card.hidden = true;
+    card.style.cssText = "position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:40;width:min(620px,92vw);padding:12px 16px;border-radius:10px;background:#121618f2;color:#ece6d4;box-shadow:0 8px 30px #000a;font:14px 'Barlow Semi Condensed',system-ui";
+    document.body.append(card);
+    let at2 = 0, before = null, plain2 = false;
+    const sr = () => app.sound?.context?.sampleRate ?? 48e3, made = /* @__PURE__ */ new Map();
+    const source = (key) => {
+      if (!made.has(key)) {
+        made.set(key, SOURCES[key](sr()));
+      }
+      return made.get(key);
+    };
+    const play = (on2) => (app.playHere ?? app.play.bind(app))(on2);
+    const show = () => {
+      const S3 = STOPS[at2];
+      app.touring = true;
+      app.scene.objects = [];
+      app.scene.props = [];
+      app.selectedId = null;
+      if (app.scene.space !== "Open ground") {
+        app.setSpace("Open ground");
+      }
+      const o = app.addSound(NAMES2[S3.src], [source(S3.src)], { pos: [0, 1.6, -3], size: [0.6, 0.6, 0.6] });
+      if (!plain2) {
+        try {
+          S3.fx(app, o);
+        } catch (e) {
+          app.say(`That stop did not work: ${e.message}`);
+        }
+      }
+      const pane = document.getElementById("pane");
+      if (pane) {
+        pane.hidden = true;
+      }
+      app.select(o.id, true);
+      app.scene.loop = null;
+      app.toggleLoop?.(true);
+      app.edited?.();
+      app.touch(true);
+      app.seek(0);
+      play(true);
+      card.innerHTML = "";
+      const head2 = document.createElement("div");
+      head2.style.cssText = "display:flex;justify-content:space-between;color:#ffc766;font:700 12px 'Barlow Semi Condensed',system-ui;letter-spacing:.06em;text-transform:uppercase";
+      head2.innerHTML = `<span>${S3.group}</span><span>${at2 + 1} of ${STOPS.length}</span>`;
+      const h = document.createElement("h3");
+      h.textContent = S3.title;
+      h.style.cssText = "margin:4px 0 6px;font:700 20px 'Barlow Semi Condensed',system-ui";
+      const p = document.createElement("p");
+      p.textContent = plain2 ? `Plain: the ${NAMES2[S3.src].toLowerCase()} with nothing done to it. Press With it to hear the difference.` : S3.say;
+      p.style.margin = "0 0 10px";
+      const row2 = document.createElement("div");
+      row2.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
+      const btn = (text3, run, title = "") => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = text3;
+        b.title = title;
+        b.onclick = run;
+        row2.append(b);
+        return b;
+      };
+      btn("Back", () => {
+        at2 = (at2 + STOPS.length - 1) % STOPS.length;
+        plain2 = false;
+        show();
+      });
+      btn(plain2 ? "With it" : "Plain", () => {
+        plain2 = !plain2;
+        show();
+      }, "hear the same sound with nothing done to it");
+      btn("Next", () => {
+        at2 = (at2 + 1) % STOPS.length;
+        plain2 = false;
+        show();
+      });
+      btn("Keep this", () => {
+        card.hidden = true;
+        app.touring = false;
+        before = null;
+        app.say("Kept. It is yours to change now; Undo goes back.");
+      }, "end the tour and keep this stop as your session");
+      btn("End the tour", end2, "put your own session back");
+      card.append(head2, h, p, row2);
+      card.hidden = false;
+    };
+    const start2 = (i = 0) => {
+      if (!before) {
+        app.mark?.();
+        before = structuredClone(app.scene);
+      }
+      at2 = Math.max(0, Math.min(STOPS.length - 1, i));
+      plain2 = false;
+      show();
+    };
+    const end2 = () => {
+      card.hidden = true;
+      app.touring = false;
+      play(false);
+      if (before) {
+        app.scene = before;
+        before = null;
+        app.selectedId = null;
+        app.changeSpace?.();
+        app.edited?.();
+        app.touch(true);
+        app.paneStale = true;
+        app.say("Your session is back.");
+      }
+    };
+    addEventListener("keydown", (e) => {
+      if (!card.hidden && e.code === "Escape") {
+        e.stopImmediatePropagation();
+        end2();
+      }
+    }, true);
+    return { start: start2, end: end2, get on() {
+      return !card.hidden;
     } };
   }
 
@@ -58792,6 +59165,8 @@ body.console.tapehidden #tapeback{display:inline-flex}
     app.rack = new Rack(app);
     app.consoleOnly = installConsoleOnly(app);
     app.deck = installDeck(app);
+    app.tour = installTour(app);
+    app.tourStops = STOPS;
     const enter = $3("enter");
     enter.onclick = () => app.begin().catch(() => {
     });

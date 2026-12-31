@@ -411,6 +411,17 @@ export function installTips(app) {
                 for (const st of x.steps) {const li = document.createElement("li"); li.textContent = st.s; if (st.open || st.show) {const b = document.createElement("button"); b.type = "button"; b.textContent = "Show me"; b.onclick = () => doStep(st); li.append(b)} ol.append(li)}
                 d.append(s, ol); return d
             }))
+        } else if (page === "demos") {
+            // the tour of effects: a sound made here, then something done to it, stop after stop
+            const STOPS = app.tourStops ?? [], intro = document.createElement("p"); intro.textContent = "A sound is made here from nothing, then something is done to it: the effects every mixer knows, the same done with things in the room, then the unusual, then what only a room like this can do. Each stop has Plain, to hear it without. Ending the tour puts your session back."
+            const go = document.createElement("button"); go.type = "button"; go.textContent = "Start the tour"; go.onclick = () => {guide.style.display = "none"; app.tour?.start(0)}
+            const parts = [intro, go]; let group = null, ol = null
+            STOPS.forEach((st, i) => {
+                if (!hit(st.title + " " + st.say + " " + st.group)) {return}
+                if (st.group !== group) {group = st.group; const h = document.createElement("h4"); h.textContent = group; ol = document.createElement("ol"); parts.push(h, ol)}
+                const li = document.createElement("li"); li.textContent = st.title + " "; const b = document.createElement("button"); b.type = "button"; b.textContent = "Hear it"; b.onclick = () => {guide.style.display = "none"; app.tour?.start(i)}; li.append(b); ol.append(li)
+            })
+            body.replaceChildren(...parts)
         } else if (page === "words") {
             const dl = document.createElement("dl")
             for (const [w, [plain, pic, here]] of Object.entries(WORDS).sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -427,7 +438,7 @@ export function installTips(app) {
         }
         guide.querySelectorAll("header [data-p]").forEach(b => {b.ariaPressed = String(b.dataset.p === page)})
     }
-    guide.innerHTML = `<header><button type="button" data-p="goals">How do I…</button><button type="button" data-p="words">Words</button><button type="button" data-p="keys">Keys</button><input type="search" placeholder="Search" aria-label="Search the tips"><button type="button" data-x aria-label="Close">×</button></header><div class="body"></div>`
+    guide.innerHTML = `<header><button type="button" data-p="goals">How do I…</button><button type="button" data-p="demos">Hear it done</button><button type="button" data-p="words">Words</button><button type="button" data-p="keys">Keys</button><input type="search" placeholder="Search" aria-label="Search the tips"><button type="button" data-x aria-label="Close">×</button></header><div class="body"></div>`
     guide.querySelectorAll("header [data-p]").forEach(b => {b.onclick = () => {page = b.dataset.p; render()}})
     guide.querySelector("[data-x]").onclick = () => {guide.style.display = "none"}
     guide.querySelector("input").oninput = render

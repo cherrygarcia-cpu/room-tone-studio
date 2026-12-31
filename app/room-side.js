@@ -10,12 +10,14 @@ const same = (a, b) => a && b && ["x", "y", "z", "size"].every(k => Math.abs(a[k
 let first = true, lost = false, hands = 0, rate = 48000, carry = Date.now(), moved = 0, grabbed = true
 for (const k of ["pointerdown", "keydown"]) {addEventListener(k, e => {grabbed ||= !e.repeat}, true)}
 const play = app.play.bind(app), seek = app.seek.bind(app)
+// the tour of effects plays in the room alone: Room Tone Studio's transport is left where it is meanwhile
+app.playHere = play
 const settle = async () => {
     const s = await get(); if (s.error) {throw new Error(s.error)} if (s.master != null) {master = s.master}
     rate = s.rate; if (first) {first = false; app.play(false); app.dropAll(); app.scene.props = []; app.title = s.name; app.scene.loop = null; app.toggleLoop(false); if (!/ambisonics/i.test(s.format)) {await post("/run", {command: "setup.main_format", params: {format: "3rd Order Ambisonics"}})}}
     // the session's own length: the stand-ins for tracks are a tenth of a second long, and must not make the room loop that
     app.linkedSeconds = s.seconds; if (Math.abs(app.seconds - Math.max(1, s.seconds)) > .05) {app.seconds = Math.max(1, s.seconds); app.span()}
-    if (!hands || performance.now() - hands > 1500) {if (s.playing !== !!app.isPlaying) {play(s.playing)} if (Math.abs(app.now() - s.at) > .35) {seek(s.at)}}
+    if (!app.touring && (!hands || performance.now() - hands > 1500)) {if (s.playing !== !!app.isPlaying) {play(s.playing)} if (Math.abs(app.now() - s.at) > .35) {seek(s.at)}}
     const live = new Set(s.tracks.map(t => t.id)); for (const [id, k] of known) {if (!live.has(id)) {app.scene.objects = app.scene.objects.filter(o => o !== k.o); known.delete(id); app.touch(true)}}
     s.tracks.forEach((t, i) => {
         let k = known.get(t.id)

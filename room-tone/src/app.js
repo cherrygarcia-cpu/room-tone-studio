@@ -39,6 +39,7 @@ import {installTapeBar} from "./tapebar.js"
 import {Rack} from "./hardware.js"
 import {installConsoleOnly} from "./consoleview.js"
 import {installDeck} from "./deck3d.js"
+import {installTour, STOPS as TOUR_STOPS} from "./tour.js"
 
 const $ = id => document.getElementById(id)
 const V = (x, y, z) => new T.Vector3(x, y, z)
@@ -1342,7 +1343,7 @@ export const start = async workletCode => {
         console.error(error); $("enter").textContent = "The studio cannot be drawn here"
         $("entersay").textContent = "This browser is not giving the page any 3D graphics. Turn on hardware acceleration in its settings, or try another browser."; globalThis.roomToneReady = true; return
     }
-    app.xr = new Headset(app); app.bindPointer(); app.bindPage(); app.tips = installTips(app); app.tapeBar = installTapeBar(app); app.rack = new Rack(app); app.consoleOnly = installConsoleOnly(app); app.deck = installDeck(app)
+    app.xr = new Headset(app); app.bindPointer(); app.bindPage(); app.tips = installTips(app); app.tapeBar = installTapeBar(app); app.rack = new Rack(app); app.consoleOnly = installConsoleOnly(app); app.deck = installDeck(app); app.tour = installTour(app); app.tourStops = TOUR_STOPS
     const enter = $("enter"); enter.onclick = () => app.begin().catch(() => {}); $("retry").onclick = () => app.begin().catch(() => {}); enter.textContent = "Enter the studio"; enter.disabled = false; globalThis.roomToneReady = true; globalThis.roomTonePictures = pictures
     // The headset is asked about only now, and nobody waits for the answer.
     const offer = async (kind, id, words) => {
