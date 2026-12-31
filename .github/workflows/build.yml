@@ -1,0 +1,112 @@
+name: Build the apps
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+  # making the repository public starts the first build
+  public:
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_TERM_COLOR: never
+jobs:
+  windows:
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: bash scripts/prepare.sh
+      - name: Build
+        working-directory: build/soundcraft
+        env: {RUSTFLAGS: "-C target-feature=+crt-static"}
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          cargo build --release --locked -p soundcraft --target x86_64-pc-windows-msvc
+      - name: Start it once
+        shell: bash
+        run: |
+          export ROOM_TONE_NO_BROWSER=1 SOUNDCRAFT_CONFIG_DIR="$RUNNER_TEMP/settings"
+          build/soundcraft/target/x86_64-pc-windows-msvc/release/soundcraft.exe --demo --no-audio > start.log 2>&1 &
+          for i in $(seq 30); do sleep 2; if curl -sf http://localhost:8140/session > session.json; then break; fi; done
+          tail -20 start.log; head -c 600 session.json || true; grep -q '"tracks"' session.json && echo "::notice::Windows: the app started and the room answered" || echo "::warning::Windows: the room did not answer on this machine"
+      - name: Pack
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "dist/Room Tone Studio" | Out-Null
+          Copy-Item build/soundcraft/target/x86_64-pc-windows-msvc/release/soundcraft.exe "dist/Room Tone Studio/Room Tone Studio.exe"
+          Copy-Item build/soundcraft/NOTICE, build/soundcraft/ATTRIBUTION.md, build/soundcraft/LICENSE-MIT, build/soundcraft/LICENSE-APACHE, LICENSE, NOTICE.md "dist/Room Tone Studio/"
+          Compress-Archive "dist/Room Tone Studio" dist/Room-Tone-Studio-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with: {name: windows, path: dist/*.zip, if-no-files-found: error}
+  mac:
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Mac-Intel, target: x86_64-apple-darwin, runner: macos-15-intel}
+          - {name: Mac-Apple-silicon, target: aarch64-apple-darwin, runner: macos-latest}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    env: {MACOSX_DEPLOYMENT_TARGET: "11.0"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: bash scripts/prepare.sh
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "build/soundcraft -> target"
+          key: ${{ matrix.target }}
+      - name: Build
+        working-directory: build/soundcraft
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+          cargo build --release --locked -p soundcraft --target ${{ matrix.target }}
+      - name: Pack
+        run: mkdir -p dist && bash scripts/mac-app.sh ${{ matrix.target }} Room-Tone-Studio-${{ matrix.name }}
+      - name: Make the .dmg
+        run: |
+          stage="$RUNNER_TEMP/dmg"; rm -rf "$stage"; mkdir -p "$stage"
+          cp -R "dist/Room Tone Studio.app" "$stage/"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname "Room Tone Studio" -srcfolder "$stage" -ov -format UDZO "dist/Room-Tone-Studio-${{ matrix.name }}.dmg"
+      - name: Start it once
+        run: |
+          export ROOM_TONE_NO_BROWSER=1 SOUNDCRAFT_CONFIG_DIR="$RUNNER_TEMP/settings"
+          "dist/Room Tone Studio.app/Contents/MacOS/Room Tone Studio" --demo --no-audio > start.log 2>&1 &
+          for i in $(seq 30); do sleep 2; if curl -sf http://localhost:8140/session > session.json; then break; fi; done
+          tail -20 start.log; head -c 600 session.json || true; grep -q '"tracks"' session.json && echo "::notice::${{ matrix.name }}: the app started and the room answered" || echo "::warning::${{ matrix.name }}: the room did not answer on this machine"
+          # the headset door: pairing page over https, the code, then one track sent as a WAV
+          for i in $(seq 20); do sleep 2; curl -s http://localhost:8140/link > link.json; grep -q '"url"' link.json && break; done
+          cat link.json; echo
+          url=$(python3 -c "import json;print(json.load(open('link.json')).get('url',''))" 2>/dev/null); code=$(python3 -c "import json;print(json.load(open('link.json')).get('code',''))" 2>/dev/null)
+          if [ -n "$url" ]; then
+            port=${url##*:}; door="https://localhost:$port"
+            curl -sk "$door/" | grep -qi "code" && echo "::notice::${{ matrix.name }}: the headset pairing page answers over https" || echo "::warning::${{ matrix.name }}: no pairing page"
+            curl -sk -c jar.txt -H "Origin: $door" -H "Content-Type: application/json" -d "{\"code\":\"$code\"}" "$door/pair" | head -c 200; echo
+            curl -sk -b jar.txt -H "Origin: $door" "$door/stems" --max-time 600 > stems.json; head -c 400 stems.json; echo
+            stem=$(python3 -c "import json;print(json.load(open('stems.json'))['stems'][0]['url'])" 2>/dev/null || true)
+            if [ -n "$stem" ]; then curl -sk -b jar.txt -H "Origin: $door" "$door$stem" -o stem.wav; head -c 4 stem.wav | grep -q RIFF && echo "::notice::${{ matrix.name }}: a track reached the headset side as a WAV ($(wc -c < stem.wav) bytes)" || echo "::warning::${{ matrix.name }}: the stem was not a WAV"; else echo "::warning::${{ matrix.name }}: no stems came back"; fi
+          else echo "::warning::${{ matrix.name }}: the headset door did not open"; fi
+          pkill -f "Room Tone Studio" || true
+      - uses: actions/upload-artifact@v4
+        with: {name: "${{ matrix.name }}", path: "dist/*.zip\ndist/*.dmg", if-no-files-found: error}
+  release:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions: {contents: write}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {path: dist, merge-multiple: true}
+      - name: Put the downloads on the Releases page
+        env: {GH_TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}"}
+        run: |
+          tag="test-${{ github.run_number }}"
+          gh release create "$tag" dist/*.zip dist/*.dmg --repo "$REPO" --target "${{ github.sha }}" --prerelease --title "Test build ${{ github.run_number }}" --notes "An early test. Keep copies of your sessions. Not signed: see the README for the first start on Mac and Windows."

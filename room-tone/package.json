@@ -1,0 +1,23 @@
+{
+  "name": "room-tone",
+  "version": "1.0.0",
+  "description": "",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "AGPL-3.0-or-later",
+  "dependencies": {
+    "@fontsource/barlow-semi-condensed": "^6.0.1",
+    "@opendaw/lib-dsp": "^0.0.106",
+    "@opendaw/lib-std": "^0.0.93",
+    "@opendaw/studio-sdk": "0.0.192",
+    "@wasm-audio-decoders/ogg-vorbis": "^0.1.20",
+    "esbuild": "0.28.2",
+    "jszip": "3.10.2",
+    "three": "0.186.1"
+  },
+  "private": true
+}

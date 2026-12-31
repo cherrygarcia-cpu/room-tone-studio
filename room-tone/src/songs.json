@@ -1,0 +1,866 @@
+{
+ "hydrogen": {
+  "title": "Hydrogen",
+  "by": "Software-Entwicklungskit",
+  "say": "lead voice and harmonies over a synth groove",
+  "bpm": 132,
+  "frames": 3490910,
+  "space": "Big studio",
+  "tracks": [
+   {
+    "name": "Lead vocal",
+    "file": "hydrogen-lead-vocal",
+    "look": "voice",
+    "part": "Guitar",
+    "loud": -23.1,
+    "at": [
+     0,
+     2.0,
+     1.6,
+     0.35
+    ],
+    "more": {},
+    "from": [
+     "VOX LEAD"
+    ]
+   },
+   {
+    "name": "Drums",
+    "file": "hydrogen-drums",
+    "look": "drums",
+    "part": "Kick",
+    "loud": -16.6,
+    "at": [
+     0,
+     3.4,
+     1.1,
+     0.9
+    ],
+    "more": {},
+    "from": [
+     "MAIN DRUMS"
+    ]
+   },
+   {
+    "name": "Break",
+    "file": "hydrogen-break",
+    "look": "drums",
+    "part": "Snare",
+    "loud": -21.3,
+    "at": [
+     -34,
+     3.4,
+     1.2,
+     0.7
+    ],
+    "more": {},
+    "from": [
+     "DRUMS BREAK 2"
+    ]
+   },
+   {
+    "name": "Hats",
+    "file": "hydrogen-hats",
+    "look": "hat",
+    "part": "Hats",
+    "loud": -31.4,
+    "at": [
+     24,
+     2.8,
+     1.8,
+     0.3
+    ],
+    "more": {},
+    "from": [
+     "HH"
+    ]
+   },
+   {
+    "name": "Synth",
+    "file": "hydrogen-synth",
+    "look": "synth",
+    "part": "Bass",
+    "loud": -26.3,
+    "at": [
+     40,
+     3.2,
+     1.3,
+     1.1
+    ],
+    "more": {},
+    "from": [
+     "MINILOGUE SYNTH"
+    ]
+   },
+   {
+    "name": "Harmonies",
+    "file": "hydrogen-harmonies",
+    "look": "choir",
+    "part": "Choir pad",
+    "loud": -29.4,
+    "at": [
+     -70,
+     4.0,
+     2.0,
+     1.6
+    ],
+    "more": {
+     "shape": "Sheet"
+    },
+    "from": [
+     "BGVOX HARMONY"
+    ]
+   },
+   {
+    "name": "Aahs",
+    "file": "hydrogen-aahs",
+    "look": "choir",
+    "part": "Horn",
+    "loud": -36.0,
+    "at": [
+     75,
+     4.0,
+     2.2,
+     1.6
+    ],
+    "more": {
+     "shape": "Sheet"
+    },
+    "from": [
+     "BGVOX AAHH"
+    ]
+   },
+   {
+    "name": "Grain clouds",
+    "file": "hydrogen-grain-clouds",
+    "look": "spark",
+    "part": "Bowed glass",
+    "loud": -28.3,
+    "at": [
+     150,
+     3.4,
+     2.4,
+     1.2
+    ],
+    "more": {
+     "shape": "Cloud",
+     "motion": "Orbit",
+     "speed": 0.02
+    },
+    "from": [
+     "MICROCOSM EFFECT"
+    ]
+   },
+   {
+    "name": "Beeps",
+    "file": "hydrogen-beeps",
+    "look": "bells",
+    "part": "Bells",
+    "loud": -33.6,
+    "at": [
+     -120,
+     2.6,
+     2.2,
+     0.25
+    ],
+    "more": {
+     "motion": "Wander",
+     "speed": 0.1,
+     "reach": 0.8
+    },
+    "from": [
+     "BEEPS"
+    ]
+   }
+  ]
+ },
+ "lithium": {
+  "title": "Lithium",
+  "by": "Software-Entwicklungskit",
+  "say": "the big one: house drums, distorted arpeggio, five layers of voices",
+  "bpm": 124,
+  "frames": 3716129,
+  "space": "Big studio",
+  "tracks": [
+   {
+    "name": "Lead vocal",
+    "file": "lithium-lead-vocal",
+    "look": "voice",
+    "part": "Guitar",
+    "loud": -23.4,
+    "at": [
+     0,
+     2.0,
+     1.6,
+     0.35
+    ],
+    "more": {},
+    "from": [
+     "VOX LEAD"
+    ]
+   },
+   {
+    "name": "Kick",
+    "file": "lithium-kick",
+    "look": "kick",
+    "part": "Kick",
+    "loud": -17.5,
+    "at": [
+     0,
+     3.2,
+     1.0,
+     0.7
+    ],
+    "more": {},
+    "from": [
+     "KICK",
+     "OFF KICK"
+    ]
+   },
+   {
+    "name": "House beat",
+    "file": "lithium-house-beat",
+    "look": "drums",
+    "part": "Snare",
+    "loud": -22.8,
+    "at": [
+     -22,
+     3.4,
+     1.2,
+     0.9
+    ],
+    "more": {},
+    "from": [
+     "HOUSE BEAT"
+    ]
+   },
+   {
+    "name": "Breaks",
+    "file": "lithium-breaks",
+    "look": "drums",
+    "part": "Hand drums",
+    "loud": -20.4,
+    "at": [
+     28,
+     3.6,
+     1.2,
+     0.9
+    ],
+    "more": {},
+    "from": [
+     "BREAK BEAT",
+     "CRUSH BREAK",
+     "TOM BREAK"
+    ]
+   },
+   {
+    "name": "Hats and cymbals",
+    "file": "lithium-hats-and-cymbals",
+    "look": "hat",
+    "part": "Hats",
+    "loud": -30.8,
+    "at": [
+     18,
+     2.6,
+     1.9,
+     0.3
+    ],
+    "more": {},
+    "from": [
+     "ALT HH",
+     "HATS",
+     "HAT FILL",
+     "CRASH FADE"
+    ]
+   },
+   {
+    "name": "Toms and snares",
+    "file": "lithium-toms-and-snares",
+    "look": "toms",
+    "part": "Hand drums",
+    "loud": -24.1,
+    "at": [
+     -52,
+     3.2,
+     1.2,
+     0.8
+    ],
+    "more": {},
+    "from": [
+     "TOMS",
+     "SNARE BUILD"
+    ]
+   },
+   {
+    "name": "Synth",
+    "file": "lithium-synth",
+    "look": "synth",
+    "part": "Bass",
+    "loud": -27.6,
+    "at": [
+     46,
+     3.0,
+     1.3,
+     1.0
+    ],
+    "more": {},
+    "from": [
+     "MINILOGUE_SYNTH"
+    ]
+   },
+   {
+    "name": "Distorted arpeggio",
+    "file": "lithium-distorted-arpeggio",
+    "look": "electric",
+    "part": "Horn",
+    "loud": -28.9,
+    "at": [
+     -96,
+     3.4,
+     1.8,
+     0.8
+    ],
+    "more": {
+     "motion": "Swing",
+     "speed": 0.05,
+     "reach": 1
+    },
+    "from": [
+     "ARP DIST"
+    ]
+   },
+   {
+    "name": "Backing voices",
+    "file": "lithium-backing-voices",
+    "look": "choir",
+    "part": "Choir pad",
+    "loud": -27.3,
+    "at": [
+     72,
+     3.4,
+     1.9,
+     1.4
+    ],
+    "more": {
+     "shape": "Sheet"
+    },
+    "from": [
+     "BGVOX MAIN"
+    ]
+   },
+   {
+    "name": "Backing voices left",
+    "file": "lithium-backing-voices-left",
+    "look": "choir",
+    "part": "Choir pad",
+    "loud": -31.6,
+    "at": [
+     -74,
+     3.4,
+     1.9,
+     1.4
+    ],
+    "more": {
+     "shape": "Sheet"
+    },
+    "from": [
+     "BGVOX 1",
+     "BGVOX 2"
+    ]
+   },
+   {
+    "name": "Backing voices high",
+    "file": "lithium-backing-voices-high",
+    "look": "choir",
+    "part": "Bells",
+    "loud": -29.2,
+    "at": [
+     118,
+     3.4,
+     2.4,
+     1.0
+    ],
+    "more": {},
+    "from": [
+     "BGVOX 3"
+    ]
+   },
+   {
+    "name": "Glitched harmony",
+    "file": "lithium-glitched-harmony",
+    "look": "spark",
+    "part": "Bowed glass",
+    "loud": -26.9,
+    "at": [
+     180,
+     3.6,
+     2.2,
+     1.4
+    ],
+    "more": {
+     "shape": "Cloud",
+     "motion": "Orbit",
+     "speed": 0.03
+    },
+    "from": [
+     "BGVOX HARMONY GLITCH"
+    ]
+   },
+   {
+    "name": "Piano and pads",
+    "file": "lithium-piano-and-pads",
+    "look": "piano",
+    "part": "Horn",
+    "loud": -31.6,
+    "at": [
+     -140,
+     4.0,
+     1.4,
+     1.5
+    ],
+    "more": {},
+    "from": [
+     "FILL PIANO",
+     "ECHO PAD",
+     "MELODY PAD"
+    ]
+   }
+  ]
+ },
+ "potassium": {
+  "title": "Potassium",
+  "by": "Software-Entwicklungskit",
+  "say": "slow and wide: keys, mallets, deep pad, broken beats",
+  "bpm": 90,
+  "frames": 3072000,
+  "space": "Cathedral",
+  "tracks": [
+   {
+    "name": "Lead vocal",
+    "file": "potassium-lead-vocal",
+    "look": "voice",
+    "part": "Guitar",
+    "loud": -25.5,
+    "at": [
+     0,
+     2.0,
+     1.6,
+     0.35
+    ],
+    "more": {},
+    "from": [
+     "VOX LEAD"
+    ]
+   },
+   {
+    "name": "Pad and bass",
+    "file": "potassium-pad-and-bass",
+    "look": "synthbass",
+    "part": "Bass",
+    "loud": -11.5,
+    "at": [
+     0,
+     5.0,
+     1.4,
+     2.6
+    ],
+    "more": {
+     "shape": "Sheet"
+    },
+    "from": [
+     "PAD + BASS"
+    ]
+   },
+   {
+    "name": "Synth",
+    "file": "potassium-synth",
+    "look": "synth",
+    "part": "Horn",
+    "loud": -19.6,
+    "at": [
+     48,
+     3.2,
+     1.4,
+     1.0
+    ],
+    "more": {},
+    "from": [
+     "MINILOGUE_SYNTH"
+    ]
+   },
+   {
+    "name": "Drums",
+    "file": "potassium-drums",
+    "look": "drums",
+    "part": "Kick",
+    "loud": -28.3,
+    "at": [
+     -14,
+     3.2,
+     1.1,
+     0.9
+    ],
+    "more": {},
+    "from": [
+     "BREAKBEAT",
+     "END DRUMS",
+     "KICK HATS",
+     "TRAP BEAT"
+    ]
+   },
+   {
+    "name": "Snare",
+    "file": "potassium-snare",
+    "look": "snare",
+    "part": "Snare",
+    "loud": -31.8,
+    "at": [
+     12,
+     2.8,
+     1.3,
+     0.4
+    ],
+    "more": {},
+    "from": [
+     "SNARE"
+    ]
+   },
+   {
+    "name": "Hats",
+    "file": "potassium-hats",
+    "look": "hat",
+    "part": "Hats",
+    "loud": -36.3,
+    "at": [
+     30,
+     2.6,
+     1.8,
+     0.3
+    ],
+    "more": {},
+    "from": [
+     "HATS"
+    ]
+   },
+   {
+    "name": "Keys",
+    "file": "potassium-keys",
+    "look": "epiano",
+    "part": "Hand drums",
+    "loud": -25.0,
+    "at": [
+     -50,
+     2.8,
+     1.3,
+     0.9
+    ],
+    "more": {},
+    "from": [
+     "KEYS"
+    ]
+   },
+   {
+    "name": "Mallets",
+    "file": "potassium-mallets",
+    "look": "mallets",
+    "part": "Bells",
+    "loud": -41.0,
+    "at": [
+     86,
+     2.8,
+     1.6,
+     0.7
+    ],
+    "more": {},
+    "from": [
+     "MALLET"
+    ]
+   },
+   {
+    "name": "Backing voices",
+    "file": "potassium-backing-voices",
+    "look": "choir",
+    "part": "Choir pad",
+    "loud": -29.1,
+    "at": [
+     -92,
+     3.6,
+     2.0,
+     1.6
+    ],
+    "more": {
+     "shape": "Sheet"
+    },
+    "from": [
+     "BGVOX ALT"
+    ]
+   },
+   {
+    "name": "Grain clouds",
+    "file": "potassium-grain-clouds",
+    "look": "spark",
+    "part": "Bowed glass",
+    "loud": -31.2,
+    "at": [
+     170,
+     4.0,
+     2.4,
+     1.6
+    ],
+    "more": {
+     "shape": "Cloud",
+     "motion": "Orbit",
+     "speed": 0.02
+    },
+    "from": [
+     "MICROCOSM_EFFECT"
+    ]
+   },
+   {
+    "name": "Riser",
+    "file": "potassium-riser",
+    "look": "spark",
+    "part": "Hand drums",
+    "loud": -28.6,
+    "at": [
+     -150,
+     4.0,
+     1.6,
+     0.6
+    ],
+    "more": {
+     "motion": "Spiral",
+     "speed": 0.05,
+     "reach": 1.5
+    },
+    "from": [
+     "BUILD"
+    ]
+   }
+  ]
+ },
+ "caesium": {
+  "title": "Caesium",
+  "by": "Software-Entwicklungskit",
+  "say": "six vocal parts: put a choir round yourself",
+  "bpm": 130,
+  "frames": 2835692,
+  "space": "Cathedral",
+  "tracks": [
+   {
+    "name": "Lead vocal",
+    "file": "caesium-lead-vocal",
+    "look": "voice",
+    "part": "Guitar",
+    "loud": -24.0,
+    "at": [
+     0,
+     1.9,
+     1.6,
+     0.35
+    ],
+    "more": {},
+    "from": [
+     "VOX LEAD"
+    ]
+   },
+   {
+    "name": "Main voices",
+    "file": "caesium-main-voices",
+    "look": "choir",
+    "part": "Choir pad",
+    "loud": -26.4,
+    "at": [
+     -38,
+     3.0,
+     1.8,
+     1.2
+    ],
+    "more": {
+     "shape": "Sheet"
+    },
+    "from": [
+     "BGVOX MAIN"
+    ]
+   },
+   {
+    "name": "Second voices",
+    "file": "caesium-second-voices",
+    "look": "choir",
+    "part": "Horn",
+    "loud": -22.1,
+    "at": [
+     38,
+     3.0,
+     1.8,
+     1.0
+    ],
+    "more": {},
+    "from": [
+     "BGVOX ALT"
+    ]
+   },
+   {
+    "name": "Harmony",
+    "file": "caesium-harmony",
+    "look": "choir",
+    "part": "Choir pad",
+    "loud": -22.8,
+    "at": [
+     -84,
+     3.2,
+     2.0,
+     1.4
+    ],
+    "more": {
+     "shape": "Sheet"
+    },
+    "from": [
+     "BGVOX HARMONY"
+    ]
+   },
+   {
+    "name": "High voices",
+    "file": "caesium-high-voices",
+    "look": "choir",
+    "part": "Bells",
+    "loud": -27.8,
+    "at": [
+     84,
+     3.2,
+     2.6,
+     1.2
+    ],
+    "more": {},
+    "from": [
+     "BGVOX HIGH"
+    ]
+   },
+   {
+    "name": "Echoing voices",
+    "file": "caesium-echoing-voices",
+    "look": "choir",
+    "part": "Bowed glass",
+    "loud": -30.5,
+    "at": [
+     180,
+     4.6,
+     2.6,
+     2.0
+    ],
+    "more": {
+     "shape": "Cloud"
+    },
+    "from": [
+     "BGVOX ECHO"
+    ]
+   },
+   {
+    "name": "Synth",
+    "file": "caesium-synth",
+    "look": "synth",
+    "part": "Bass",
+    "loud": -22.0,
+    "at": [
+     0,
+     4.4,
+     1.3,
+     1.6
+    ],
+    "more": {},
+    "from": [
+     "MINILOGUE_SYNTH"
+    ]
+   },
+   {
+    "name": "Kick",
+    "file": "caesium-kick",
+    "look": "kick",
+    "part": "Kick",
+    "loud": -18.9,
+    "at": [
+     0,
+     3.2,
+     1.0,
+     0.7
+    ],
+    "more": {},
+    "from": [
+     "KICK"
+    ]
+   },
+   {
+    "name": "Break",
+    "file": "caesium-break",
+    "look": "drums",
+    "part": "Snare",
+    "loud": -23.5,
+    "at": [
+     18,
+     3.4,
+     1.2,
+     0.8
+    ],
+    "more": {},
+    "from": [
+     "BREAK"
+    ]
+   },
+   {
+    "name": "Hats",
+    "file": "caesium-hats",
+    "look": "hat",
+    "part": "Hats",
+    "loud": -31.4,
+    "at": [
+     -18,
+     2.6,
+     1.8,
+     0.3
+    ],
+    "more": {},
+    "from": [
+     "ALT HATS"
+    ]
+   },
+   {
+    "name": "Scratches",
+    "file": "caesium-scratches",
+    "look": "talk",
+    "part": "Hand drums",
+    "loud": -28.5,
+    "at": [
+     58,
+     2.8,
+     1.3,
+     0.5
+    ],
+    "more": {},
+    "from": [
+     "FILL SCRATCH"
+    ]
+   },
+   {
+    "name": "Grain clouds",
+    "file": "caesium-grain-clouds",
+    "look": "spark",
+    "part": "Hand drums",
+    "loud": -39.9,
+    "at": [
+     -135,
+     3.6,
+     2.2,
+     1.2
+    ],
+    "more": {
+     "shape": "Cloud",
+     "motion": "Orbit",
+     "speed": 0.03
+    },
+    "from": [
+     "MICROCOSM_EFFECT"
+    ]
+   }
+  ]
+ }
+}

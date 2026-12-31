@@ -1,0 +1,2486 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 354a92a..ce7b07b 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -6689,6 +6689,7 @@ dependencies = [
+  "objc2-foundation 0.3.2",
+  "raw-window-handle",
+  "rfd 0.18.0",
++ "rustls",
+  "serde_json",
+  "soundcraft-automation",
+  "soundcraft-clap-host",
+diff --git a/apps/soundcraft/Cargo.toml b/apps/soundcraft/Cargo.toml
+index d0d6f2c..d24ef2c 100644
+--- a/apps/soundcraft/Cargo.toml
++++ b/apps/soundcraft/Cargo.toml
+@@ -31,6 +31,8 @@ egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"
+ serde_json.workspace = true
+ log.workspace = true
+ chrono.workspace = true
++# Room Tone: the headset's https door.
++rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+ 
+ [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))'.dependencies]
+ winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"] }
+diff --git a/apps/soundcraft/src/room.rs b/apps/soundcraft/src/room.rs
+index f69c27f..ffcd610 100644
+--- a/apps/soundcraft/src/room.rs
++++ b/apps/soundcraft/src/room.rs
+@@ -1,22 +1,33 @@
+-//! Room Tone, the mixing room, served to this computer's own browser and joined to the open session: every track stands in
+-//! the room, and where it stands is what plays. It listens on 127.0.0.1 only, and answers only pages it served itself.
++//! Room Tone, the mixing room, joined to the open session: every track stands in the room, and where it stands is what
++//! plays. It is served twice. To this computer's own browser on 127.0.0.1, answering only pages it served itself. And,
++//! for a headset, over https on the home network, to a device that has been paired with the code the room shows here.
++//! The headset plays the session itself, from a copy of each track sent once (and again when that track is edited),
++//! so turning your head never waits on the network; it sends back only where things stand.
+ 
+ use serde_json::{Value, json};
+ use soundcraft_ui_egui::ControlRequest;
+-use std::collections::HashMap;
++use std::collections::{HashMap, HashSet};
++use std::hash::{BuildHasher, Hasher};
+ use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+-use std::net::{TcpListener, TcpStream};
++use std::net::{TcpListener, UdpSocket};
+ use std::path::{Path, PathBuf};
+ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+ use std::sync::{Arc, Condvar, Mutex};
+-use std::time::Duration;
++use std::time::{Duration, Instant};
+ 
+ const PAGE: &str = include_str!("room/room-tone.html");
+ const SIDE: &str = include_str!("room/room-side.js");
+ const FIRST_PORT: u16 = 8140;
++/// The headset's door: https, on the home network.
++const FIRST_HEADSET_PORT: u16 = 8443;
+ const MAX_BODY: usize = 1 << 20;
+ /// What the room may ask for besides placing sounds.
+ const ALLOWED: &[&str] = &["mix.mute", "mix.solo", "transport.play", "transport.stop", "transport.locate", "setup.main_format", "edit.undo"];
++/// What the channel strip may do, in its own insert slots (7, 8 and 9) only.
++const STRIP: &[&str] = &["mix.insert", "mix.insert_params", "mix.insert_remove"];
++const STRIP_PLUGINS: &[&str] = &["eq_7band", "compressor", "maximizer", "saturator"];
++/// Wrong codes allowed before pairing waits a while.
++const TRIES: u32 = 5;
+ 
+ /// The newest place of each track the window has not taken yet: moves that pile up replace each other.
+ type Moves = Arc<(Mutex<HashMap<u64, Value>>, Condvar)>;
+@@ -27,27 +38,64 @@ struct Room {
+     ctx: egui::Context,
+     port: u16,
+     moves: Moves,
++    link: Arc<Link>,
+ }
+ 
+-/// Starts the room's server and gives back what the window should listen to, or `None` when no port is free.
++/// The headset's side: the code, the paired devices, and the tracks it has been sent.
++struct Link {
++    code: String,
++    dir: PathBuf,
++    tokens: Mutex<HashSet<String>>,
++    fails: Mutex<(u32, Option<Instant>)>,
++    door: Mutex<Result<u16, String>>,
++    stems: Mutex<Stems>,
++    /// One bounce for the headset at a time.
++    bouncing: Mutex<()>,
++}
++
++#[derive(Default)]
++struct Stems {
++    /// What every stem depends on beyond its own track: the busses and returns, the master, the session's rate.
++    shared: u64,
++    /// Each track's stem: what it was made from, and where it is.
++    tracks: HashMap<u64, (u64, PathBuf)>,
++    batch: u32,
++}
++
++/// Starts the room's servers and gives back what the window should listen to, or `None` when no port is free.
+ pub fn start(ctx: egui::Context) -> Option<Receiver<ControlRequest>> {
+     let listener = (FIRST_PORT..FIRST_PORT + 20).find_map(|p| TcpListener::bind(("127.0.0.1", p)).ok())?;
+     let port = listener.local_addr().ok()?.port();
+     let (tx, rx) = sync_channel(16);
+-    let room = Room { tx, ctx, port, moves: Arc::default() };
++    let dir = config_dir();
++    let _ = std::fs::create_dir_all(&dir);
++    let link = Arc::new(Link {
++        code: format!("{:06}", random() % 1_000_000),
++        tokens: Mutex::new(read_tokens(&dir)),
++        dir,
++        fails: Mutex::new((0, None)),
++        door: Mutex::new(Err("starting".into())),
++        stems: Mutex::default(),
++        bouncing: Mutex::new(()),
++    });
++    let room = Room { tx, ctx, port, moves: Arc::default(), link };
+     let mover = room.clone();
+     std::thread::Builder::new().name("room moves".into()).spawn(move || mover.carry()).ok()?;
++    let headset = room.clone();
++    std::thread::Builder::new().name("room headset".into()).spawn(move || headset.open_door()).ok()?;
+     std::thread::Builder::new()
+         .name("room".into())
+         .spawn(move || {
+             println!("ROOM_TONE=http://localhost:{port}");
++            let _ = soundcraft_ui_egui::panels::extra_windows::ROOM_URL.set(format!("http://localhost:{port}/"));
+             if std::env::var_os("ROOM_TONE_NO_BROWSER").is_none() {
+                 open_browser(port);
+             }
+-            for stream in listener.incoming().flatten() {
++            for mut stream in listener.incoming().flatten() {
+                 let room = room.clone();
+                 let _ = std::thread::Builder::new().name("room page".into()).spawn(move || {
+-                    let _ = room.serve(&stream);
++                    let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
++                    let _ = room.serve(&mut stream, false);
+                 });
+             }
+         })
+@@ -69,6 +117,169 @@ fn open_browser(port: u16) {
+     }
+ }
+ 
++/// Where the headset's certificate and paired devices are kept.
++fn config_dir() -> PathBuf {
++    if let Some(d) = std::env::var_os("SOUNDCRAFT_CONFIG_DIR") {
++        return PathBuf::from(d).join("room-tone");
++    }
++    let home = std::env::var_os(if cfg!(windows) { "APPDATA" } else { "HOME" }).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
++    if cfg!(target_os = "macos") {
++        home.join("Library/Application Support/Room Tone Studio")
++    } else if cfg!(windows) {
++        home.join("Room Tone Studio")
++    } else {
++        home.join(".config/room-tone-studio")
++    }
++}
++
++/// A number from the system's own randomness (each hasher is keyed afresh from it).
++fn random() -> u64 {
++    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
++    h.write_u128(Instant::now().elapsed().as_nanos() ^ std::process::id() as u128);
++    h.finish()
++}
++
++fn read_tokens(dir: &Path) -> HashSet<String> {
++    std::fs::read_to_string(dir.join("paired-headsets.txt")).unwrap_or_default().lines().map(str::trim).filter(|l| l.len() >= 32).map(str::to_owned).collect()
++}
++
++/// The address the home network knows this computer by: the one a packet out would leave from.
++fn lan_address() -> Option<std::net::IpAddr> {
++    let s = UdpSocket::bind(("0.0.0.0", 0)).ok()?;
++    s.connect(("192.0.2.1", 9)).or_else(|_| s.connect(("10.255.255.255", 9))).ok()?;
++    let ip = s.local_addr().ok()?.ip();
++    (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
++}
++
++/// A certificate of this computer's own, made once with the system's openssl. The headset is asked to trust it the first
++/// time; the pairing code is what keeps strangers out.
++fn certificate(dir: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
++    let (cert, key) = (dir.join("headset-cert.der"), dir.join("headset-key.der"));
++    if let (Ok(c), Ok(k)) = (std::fs::read(&cert), std::fs::read(&key)) {
++        return Ok((c, k));
++    }
++    let openssl = ["/usr/bin/openssl", "openssl"].into_iter().find(|o| std::process::Command::new(o).arg("version").output().is_ok_and(|r| r.status.success())).ok_or("no openssl on this computer to make the headset's certificate")?;
++    let ip = lan_address().map_or_else(|| "127.0.0.1".to_owned(), |ip| ip.to_string());
++    let conf = dir.join("headset-cert.cnf");
++    std::fs::write(&conf, format!("[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Room Tone Studio\n[ext]\nsubjectAltName=IP:{ip},DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n")).map_err(|e| e.to_string())?;
++    let (pem_key, pem_cert) = (dir.join("headset-key.pem"), dir.join("headset-cert.pem"));
++    let run = |args: &[&std::ffi::OsStr]| -> Result<(), String> {
++        let out = std::process::Command::new(openssl).args(args).output().map_err(|e| e.to_string())?;
++        if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_owned()) }
++    };
++    use std::ffi::OsStr as S;
++    run(&[S::new("req"), S::new("-x509"), S::new("-newkey"), S::new("rsa:2048"), S::new("-nodes"), S::new("-days"), S::new("3650"), S::new("-config"), conf.as_os_str(), S::new("-keyout"), pem_key.as_os_str(), S::new("-out"), pem_cert.as_os_str()])?;
++    run(&[S::new("x509"), S::new("-in"), pem_cert.as_os_str(), S::new("-outform"), S::new("DER"), S::new("-out"), cert.as_os_str()])?;
++    run(&[S::new("pkcs8"), S::new("-topk8"), S::new("-nocrypt"), S::new("-in"), pem_key.as_os_str(), S::new("-outform"), S::new("DER"), S::new("-out"), key.as_os_str()])?;
++    let _ = std::fs::remove_file(&pem_key);
++    Ok((std::fs::read(&cert).map_err(|e| e.to_string())?, std::fs::read(&key).map_err(|e| e.to_string())?))
++}
++
++/// One request, read whole.
++struct Req {
++    method: String,
++    path: String,
++    query: String,
++    host: String,
++    origin: Option<String>,
++    cookie: String,
++    json: bool,
++    body: Vec<u8>,
++}
++
++enum Body {
++    Bytes(Vec<u8>),
++    File(PathBuf),
++}
++
++struct Resp {
++    code: u16,
++    kind: &'static str,
++    body: Body,
++    headers: Vec<String>,
++}
++
++fn reply(code: u16, kind: &'static str, body: impl Into<Vec<u8>>) -> Resp {
++    Resp { code, kind, body: Body::Bytes(body.into()), headers: Vec::new() }
++}
++
++fn answer(r: Result<Value, String>) -> Resp {
++    match r {
++        Ok(v) => reply(200, "application/json", v.to_string()),
++        Err(e) => reply(502, "application/json", json!({"error": e}).to_string()),
++    }
++}
++
++fn read_req(stream: &mut dyn Read) -> std::io::Result<Req> {
++    let mut from = BufReader::new(stream.take(MAX_BODY as u64 + (64 << 10)));
++    let mut line = String::new();
++    from.read_line(&mut line)?;
++    let mut words = line.split_whitespace();
++    let method = words.next().unwrap_or("").to_owned();
++    let target = words.next().unwrap_or("").to_owned();
++    let (path, query) = target.split_once('?').map_or((target.clone(), String::new()), |(p, q)| (p.to_owned(), q.to_owned()));
++    let mut req = Req { method, path, query, host: String::new(), origin: None, cookie: String::new(), json: false, body: Vec::new() };
++    let mut length = 0usize;
++    loop {
++        line.clear();
++        if from.read_line(&mut line)? == 0 || line.trim().is_empty() {
++            break;
++        }
++        let Some((k, v)) = line.split_once(':') else { continue };
++        let v = v.trim();
++        match k.to_ascii_lowercase().as_str() {
++            "host" => req.host = v.to_owned(),
++            "origin" => req.origin = Some(v.to_owned()),
++            "cookie" => req.cookie = v.to_owned(),
++            "content-type" => req.json = v.starts_with("application/json"),
++            "content-length" => length = v.parse().unwrap_or(0),
++            _ => {}
++        }
++    }
++    if length > MAX_BODY {
++        return Err(std::io::Error::other("too large"));
++    }
++    req.body = vec![0; length];
++    from.read_exact(&mut req.body)?;
++    Ok(req)
++}
++
++fn write_resp(out: &mut dyn Write, r: Resp) -> std::io::Result<()> {
++    let word = if r.code == 200 { "OK" } else { "Error" };
++    let (len, file) = match &r.body {
++        Body::Bytes(b) => (b.len() as u64, None),
++        Body::File(p) => {
++            let f = std::fs::File::open(p)?;
++            (f.metadata()?.len(), Some(f))
++        }
++    };
++    let mut head = format!("HTTP/1.1 {} {word}\r\ncontent-type: {}\r\ncontent-length: {len}\r\ncache-control: no-store\r\nconnection: close\r\n", r.code, r.kind);
++    for h in &r.headers {
++        head.push_str(h);
++        head.push_str("\r\n");
++    }
++    head.push_str("\r\n");
++    let mut out = BufWriter::with_capacity(1 << 16, out);
++    out.write_all(head.as_bytes())?;
++    match (r.body, file) {
++        (_, Some(mut f)) => {
++            std::io::copy(&mut f, &mut out)?;
++        }
++        (Body::Bytes(b), None) => out.write_all(&b)?,
++        _ => {}
++    }
++    out.flush()
++}
++
++const PAIR_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Room Tone Studio</title>
++<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#15171c;color:#eee;font:18px system-ui,sans-serif}main{max-width:26em;padding:2em;text-align:center}
++h1{font-weight:600;font-size:1.6em;margin:0 0 .4em}p{color:#bbb;line-height:1.5}input{font:600 2em ui-monospace,monospace;letter-spacing:.3em;width:7em;text-align:center;padding:.3em;border-radius:.3em;border:1px solid #555;background:#0d0e12;color:#fff}
++button{font:inherit;margin-top:1em;padding:.6em 2em;border-radius:.4em;border:0;background:#c8372d;color:#fff}#say{min-height:1.5em;color:#ffb3a8}</style>
++<main><h1>Join the room</h1><p>Type the six-digit code that the room shows on your computer, under <b>Headset</b>.</p>
++<form id="f"><input id="c" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus><br><button>Pair this headset</button></form><p id="say"></p>
++<p>Your computer and this headset need to be on the same network. This only has to be done once.</p></main>
++<script>f.onsubmit=async e=>{e.preventDefault();say.textContent="";const r=await fetch("/pair",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:c.value.trim()})});const j=await r.json();if(r.ok){location.replace("/")}else{say.textContent=j.error}}</script>"#;
++
+ impl Room {
+     fn ask(&self, method: &str, params: Value, wait: Duration) -> Result<Value, String> {
+         let (request, reply) = ControlRequest::new(method, params);
+@@ -106,6 +317,109 @@ impl Room {
+         }
+     }
+ 
++    /// The headset's door: https on the home network, for paired devices only.
++    fn open_door(&self) {
++        let opened = (|| -> Result<(TcpListener, Arc<rustls::ServerConfig>), String> {
++            if std::env::var_os("ROOM_TONE_NO_HEADSET").is_some() {
++                return Err("turned off (ROOM_TONE_NO_HEADSET)".into());
++            }
++            let (cert, key) = certificate(&self.link.dir)?;
++            let provider = Arc::new(rustls::crypto::ring::default_provider());
++            let config = rustls::ServerConfig::builder_with_provider(provider)
++                .with_safe_default_protocol_versions()
++                .map_err(|e| e.to_string())?
++                .with_no_client_auth()
++                .with_single_cert(vec![rustls::pki_types::CertificateDer::from(cert)], rustls::pki_types::PrivateKeyDer::Pkcs8(key.into()))
++                .map_err(|e| e.to_string())?;
++            let listener = (FIRST_HEADSET_PORT..FIRST_HEADSET_PORT + 20).find_map(|p| TcpListener::bind(("0.0.0.0", p)).ok()).ok_or("no free port for the headset")?;
++            Ok((listener, Arc::new(config)))
++        })();
++        let (listener, config) = match opened {
++            Ok(x) => x,
++            Err(e) => {
++                log::warn!("the headset cannot join: {e}");
++                *self.link.door.lock().unwrap_or_else(|p| p.into_inner()) = Err(e);
++                return;
++            }
++        };
++        let port = listener.local_addr().map(|a| a.port()).unwrap_or(FIRST_HEADSET_PORT);
++        *self.link.door.lock().unwrap_or_else(|p| p.into_inner()) = Ok(port);
++        println!("ROOM_TONE_HEADSET=https://{}:{port}", lan_address().map_or_else(|| "this-computer".into(), |ip| ip.to_string()));
++        for tcp in listener.incoming().flatten() {
++            let (room, config) = (self.clone(), config.clone());
++            let _ = std::thread::Builder::new().name("room headset page".into()).spawn(move || {
++                let _ = tcp.set_read_timeout(Some(Duration::from_secs(30)));
++                let Ok(conn) = rustls::ServerConnection::new(config) else { return };
++                let mut tls = rustls::StreamOwned::new(conn, tcp);
++                let _ = room.serve(&mut tls, true);
++                tls.conn.send_close_notify();
++                let _ = tls.flush();
++            });
++        }
++    }
++
++    fn paired(&self, req: &Req) -> bool {
++        let token = req.cookie.split(';').filter_map(|c| c.trim().strip_prefix("rt=")).next().unwrap_or("");
++        !token.is_empty() && self.link.tokens.lock().is_ok_and(|t| t.contains(token))
++    }
++
++    fn pair(&self, req: &Req) -> Resp {
++        let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
++        let Ok(mut fails) = self.link.fails.lock() else { return reply(500, "application/json", r#"{"error":"try again"}"#) };
++        if fails.0 >= TRIES && fails.1.is_some_and(|t| t.elapsed() < Duration::from_secs(120)) {
++            return reply(429, "application/json", r#"{"error":"Too many wrong codes. Wait two minutes and try again."}"#);
++        }
++        let given: String = body["code"].as_str().unwrap_or("").chars().filter(char::is_ascii_digit).collect();
++        if given != self.link.code {
++            *fails = (if fails.1.is_some_and(|t| t.elapsed() < Duration::from_secs(120)) { fails.0 + 1 } else { 1 }, Some(Instant::now()));
++            return reply(403, "application/json", r#"{"error":"That is not the code. Look under Headset in the room on your computer."}"#);
++        }
++        *fails = (0, None);
++        let token = format!("{:016x}{:016x}{:016x}", random(), random(), random());
++        if let Ok(mut t) = self.link.tokens.lock() {
++            t.insert(token.clone());
++            let all: Vec<&str> = t.iter().map(String::as_str).collect();
++            let _ = std::fs::write(self.link.dir.join("paired-headsets.txt"), all.join("\n"));
++        }
++        log::info!("a headset was paired with the room");
++        let mut r = reply(200, "application/json", "{}");
++        r.headers.push(format!("set-cookie: rt={token}; Max-Age=31536000; Path=/; Secure; HttpOnly; SameSite=Strict"));
++        r
++    }
++
++    /// The headset's address and code, for the room on this computer to show.
++    fn link_info(&self) -> Value {
++        let door = self.link.door.lock().map(|d| d.clone()).unwrap_or_else(|_| Err("unknown".into()));
++        match (door, lan_address()) {
++            (Ok(port), Some(ip)) => json!({"url": format!("https://{ip}:{port}"), "code": self.link.code, "paired": self.link.tokens.lock().map(|t| t.len()).unwrap_or(0)}),
++            (Ok(_), None) => json!({"error": "this computer is not on a network the headset can reach"}),
++            (Err(e), _) => json!({"error": e}),
++        }
++    }
++
++    /// What the room keeps for a session that SoundCraft has no place for: each track's channel strip, the mix buses,
++    /// the master section. One small file per session name.
++    fn extras_file(&self, query: &str) -> PathBuf {
++        let name = query.split('&').find_map(|kv| kv.strip_prefix("name=")).unwrap_or("untitled");
++        let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(80).collect();
++        self.link.dir.join("room-extras").join(format!("{}.json", if safe.is_empty() { "untitled".to_owned() } else { safe }))
++    }
++    fn extras(&self, query: &str) -> Value {
++        std::fs::read(self.extras_file(query)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}))
++    }
++    fn keep_extras(&self, query: &str, body: &Value) -> Result<Value, String> {
++        let file = self.extras_file(query);
++        let text = serde_json::to_vec(body).map_err(|e| e.to_string())?;
++        if text.len() > 4 << 20 {
++            return Err("too much to keep".to_owned());
++        }
++        if let Some(dir) = file.parent() {
++            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
++        }
++        std::fs::write(&file, text).map_err(|e| e.to_string())?;
++        Ok(json!({}))
++    }
++
+     fn session(&self) -> Result<Value, String> {
+         let wait = Duration::from_secs(30);
+         let s = self.ask("session.inspect", json!({"detail": "summary"}), wait)?;
+@@ -121,13 +435,63 @@ impl Room {
+             })
+             .map(|t| json!({"id": t["id"], "name": t["name"], "mute": t["mute"], "solo": t["solo"], "place": t["surround"]["room"]}))
+             .collect();
++        let master = s["tracks"].as_array().into_iter().flatten().find(|t| t["kind"].as_str().unwrap_or("").to_ascii_lowercase().contains("master")).map(|t| t["id"].clone());
+         Ok(json!({
+-            "name": s["name"], "format": s["main_format"], "rate": rate, "playing": u["playing"].as_bool().unwrap_or(false),
++            "name": s["name"], "format": s["main_format"], "rate": rate, "playing": u["playing"].as_bool().unwrap_or(false), "master": master,
+             "at": u["position"].as_f64().unwrap_or(0.0) / rate,
+             "seconds": (s["length_samples"].as_f64().unwrap_or(0.0) / rate).max(1.0), "tracks": tracks,
+         }))
+     }
+ 
++    /// Each track as the headset needs it: a dry stem (before its place in the room), remade only when what it is made of
++    /// changed. With `check`, only says whether any would be remade.
++    fn stems(&self, check: bool) -> Result<Value, String> {
++        let _one = if check { None } else { Some(self.link.bouncing.lock().map_err(|_| "busy")?) };
++        let s = self.ask("session.inspect", json!({"detail": "full"}), Duration::from_secs(60))?;
++        let (shared, mine) = fingerprints(&s);
++        let rate = s["sample_rate"].as_f64().unwrap_or(48_000.0);
++        let stale: Vec<u64> = {
++            let held = self.link.stems.lock().map_err(|_| "busy")?;
++            mine.iter().filter(|(id, (fp, _))| held.shared != shared || held.tracks.get(id).is_none_or(|(had, p)| had != fp || !p.exists())).map(|(id, _)| *id).collect()
++        };
++        if check {
++            return Ok(json!({"changed": !stale.is_empty()}));
++        }
++        if !stale.is_empty() {
++            let batch = {
++                let mut held = self.link.stems.lock().map_err(|_| "busy")?;
++                held.batch += 1;
++                held.batch
++            };
++            let dir = self.link.dir.join("headset-stems").join(format!("{}-{batch}", std::process::id()));
++            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
++            let length = s["length_samples"].as_u64().unwrap_or(0).max(1);
++            log::info!("making {} track(s) for the headset", stale.len());
++            let made = self.run("file.bounce_stems", &json!({"dir": dir, "dry": true, "tracks": stale, "bit_depth": 16, "dither": true, "start": 0, "length": length}), 3600)?;
++            let mut held = self.link.stems.lock().map_err(|_| "busy")?;
++            for st in made["stems"].as_array().into_iter().flatten() {
++                let (Some(id), Some(path)) = (st["track"].as_u64(), st["path"].as_str()) else { continue };
++                if let Some((fp, _)) = mine.get(&id) {
++                    if let Some((_, old)) = held.tracks.insert(id, (*fp, PathBuf::from(path))) {
++                        if old != Path::new(path) {
++                            let _ = std::fs::remove_file(old);
++                        }
++                    }
++                }
++            }
++            held.shared = shared;
++        }
++        let held = self.link.stems.lock().map_err(|_| "busy")?;
++        let list: Vec<Value> = mine
++            .iter()
++            .filter_map(|(id, (_, name))| {
++                let (fp, p) = held.tracks.get(id)?;
++                Some(json!({"track": id, "name": name, "url": format!("/stem/{id}?v={fp:x}"), "bytes": std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)}))
++            })
++            .collect();
++        Ok(json!({"rate": rate, "stems": list}))
++    }
++
+     /// The whole mix as third-order ambisonics, and folded from that to UHJ stereo, in the Music folder.
+     fn print(&self) -> Result<Value, String> {
+         let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).ok_or("no home folder")?;
+@@ -146,52 +510,58 @@ impl Room {
+         Ok(json!({"folder": dir, "ambisonic": ambisonic, "uhj": uhj, "turned_down_db": gain_db}))
+     }
+ 
+-    fn serve(&self, stream: &TcpStream) -> std::io::Result<()> {
+-        stream.set_read_timeout(Some(Duration::from_secs(20)))?;
+-        let mut from = BufReader::new(stream.take(MAX_BODY as u64 + (64 << 10)));
+-        let mut line = String::new();
+-        from.read_line(&mut line)?;
+-        let mut words = line.split_whitespace();
+-        let (method, path) = (words.next().unwrap_or("").to_owned(), words.next().unwrap_or("").to_owned());
+-        let (mut host, mut origin, mut json_body, mut length) = (String::new(), None, false, 0usize);
+-        loop {
+-            line.clear();
+-            if from.read_line(&mut line)? == 0 || line.trim().is_empty() {
+-                break;
++    fn serve(&self, stream: &mut (impl Read + Write), remote: bool) -> std::io::Result<()> {
++        let req = read_req(stream)?;
++        let resp = self.handle(&req, remote);
++        write_resp(stream, resp)
++    }
++
++    fn handle(&self, req: &Req, remote: bool) -> Resp {
++        if remote {
++            // A page from anywhere else may not reach the session through this one.
++            if req.origin.as_ref().is_some_and(|o| *o != format!("https://{}", req.host)) {
++                return reply(403, "application/json", r#"{"error":"not from here"}"#);
+             }
+-            let Some((k, v)) = line.split_once(':') else { continue };
+-            let v = v.trim();
+-            match k.to_ascii_lowercase().as_str() {
+-                "host" => host = v.to_owned(),
+-                "origin" => origin = Some(v.to_owned()),
+-                "content-type" => json_body = v.starts_with("application/json"),
+-                "content-length" => length = v.parse().unwrap_or(0),
+-                _ => {}
++            if !self.paired(req) {
++                return match (req.method.as_str(), req.path.as_str()) {
++                    ("POST", "/pair") if req.json => self.pair(req),
++                    ("GET", "/") => reply(200, "text/html; charset=utf-8", PAIR_PAGE),
++                    _ => reply(401, "application/json", r#"{"error":"pair this headset first"}"#),
++                };
++            }
++        } else {
++            // Other web pages may not reach the session, whatever address they give this computer.
++            let own = [format!("localhost:{}", self.port), format!("127.0.0.1:{}", self.port)];
++            if !own.contains(&req.host) || req.origin.as_ref().is_some_and(|o| !own.iter().any(|h| *o == format!("http://{h}"))) {
++                return reply(403, "application/json", r#"{"error":"not from here"}"#);
+             }
+         }
+-        // Other web pages may not reach the session, whatever address they give this computer.
+-        let own = [format!("localhost:{}", self.port), format!("127.0.0.1:{}", self.port)];
+-        if !own.contains(&host) || origin.is_some_and(|o| !own.iter().any(|h| o == format!("http://{h}"))) {
+-            return respond(stream, 403, "application/json", br#"{"error":"not from here"}"#);
+-        }
+-        if method == "GET" {
+-            return match path.as_str() {
++        if req.method == "GET" {
++            return match req.path.as_str() {
+                 "/" => {
+                     let script = "<script type=\"module\" src=\"/room-side.js\"></script>";
+-                    respond(stream, 200, "text/html; charset=utf-8", format!("{PAGE}{script}").as_bytes())
++                    reply(200, "text/html; charset=utf-8", format!("{PAGE}{script}"))
++                }
++                "/room-side.js" => reply(200, "text/javascript; charset=utf-8", SIDE),
++                "/session" => answer(self.session()),
++                "/link" if !remote => answer(Ok(self.link_info())),
++                "/extras" => answer(Ok(self.extras(&req.query))),
++                "/stems" => answer(self.stems(req.query.contains("check"))),
++                p if p.starts_with("/stem/") => {
++                    let path = p["/stem/".len()..].parse::<u64>().ok().and_then(|id| self.link.stems.lock().ok()?.tracks.get(&id).map(|(_, p)| p.clone()));
++                    match path {
++                        Some(p) if p.exists() => Resp { code: 200, kind: "audio/wav", body: Body::File(p), headers: Vec::new() },
++                        _ => reply(404, "application/json", r#"{"error":"that track has not been made yet"}"#),
++                    }
+                 }
+-                "/room-side.js" => respond(stream, 200, "text/javascript; charset=utf-8", SIDE.as_bytes()),
+-                "/session" => answer(stream, self.session()),
+-                _ => respond(stream, 404, "application/json", br#"{"error":"nothing here"}"#),
++                _ => reply(404, "application/json", r#"{"error":"nothing here"}"#),
+             };
+         }
+-        if method != "POST" || !json_body || length > MAX_BODY {
+-            return respond(stream, 400, "application/json", br#"{"error":"not understood"}"#);
++        if req.method != "POST" || !req.json {
++            return reply(400, "application/json", r#"{"error":"not understood"}"#);
+         }
+-        let mut body = vec![0; length];
+-        from.read_exact(&mut body)?;
+-        let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+-        match path.as_str() {
++        let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
++        match req.path.as_str() {
+             "/place" => {
+                 if let Ok(mut held) = self.moves.0.lock() {
+                     for p in body.as_array().into_iter().flatten() {
+@@ -201,34 +571,72 @@ impl Room {
+                     }
+                     self.moves.1.notify_one();
+                 }
+-                answer(stream, Ok(json!({})))
++                answer(Ok(json!({})))
+             }
+             "/run" => {
+                 let command = body["command"].as_str().unwrap_or("");
+-                if ALLOWED.contains(&command) {
+-                    answer(stream, self.run(command, body.get("params").unwrap_or(&json!({})), 60))
++                if STRIP.contains(&command) {
++                    // the channel strip: only its own plug-ins, and only in the three slots kept for it
++                    let params = body.get("params").cloned().unwrap_or(json!({}));
++                    let slot_ok = params["slot"].as_u64().is_some_and(|s| (7..10).contains(&s));
++                    let plugin_ok = command != "mix.insert" || params["plugin"].as_str().is_some_and(|p| STRIP_PLUGINS.contains(&p));
++                    if slot_ok && plugin_ok {
++                        answer(self.run(command, &params, 60))
++                    } else {
++                        answer(Err("the strip may use only its own slots and plug-ins".to_owned()))
++                    }
++                } else if ALLOWED.contains(&command) {
++                    answer(self.run(command, body.get("params").unwrap_or(&json!({})), 60))
+                 } else {
+-                    answer(stream, Err("the room may not do that".to_owned()))
++                    answer(Err("the room may not do that".to_owned()))
+                 }
+             }
+-            "/print" => answer(stream, self.print()),
+-            _ => respond(stream, 404, "application/json", br#"{"error":"nothing here"}"#),
++            "/print" => answer(self.print()),
++            "/extras" => answer(self.keep_extras(&req.query, &body)),
++            _ => reply(404, "application/json", r#"{"error":"nothing here"}"#),
+         }
+     }
+ }
+ 
+-fn answer(stream: &TcpStream, r: Result<Value, String>) -> std::io::Result<()> {
+-    match r {
+-        Ok(v) => respond(stream, 200, "application/json", v.to_string().as_bytes()),
+-        Err(e) => respond(stream, 502, "application/json", json!({"error": e}).to_string().as_bytes()),
++/// What the stems depend on, from a full inspection: one fingerprint for what all of them share, one for each stem's
++/// own track (with its name). Where a sound stands, and whether it is muted or soloed, are left out: the headset does those.
++fn fingerprints(s: &Value) -> (u64, std::collections::BTreeMap<u64, (u64, String)>) {
++    fn strip(v: &mut Value) {
++        match v {
++            Value::Object(m) => {
++                for k in ["surround", "pan", "mute", "solo", "selection", "selected", "position", "playing", "dirty", "modified", "room"] {
++                    m.remove(k);
++                }
++                m.values_mut().for_each(strip);
++            }
++            Value::Array(a) => a.iter_mut().for_each(strip),
++            _ => {}
++        }
+     }
+-}
+-
+-fn respond(mut stream: &TcpStream, code: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {
+-    let word = if code == 200 { "OK" } else { "Error" };
+-    write!(stream, "HTTP/1.1 {code} {word}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n", body.len())?;
+-    stream.write_all(body)?;
+-    stream.flush()
++    fn hash(v: &Value) -> u64 {
++        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
++        for b in v.to_string().bytes() {
++            h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
++        }
++        h
++    }
++    let mut shared = s.clone();
++    strip(&mut shared);
++    let tracks = shared.get_mut("tracks").map(Value::take).unwrap_or(Value::Null);
++    let mut mine = std::collections::BTreeMap::new();
++    let mut others = Vec::new();
++    for t in tracks.as_array().into_iter().flatten() {
++        let kind = t["kind"].as_str().unwrap_or("").to_ascii_lowercase();
++        let plays = ["audio", "instrument", "midi"].iter().any(|k| kind.contains(k)) && t["inactive"].as_bool() != Some(true);
++        match t["id"].as_u64() {
++            Some(id) if plays => {
++                mine.insert(id, (hash(t), t["name"].as_str().unwrap_or("Track").to_owned()));
++            }
++            _ => others.push(t.clone()),
++        }
++    }
++    shared["others"] = Value::Array(others);
++    (hash(&shared), mine)
+ }
+ 
+ // ---- ambisonics (ACN, SN3D) to UHJ stereo, the same sums as Room Tone's own print
+diff --git a/crates/engine/src/cmd.rs b/crates/engine/src/cmd.rs
+index ad52593..eb1821e 100644
+--- a/crates/engine/src/cmd.rs
++++ b/crates/engine/src/cmd.rs
+@@ -55,6 +55,8 @@ mod setup_more;
+ mod steps;
+ mod strip_silence;
+ mod surround;
++/// Room Tone: the dry stems of a headset room set their sessions to plain stereo.
++pub(crate) use surround::set_main_format;
+ mod tab;
+ pub(crate) mod track;
+ pub(crate) mod track_more;
+diff --git a/crates/engine/src/cmd/file.rs b/crates/engine/src/cmd/file.rs
+index 094c0a4..602c6c2 100644
+--- a/crates/engine/src/cmd/file.rs
++++ b/crates/engine/src/cmd/file.rs
+@@ -994,7 +994,13 @@ pub fn stems_job(e: &Engine, p: &Value) -> Result<crate::io::StemBounce> {
+     let r = bounce_range(e, id, p)?;
+     let opts = encode_options(id, p, p.get("format"))?.with_dither(bool_or(p, "dither", true));
+     let fold = fold_down_param(p, id)?;
+-    crate::io::StemBounce::new(e, dir, r, &opts, fold)
++    let stems = crate::io::StemBounce::new(e, dir, r, &opts, fold)?;
++    // Room Tone: `dry` stems, each track as it sounds before its place in the room, for a headset that places them.
++    if bool_or(p, "dry", false) {
++        let only = if p.get("tracks").is_some() || p.get("track").is_some() { tracks_param(e, id, p)? } else { Vec::new() };
++        return Ok(stems.dry(&only));
++    }
++    Ok(stems)
+ }
+ 
+ /// The bounce `file.bounce_mix` runs for `p`, not rendered yet.
+diff --git a/crates/engine/src/io.rs b/crates/engine/src/io.rs
+index f7b6972..927fb0b 100644
+--- a/crates/engine/src/io.rs
++++ b/crates/engine/src/io.rs
+@@ -2173,6 +2173,26 @@ fn file_id(path: &Path) -> Option<PathBuf> {
+ }
+ 
+ /// The session a stem of track `id` over `r` is rendered from: `id` soloed, with the auxes and folders it goes through.
++/// Room Tone: the stem's session as the track sounds before it is placed: main output plain stereo, every room place and
++/// surround pan taken off, the track itself unmuted and in the middle.
++/// Insert slots the room keeps for each track's channel strip: EQ, dynamics, bus tape.
++pub const ROOM_STRIP_SLOTS: std::ops::Range<usize> = 7..10;
++
++fn dry_session(solo: &mut Session, id: TrackId) {
++    crate::cmd::set_main_format(solo, soundcraft_model::ChannelFormat::Stereo);
++    for t in &mut solo.tracks {
++        t.mixer.surround = None;
++        // the room's own strip lives in the last three insert slots; a headset runs its own copy of it, so it is left out
++        for slot in t.mixer.inserts.iter_mut().skip(ROOM_STRIP_SLOTS.start) {
++            *slot = None;
++        }
++        if t.id == id {
++            t.mixer.mute = false;
++            t.mixer.pan = soundcraft_model::Mixer::new(t.format).pan;
++        }
++    }
++}
++
+ fn stem_session(s: &Session, id: TrackId, r: Range) -> Session {
+     let mut solo = s.clone();
+     let behind = soundcraft_mix::returns_behind(s, id, r);
+@@ -2268,9 +2288,29 @@ pub struct StemBounce {
+     alignment: Option<soundcraft_mix::Alignment>,
+     written: Vec<PathBuf>,
+     out: Stems,
++    /// Room Tone: each stem as the track itself, before its place in the room (plain stereo, no room place, centre pan),
++    /// with every track that plays included, muted or not, for a headset that places and mutes them itself.
++    dry: bool,
++    /// Room Tone: the track whose stem is being made, and the stems made so far, by track.
++    current: Option<TrackId>,
++    made: Vec<(TrackId, PathBuf)>,
+ }
+ 
+ impl StemBounce {
++    /// Room Tone: dry stems of only these tracks (all of them when empty).
++    pub fn dry(mut self, only: &[TrackId]) -> Self {
++        self.dry = true;
++        let s = &self.session;
++        self.stems = s
++            .tracks
++            .iter()
++            .filter(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Instrument | TrackKind::Midi) && !t.inactive)
++            .filter(|t| only.is_empty() || only.contains(&t.id))
++            .map(|t| (t.id, t.name.clone(), false))
++            .collect();
++        self
++    }
++
+     /// One stem per audio, instrument and MIDI track that isn't inactive, into `dir`. A muted one gets a stem only when
+     /// the mix still plays its pre-fader sends.
+     pub fn new(e: &Engine, dir: &str, r: Range, opts: &EncodeOptions, fold_stereo: bool) -> Result<Self> {
+@@ -2299,6 +2339,9 @@ impl StemBounce {
+             alignment: None,
+             written: Vec::new(),
+             out: Stems::default(),
++            dry: false,
++            current: None,
++            made: Vec::new(),
+         })
+     }
+ 
+@@ -2312,7 +2355,11 @@ impl StemBounce {
+         let (solo, name) = loop {
+             let Some((id, name, muted)) = self.stems.get(self.started) else { return Ok(None) };
+             self.started += 1;
+-            let solo = stem_session(&self.session, *id, self.range);
++            let mut solo = stem_session(&self.session, *id, self.range);
++            self.current = Some(*id);
++            if self.dry {
++                dry_session(&mut solo, *id);
++            }
+             if *muted {
+                 let alignment = self.alignment.get_or_insert_with(|| soundcraft_mix::Alignment::of(&self.session, self.range)).clone();
+                 if !plays_sound(&solo, self.range, alignment, name, &mut self.out)? {
+@@ -2365,6 +2412,9 @@ impl StemBounce {
+ 
+     /// The stem at `path` is written.
+     pub fn finish_stem(&mut self, path: PathBuf, done: Bounced) {
++        if let Some(id) = self.current.take() {
++            self.made.push((id, path.clone()));
++        }
+         let file = path.file_name().unwrap_or_default().to_string_lossy();
+         for mut f in done.failed_plugins {
+             // An aux is in every stem that feeds it.
+@@ -2394,6 +2444,9 @@ impl StemBounce {
+     /// What `file.bounce_stems` answers: the files, and the audio and plugins missing from some of them.
+     pub fn reply(&self) -> serde_json::Value {
+         let mut reply = serde_json::json!({"files": self.out.files});
++        if self.dry {
++            reply["stems"] = self.made.iter().map(|(id, p)| serde_json::json!({"track": id, "path": p})).collect();
++        }
+         report_missing_audio(&mut reply, &self.out.missing_audio);
+         report_failed_plugins(&mut reply, &self.out.failed_plugins);
+         report_missing_plugins(&mut reply, &self.out.missing_plugins);
+diff --git a/crates/mix/src/lib.rs b/crates/mix/src/lib.rs
+index 00cfc1b..3dfdd15 100644
+--- a/crates/mix/src/lib.rs
++++ b/crates/mix/src/lib.rs
+@@ -324,6 +324,8 @@ pub struct MixEngine {
+     /// What [`MixEngine::measure_loudness`] has measured since the last
+     /// [`MixEngine::reset_loudness`]. It builds up across stops and locates.
+     pub main_loudness: Loudness,
++    /// K-14 and correlation of what a listener hears of the main mix.
++    image: meter::ImageMeter,
+     pub pan_law: PanLaw,
+     /// Last rendered position end (to detect seeks).
+     last_end: Samples,
+@@ -530,6 +532,7 @@ impl MixEngine {
+             lfe_lowpass_hz: 0.0,
+             loudness: None,
+             main_loudness: Loudness::default(),
++            image: meter::ImageMeter::default(),
+             pan_law: PanLaw::Minus3,
+             last_end: 0,
+             moved_to: 0,
+@@ -1843,7 +1846,9 @@ impl MixEngine {
+             && let Some(m) = &mut self.loudness
+         {
+             m.process(&self.main, frames);
+-            self.main_loudness = Loudness::read(m);
++            let fmt = s.main_format();
++            self.image.process(&self.main, frames, fmt.channels(), matches!(fmt, soundcraft_model::ChannelFormat::Ambisonics(_)), self.sample_rate as f32);
++            self.main_loudness = Loudness { k14_db: self.image.k14_db(), correlation: self.image.correlation(), ..Loudness::read(m) };
+         }
+         // Metronome: summed after the master fader, so it reaches the speakers without passing
+         // through any track, send or insert. Only the playback engine sets `metronome`.
+diff --git a/crates/mix/src/meter.rs b/crates/mix/src/meter.rs
+index 99eae3e..02c036a 100644
+--- a/crates/mix/src/meter.rs
++++ b/crates/mix/src/meter.rs
+@@ -114,6 +114,81 @@ pub struct Loudness {
+     pub true_peak_db: f32,
+     /// How much programme the readings cover: the seconds measured since the last reset.
+     pub measured_secs: f64,
++    /// Average loudness on the K-14 scale: an RMS reading over about 300 ms, sine-calibrated, where 0 is 14 dB under full
++    /// scale. Read from the two channels a listener hears: the stereo pair, or the UHJ fold of an Ambisonics main mix.
++    pub k14_db: f32,
++    /// How alike those two channels are, over about 300 ms: +1 the same (mono), 0 unrelated, -1 opposite (it cancels in
++    /// mono). A UHJ fold carries what is behind as a difference out of step, so sounds behind pull it down.
++    pub correlation: f32,
++}
++
++/// What [`Loudness::k14_db`] and [`Loudness::correlation`] are read from: running sums over about 300 ms.
++#[derive(Debug, Clone, Copy, Default)]
++pub struct ImageMeter {
++    ll: f64,
++    rr: f64,
++    lr: f64,
++}
++
++impl ImageMeter {
++    /// Takes in one block of the main mix, `frames` long, whose format has `channels` channels; `ambisonic` when they are
++    /// Ambisonics (ACN order, SN3D), which are heard through the UHJ fold's two channels.
++    pub fn process(&mut self, main: &[Vec<f32>], frames: usize, channels: usize, ambisonic: bool, rate: f32) {
++        if frames == 0 || main.is_empty() {
++            return;
++        }
++        let (mut ll, mut rr, mut lr) = (0.0f64, 0.0f64, 0.0f64);
++        if ambisonic && main.len() >= 4 && channels >= 4 {
++            // First-order UHJ, from FuMa-scaled W (SN3D W over the square root of two), X and Y:
++            // S = 0.9396926 W + 0.1855740 X; D = j(-0.3420201 W + 0.5098604 X) + 0.6554516 Y; L, R = (S ± D) / 2.
++            // Over a block the 90° part of D is uncorrelated with the rest, so its power simply adds.
++            let (mut pw, mut px, mut py, mut wx, mut wy, mut xy) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
++            for i in 0..frames {
++                let w = f64::from(main[0].get(i).copied().unwrap_or(0.0)) * std::f64::consts::FRAC_1_SQRT_2;
++                let y = f64::from(main[1].get(i).copied().unwrap_or(0.0));
++                let x = f64::from(main[3].get(i).copied().unwrap_or(0.0));
++                pw += w * w;
++                px += x * x;
++                py += y * y;
++                wx += w * x;
++                wy += w * y;
++                xy += x * y;
++            }
++            let (a, b, c, d, e) = (0.939_692_6, 0.185_574, -0.342_020_1, 0.509_860_4, 0.655_451_6);
++            let ss = a * a * pw + b * b * px + 2.0 * a * b * wx;
++            let dd = c * c * pw + d * d * px + 2.0 * c * d * wx + e * e * py;
++            let sd = e * (a * wy + b * xy);
++            ll = (ss + dd + 2.0 * sd) / 4.0;
++            rr = (ss + dd - 2.0 * sd) / 4.0;
++            lr = (ss - dd) / 4.0;
++        } else {
++            let right = if channels >= 2 && main.len() >= 2 { 1 } else { 0 };
++            for i in 0..frames {
++                let l = f64::from(main[0].get(i).copied().unwrap_or(0.0));
++                let r = f64::from(main[right].get(i).copied().unwrap_or(0.0));
++                ll += l * l;
++                rr += r * r;
++                lr += l * r;
++            }
++        }
++        let n = frames as f64;
++        let k = 1.0 - (-(n / f64::from(rate.max(1.0))) / 0.3).exp();
++        self.ll += (ll / n - self.ll) * k;
++        self.rr += (rr / n - self.rr) * k;
++        self.lr += (lr / n - self.lr) * k;
++    }
++
++    /// The K-14 reading, in dB on that scale.
++    pub fn k14_db(&self) -> f32 {
++        let power = (self.ll + self.rr) / 2.0;
++        if power <= 1e-14 { soundcraft_dsp::MIN_DB } else { (10.0 * power.log10() + 3.01 + 14.0) as f32 }
++    }
++
++    /// The correlation of the two channels, from -1 to +1; +1 while silent.
++    pub fn correlation(&self) -> f32 {
++        let both = self.ll * self.rr;
++        if both <= 1e-24 { 1.0 } else { (self.lr / both.sqrt()).clamp(-1.0, 1.0) as f32 }
++    }
+ }
+ 
+ impl Default for Loudness {
+@@ -126,6 +201,8 @@ impl Default for Loudness {
+             max_momentary_lufs: silent,
+             true_peak_db: silent,
+             measured_secs: 0.0,
++            k14_db: silent,
++            correlation: 1.0,
+         }
+     }
+ }
+@@ -139,6 +216,7 @@ impl Loudness {
+             max_momentary_lufs: m.max_momentary_lufs(),
+             true_peak_db: m.true_peak_db(),
+             measured_secs: m.measured_secs(),
++            ..Loudness::default()
+         }
+     }
+ 
+@@ -146,7 +224,7 @@ impl Loudness {
+     /// now, and now there is none; what was measured over the programme played so far stays.
+     pub fn while_stopped(self) -> Self {
+         let silent = soundcraft_dsp::MIN_DB;
+-        Loudness { momentary_lufs: silent, short_term_lufs: silent, ..self }
++        Loudness { momentary_lufs: silent, short_term_lufs: silent, k14_db: silent, correlation: 1.0, ..self }
+     }
+ }
+ 
+diff --git a/crates/ui-egui/examples/hardware_shots.rs b/crates/ui-egui/examples/hardware_shots.rs
+new file mode 100644
+index 0000000..f865d4c
+--- /dev/null
++++ b/crates/ui-egui/examples/hardware_shots.rs
+@@ -0,0 +1,105 @@
++//! Pictures of every built-in plug-in drawn as hardware, one PNG each, rendered offscreen.
++//!
++//! `cargo run -p soundcraft-ui-egui --example hardware_shots -- OUT_DIR`
++
++use soundcraft_ui_egui::{Services, SoundApp};
++use std::sync::atomic::{AtomicBool, Ordering};
++
++static READY: AtomicBool = AtomicBool::new(false);
++
++const UNITS: &[(&str, &str)] = &[
++    ("eq_7band", "{}"),
++    ("compressor", r#"{"attack": 10, "release": 450, "knee": 10, "threshold": -28, "ratio": 3, "makeup": 4}"#),
++    ("compressor", r#"{"attack": 0.3, "release": 120, "knee": 2, "threshold": -24, "ratio": 8}"#),
++    ("compressor", r#"{"attack": 5, "release": 150, "knee": 4, "threshold": -20, "ratio": 4}"#),
++    ("maximizer", r#"{"threshold": -6, "ceiling": -1}"#),
++    ("saturator", r#"{"drive": 18, "bias": 30}"#),
++    ("expander_gate", "{}"),
++    ("de_esser", "{}"),
++    ("plate_reverb", "{}"),
++    ("room_reverb", "{}"),
++    ("mod_delay", r#"{"time": 375, "feedback": 45, "mix": 35}"#),
++    ("chorus", "{}"),
++    ("flanger", "{}"),
++    ("phaser", "{}"),
++    ("auto_pan", r#"{"rate": 400}"#),
++    ("pitch_shifter", r#"{"semitones": 7}"#),
++    ("channel_strip", "{}"),
++];
++
++fn main() {
++    let dir = std::env::args().nth(1).unwrap_or_else(|| "hardware".into());
++    let _ = std::fs::create_dir_all(&dir);
++    let engine = soundcraft_engine::demo::demo_engine();
++    let app = SoundApp::new(engine, None, Services::default());
++    let mut harness = egui_kittest::Harness::builder()
++        .with_context_setup(soundcraft_ui_egui::framework::install_headless)
++        .with_size(egui::vec2(1500.0, 900.0))
++        .with_pixels_per_point(1.5)
++        .with_max_steps(1_000_000)
++        .wgpu()
++        .build_ui_state(
++            |ui, app: &mut SoundApp| {
++                if !READY.load(Ordering::Relaxed) {
++                    return;
++                }
++                let ctx = ui.ctx().clone();
++                app.logic(&ctx);
++                app.ui(ui);
++            },
++            app,
++        );
++    harness.input_mut().max_texture_side = Some(8192);
++    READY.store(true, Ordering::Relaxed);
++    let step = |h: &mut egui_kittest::Harness<SoundApp>| {
++        let mut raw = std::mem::take(h.input_mut());
++        let ctx = h.ctx.clone();
++        h.state_mut().raw_input_hook(&ctx, &mut raw);
++        h.state_mut().before_input(&ctx, &raw);
++        *h.input_mut() = raw;
++        h.step();
++    };
++    for _ in 0..6 {
++        step(&mut harness);
++    }
++    let shoot = |h: &mut egui_kittest::Harness<SoundApp>, path: String| match h.render() {
++        Ok(img) => match img.save(&path) {
++            Ok(()) => println!("wrote {path}"),
++            Err(e) => eprintln!("{path}: {e}"),
++        },
++        Err(e) => eprintln!("render failed: {e}"),
++    };
++    shoot(&mut harness, format!("{dir}/edit-window.png"));
++    soundcraft_ui_egui::guide::OPEN.store(true, Ordering::Relaxed);
++    for _ in 0..20 {
++        step(&mut harness);
++    }
++    shoot(&mut harness, format!("{dir}/guide.png"));
++    soundcraft_ui_egui::guide::OPEN.store(false, Ordering::Relaxed);
++    let Some(track) = harness.state().engine.session().tracks.iter().find(|t| t.kind == soundcraft_model::TrackKind::Audio).map(|t| t.id) else {
++        eprintln!("the demo has no audio track");
++        return;
++    };
++    for (n, (plugin, params)) in UNITS.iter().enumerate() {
++        let params: serde_json::Value = serde_json::from_str(params).unwrap_or_default();
++        let app = harness.state_mut();
++        app.ui.plugin_windows.clear();
++        let _ = app.engine.execute("mix.insert_remove", &serde_json::json!({"track": track.0, "slot": 0}));
++        if let Err(e) = app.engine.execute("mix.insert", &serde_json::json!({"track": track.0, "slot": 0, "plugin": plugin, "params": params})) {
++            eprintln!("{plugin}: {e}");
++            continue;
++        }
++        app.ui.plugin_windows = vec![(track, 0)];
++        for _ in 0..30 {
++            step(&mut harness);
++        }
++        let path = format!("{dir}/{n:02}-{plugin}.png");
++        match harness.render() {
++            Ok(img) => match img.save(&path) {
++                Ok(()) => println!("wrote {path}"),
++                Err(e) => eprintln!("{path}: {e}"),
++            },
++            Err(e) => eprintln!("render failed: {e}"),
++        }
++    }
++}
+diff --git a/crates/ui-egui/src/edit_window/tracks.rs b/crates/ui-egui/src/edit_window/tracks.rs
+index d5e53e9..a899112 100644
+--- a/crates/ui-egui/src/edit_window/tracks.rs
++++ b/crates/ui-egui/src/edit_window/tracks.rs
+@@ -384,6 +384,7 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
+     ui.painter().vline(tl.min.x - 0.5, row.y_range(), Stroke::new(1.0, t.border));
+     let painter = ui.painter().with_clip_rect(bounds);
+     painter.rect_filled(lane, 0.0, lane_bg);
++    paint_tape(&painter, lane, lane_bg);
+     let s = app.engine.session_arc();
+     // Shown grid lines go over the clips; otherwise the bar lines stay behind them.
+     if !s.edit.grid_lines {
+@@ -449,6 +450,9 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
+     draw_live_take(app, &painter, &s, track, tl, lane);
+     draw_live_midi_take(app, &painter, &s, track, tl, lane);
+     crate::video_track::draw_lane(app, &painter, &s, &drawn, tl, lane);
++    // over the clips: the tape's edges, its grain, and a splice where each clip begins and ends
++    let cuts: Vec<f32> = drawn.iter().flat_map(|c| { let r = clip_rect(&s, tl, lane, c); [r.left(), r.right()] }).collect();
++    paint_tape_over(&painter, lane, &cuts);
+     // A clip drag draws the clips it carries where the drop will leave them, waveform included,
+     // see-through over everything the lane drew for the clips as they are now, video thumbnails
+     // too. A video clip's preview is its body only.
+@@ -982,3 +986,48 @@ pub(crate) fn track_context_menu_among(app: &mut SoundApp, ui: &mut Ui, id: Trac
+         }
+     });
+ }
++
++/// The lane as a track on a strip of tape: brown oxide blended with the theme's own lane colour, the shiny backing showing
++/// at its two edges, and a faint grain along it. Clips are drawn over it as ever.
++fn paint_tape(painter: &egui::Painter, lane: Rect, under: egui::Color32) {
++    use egui::Color32;
++    if lane.height() < 6.0 {
++        return;
++    }
++    let oxide = under.lerp_to_gamma(Color32::from_rgb(74, 44, 26), 0.42);
++    let inner = lane.shrink2(vec2(0.0, 2.0));
++    painter.rect_filled(inner, 0.0, oxide);
++}
++
++/// What lies over the clips: the tape's shiny edges and dark guard band, a soft sheen, its grain, and a splice mark (the
++/// diagonal cut of a razor blade) at each clip edge in `cuts`.
++fn paint_tape_over(painter: &egui::Painter, lane: Rect, cuts: &[f32]) {
++    use egui::Color32;
++    if lane.height() < 6.0 {
++        return;
++    }
++    let inner = lane.shrink2(vec2(0.0, 2.0));
++    painter.rect_filled(Rect::from_min_max(lane.min, pos2(lane.right(), inner.top())), 0.0, Color32::from_black_alpha(110));
++    painter.rect_filled(Rect::from_min_max(pos2(lane.left(), inner.bottom()), lane.max), 0.0, Color32::from_black_alpha(110));
++    let edge = Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 236, 210, 46));
++    painter.hline(inner.x_range(), inner.top() + 0.5, edge);
++    painter.hline(inner.x_range(), inner.bottom() - 0.5, edge);
++    let mid = Rect::from_min_max(pos2(inner.left(), inner.top() + inner.height() * 0.12), pos2(inner.right(), inner.top() + inner.height() * 0.3));
++    painter.rect_filled(mid, 0.0, Color32::from_rgba_unmultiplied(255, 230, 200, 9));
++    for &x in cuts {
++        if x > lane.left() + 1.0 && x < lane.right() - 1.0 {
++            let h = inner.height();
++            painter.line_segment([pos2(x - h * 0.12, inner.bottom()), pos2(x + h * 0.12, inner.top())], Stroke::new(1.2, Color32::from_rgba_unmultiplied(240, 232, 214, 120)));
++        }
++    }
++    // grain: fixed to the lane's own coordinates, so it does not crawl as you scroll
++    let step = 23.0;
++    let first = (painter.clip_rect().left() / step).floor() as i64;
++    let last = (painter.clip_rect().right() / step).ceil() as i64;
++    for k in first..last {
++        let h = ((k.wrapping_mul(2_654_435_761) >> 7) & 0xff) as f32 / 255.0;
++        let x = k as f32 * step + h * step;
++        let y = inner.top() + 3.0 + h * (inner.height() - 6.0).max(0.0);
++        painter.hline(x..=x + 6.0 + h * 10.0, y, Stroke::new(0.6, Color32::from_rgba_unmultiplied(20, 10, 4, 40)));
++    }
++}
+diff --git a/crates/ui-egui/src/guide.rs b/crates/ui-egui/src/guide.rs
+new file mode 100644
+index 0000000..5c316c4
+--- /dev/null
++++ b/crates/ui-egui/src/guide.rs
+@@ -0,0 +1,266 @@
++//! The guide: what every built-in plug-in and AudioSuite process is for, in plain words, what each common knob does, and
++//! "How do I…" goals that lead to a mix. Window > Guide (Cmd+Shift+H) opens it; Tips in it switches the longer hover tips on
++//! the knobs and parameter names on or off. The words are our own.
++
++use egui::{Align, Layout, RichText, vec2};
++use serde_json::json;
++use std::sync::atomic::{AtomicBool, Ordering};
++
++use crate::SoundApp;
++use crate::localization::text;
++use crate::theme::{Tokens, bold, regular};
++
++/// Whether the guide is open, and whether knobs and parameter names explain themselves on hover.
++pub static OPEN: AtomicBool = AtomicBool::new(false);
++pub static TIPS: AtomicBool = AtomicBool::new(true);
++
++/// A built-in plug-in in plain words: its name for people, what it is for, and where to start.
++pub struct Unit {
++    pub id: &'static str,
++    pub name: &'static str,
++    pub what: &'static str,
++    pub start: &'static str,
++    pub kind: &'static str,
++}
++
++const fn u(id: &'static str, name: &'static str, kind: &'static str, what: &'static str, start: &'static str) -> Unit {
++    Unit { id, name, what, start, kind }
++}
++
++/// Every built-in plug-in, in the order a console strip would use them.
++pub const UNITS: &[Unit] = &[
++    u("trim", "Trim", "Level", "Turns a track up or down before anything else.", "Set the loud parts around -18 dBFS on the meter, so every plug-in after it works at its sweet spot."),
++    u("gain", "Gain", "Level", "A plain volume change, anywhere in the chain.", "Use it to match levels when you compare a plug-in on and off."),
++    u("channel_strip", "Channel strip", "Strip", "A console's strip in one: input, gate, compressor, a three-band EQ with a high pass, and output.", "High pass at 80 Hz on anything that is not bass or kick, a little compression, then shape the tone."),
++    u("eq_7band", "Seven-band EQ", "Tone", "Cuts and lifts parts of the frequency range, from rumble to air, with cut filters at both ends.", "Cut before you boost. Sweep a narrow boost to find what sounds bad, then cut it a little."),
++    u("eq_1band", "One-band EQ", "Tone", "One filter or bell, for a single fix.", "Good for one notch on a ring, or one high pass."),
++    u("cleanq", "Clean EQ", "Tone", "A detailed EQ with up to 24 bands, each with its own place in the stereo field and its own dynamics.", "Start with a high pass and one or two broad moves; add bands only for problems you can hear."),
++    u("compressor", "Compressor", "Dynamics", "Turns the loud parts down so the level is steadier. Leveller, FET and VCA set it up the way those three kinds of compressor behave.", "Ratio 3 to 4, lower the threshold until the needle moves 3 to 6 dB on the loud parts, then make up the gain."),
++    u("maximizer", "Peak limiter", "Dynamics", "Stops peaks at a ceiling, so a track or a mix can be louder without clipping.", "Ceiling at -1 dB. Push the input until it holds 2 to 3 dB on the loudest hits, no more."),
++    u("expander_gate", "Gate", "Dynamics", "Shuts a track off between notes, to remove spill and noise.", "Set the threshold just above the noise; a little range (10 to 20 dB) sounds more natural than full silence."),
++    u("de_esser", "De-esser", "Dynamics", "Tames harsh s and t sounds in a voice, only while they happen.", "Set the frequency where the s is loudest (5 to 8 kHz) and pull it down 3 to 6 dB."),
++    u("saturator", "Tape and drive", "Colour", "Warm distortion, from a touch of tape to a fuzzed amp. Bias adds the even harmonics tape and valves have.", "A little drive (6 to 12 dB) with some bias on drums and bass glues them; more on guitars."),
++    u("captured_amp", "Amp", "Colour", "A guitar or bass amplifier and cabinet.", "Play the clean DI through it; turn up its drive for grit."),
++    u("lofi", "Lo-fi", "Colour", "Fewer bits and a lower sample rate, for crunchy, old-sampler sound.", "Mix it in under the clean sound rather than all the way."),
++    u("rectifier", "Rectifier", "Colour", "Folds the wave over, adding a harsh octave-up buzz.", "Use small amounts in parallel."),
++    u("subharmonic", "Sub bass", "Colour", "Makes new notes an octave below, for weight under a kick or bass.", "Keep it below 60 to 100 Hz and check it on small speakers."),
++    u("plate_reverb", "Plate reverb", "Space", "A bright, smooth reverb like a big steel sheet set ringing. Lovely on vocals and snares.", "Decay 1.5 to 2.5 s, pre-delay 20 to 40 ms so the voice stays in front, low cut around 200 Hz."),
++    u("room_reverb", "Room reverb", "Space", "A room, from a small booth to a hall, like an echo chamber.", "Small and short to make dry tracks sound recorded in one room; bigger for a sense of space."),
++    u("ir_reverb", "Real-space reverb", "Space", "Reverb made from a recording of a real place's echo.", "Pick a space that suits the song; keep it on its own track so many tracks can share it."),
++    u("mod_delay", "Tape echo", "Time", "Repeats, each a little darker, with optional tape wobble.", "Time on the beat (a quarter or a dotted eighth), repeats 20 to 40 %, tone down to keep them behind the voice."),
++    u("chorus", "Doubling", "Time", "A second copy a few milliseconds late, gently wobbling, so one part sounds like two.", "Slow and shallow; widen it with spread. Too much sounds seasick."),
++    u("flanger", "Flanger", "Time", "Two copies sweeping through each other, the jet sound of two tape machines.", "Short gap, slow sweep, some feedback for a stronger jet."),
++    u("phaser", "Phaser", "Time", "Moving notches that swirl through the sound.", "Slow rate on keys and guitars; more stages for a deeper swirl."),
++    u("auto_pan", "Rotary pan", "Space", "Swings the sound left and right, like a rotating speaker throwing it round the room.", "Tie the speed to the tempo; narrow the throw for movement that does not distract."),
++    u("pitch_shifter", "Harmonizer", "Pitch", "Plays the sound again at another pitch.", "A few cents up on one side and down on the other makes a wide double; +12 for an octave."),
++    u("freq_shifter", "Frequency shifter", "Pitch", "Moves every frequency by the same number of hertz: metallic, spacey effects.", "Very small shifts (1 to 5 Hz) make a slow swirl."),
++    u("ring_mod", "Ring modulator", "Pitch", "Multiplies the sound by a tone: bells, robots and science fiction.", "Use it on one word or note, not a whole track."),
++    u("time_shift", "Time shift", "Utility", "Moves a track a few milliseconds earlier or later, to line it up with another.", "Zoom in on a kick in both microphones and line up their first peaks."),
++    u("invert", "Polarity flip", "Utility", "Turns the wave upside down, to fix two microphones that cancel.", "Flip it and keep whichever sounds fuller in the low end."),
++    u("dc_offset_removal", "DC offset removal", "Utility", "Removes a constant push away from zero that wastes headroom and clicks at edits.", "Run it once on recordings that show the wave sitting off the centre line."),
++    u("dither", "Dither", "Utility", "A whisper of noise added when going down to 16 bits, so quiet fades stay smooth.", "Only on the very last stage, when making a 16-bit file."),
++    u("signal_generator", "Tone generator", "Utility", "Makes test tones and noise, for checking levels and speakers.", "A 1 kHz tone at -18 dBFS should read 0 on a VU meter."),
++];
++
++/// The AudioSuite processes that are not plug-ins, in plain words.
++pub const PROCESSES: &[(&str, &str, &str)] = &[
++    ("normalize", "Normalize", "Turns the selected audio up or down so its loudest peak lands where you say. It changes only the level."),
++    ("reverse", "Reverse", "Plays the selection backwards: reverse cymbals, sucking swells, backwards guitar."),
++    ("time_stretch", "Time stretch", "Makes the selection longer or shorter without changing its pitch, to fit it to a tempo."),
++    ("pitch_shift", "Pitch shift", "Changes the pitch of the selection, with or without changing its length."),
++    ("speed_ramp", "Speed ramp", "Speeds the selection up or slows it down over its length, like a tape machine starting or stopping."),
++    ("duplicate", "Duplicate", "Prints the selection again as a new file, so later edits leave the original alone."),
++    ("gain", "Gain", "Turns the selection up or down by a fixed amount."),
++    ("invert", "Polarity flip", "Turns the selection's wave upside down."),
++];
++
++/// What a common knob does, by its parameter id.
++pub fn param_tip(id: &str) -> Option<&'static str> {
++    Some(match id {
++        "threshold" | "comp_threshold" => "The level where it starts to work. Lower it and more of the sound is affected.",
++        "ratio" | "comp_ratio" => "How hard it squeezes above the threshold: 2 is gentle, 4 is firm, 20 is a wall.",
++        "attack" | "comp_attack" => "How fast it grabs. Slow lets the front of each note through (punch); fast catches it (control).",
++        "release" | "comp_release" | "gate_release" => "How fast it lets go. Too fast pumps; too slow never recovers between notes.",
++        "knee" => "How gently it starts: a soft knee eases in, a hard knee bites at once.",
++        "makeup" | "comp_makeup" => "Turns the result back up, so you compare at the same loudness.",
++        "mix" => "How much of the effect against the dry sound. Below 100 % mixes them in parallel.",
++        "ceiling" => "The highest a peak may go. -1 dB leaves room for conversions to streaming formats.",
++        "range" | "gate_range" => "How far it turns down. Less than full silence often sounds more natural.",
++        "hold" => "How long it stays open after the sound falls, so endings are not chopped off.",
++        "decay" => "How long the reverb rings.",
++        "pre_delay" => "A gap before the reverb starts, so the dry sound stays clear in front of it.",
++        "size" => "How big the space is.",
++        "damping" => "How quickly the high end of the reverb dies: lower is darker, like soft walls.",
++        "diffusion" => "How smooth the echoes are: low is grainy and slappy, high is a smooth wash.",
++        "width" => "How wide it spreads. In a UHJ print, very wide sounds lower the correlation.",
++        "low_cut" | "hpf_freq" => "Takes away everything below it. Clears mud and rumble.",
++        "time" => "How long before each repeat.",
++        "feedback" => "How much of each repeat comes back again: more repeats, until it runs away.",
++        "lpf" => "Darkens the repeats, so they sit behind the sound.",
++        "mod_rate" | "rate" => "How fast it moves.",
++        "mod_depth" | "depth" => "How far it moves.",
++        "delay" => "The gap between the two copies, in milliseconds.",
++        "spread" => "How far apart the copies are in the stereo field.",
++        "drive" => "How hard the sound is pushed into the circuit: more drive, more harmonics.",
++        "bias" => "Leans the curve one way, adding the warm even harmonics of tape and valves.",
++        "tone" => "Takes the top off the distortion, so it is warm rather than fizzy.",
++        "output" | "output_gain" => "The level out of the plug-in.",
++        "input_gain" => "The level into the plug-in.",
++        "semitones" => "How many semitones up or down: 12 is an octave.",
++        "cents" => "Fine tuning, in hundredths of a semitone.",
++        "freq" | "frequency" => "Where in the frequency range it works.",
++        "q" | "mid_q" => "How wide the band is: low Q is broad and gentle, high Q is narrow.",
++        "low_gain" | "low_shelf_gain" => "Lifts or cuts the bottom.",
++        "mid_gain" => "Lifts or cuts the middle.",
++        "high_gain" | "high_shelf_gain" => "Lifts or cuts the top.",
++        "gate_threshold" => "Below this the gate shuts.",
++        _ => return None,
++    })
++}
++
++/// A unit by its id.
++pub fn unit(id: &str) -> Option<&'static Unit> {
++    UNITS.iter().find(|u| u.id == id)
++}
++
++/// The hover text for a knob or parameter: its name, and with Tips on, what it does.
++pub fn hover(name: &str, id: &str) -> String {
++    match param_tip(id) {
++        Some(tip) if TIPS.load(Ordering::Relaxed) => format!("{name}\n{}", text(tip)),
++        _ => name.to_owned(),
++    }
++}
++
++/// Goals, each a few steps, some with a button that does the step.
++struct Goal {
++    goal: &'static str,
++    steps: &'static [&'static str],
++    run: Option<(&'static str, &'static str)>,
++}
++
++const GOALS: &[Goal] = &[
++    Goal { goal: "Start a mix", steps: &["Open the Mix window (Cmd+=).", "Set every fader to 0 and pull down what is too loud, starting from the drums and the voice.", "Put a high pass on every track that is not bass or kick (Seven-band EQ, Low Cut at 80 Hz)."], run: Some(("Open the Mix window", "window.mix")) },
++    Goal { goal: "Make a voice sit in front", steps: &["Insert the Compressor and press Leveller: hold 3 to 6 dB.", "Insert the De-esser if the s sounds jump out.", "A little lift around 3 kHz on the EQ for presence; send it to a plate reverb with 30 ms pre-delay."], run: None },
++    Goal { goal: "Make drums punch", steps: &["Compressor, FET: slow-ish attack (5 to 10 ms) lets the hit through, fast release.", "Tape and drive with a little bias on the drum bus.", "Gate the toms so they only sound when hit."], run: None },
++    Goal { goal: "Stop two parts fighting", steps: &["Solo them together and find the range where they clash.", "Cut that range a little on the one that matters less.", "In the room, move one higher or further round: that separates them without EQ."], run: Some(("Open the room", "window.room")) },
++    Goal { goal: "Add space without mud", steps: &["Put the reverb on its own track and send to it, so many tracks share one space.", "Low cut the reverb at 200 to 300 Hz.", "Use pre-delay to keep the dry sound in front."], run: None },
++    Goal { goal: "Make it louder at the end", steps: &["Peak limiter on the master: ceiling -1 dB.", "Push until it holds 2 to 3 dB on the loudest hits.", "Watch K-14: around 0 is loud and still breathing."], run: Some(("Open Loudness, K-14 and correlation", "window.loudness")) },
++    Goal { goal: "Check the mix holds up in mono", steps: &["Open the Loudness window and watch the correlation meter while it plays.", "Below -0.3, something cancels in mono: in a UHJ print that is usually a sound behind you; bring it round to the sides."], run: Some(("Open Loudness, K-14 and correlation", "window.loudness")) },
++    Goal { goal: "Fix a level on one part of a clip", steps: &["Select the part.", "AudioSuite › Other › Gain, or Normalize to bring its peak to a set level."], run: None },
++    Goal { goal: "Line up two microphones", steps: &["Zoom in on the first hit in both.", "Insert Time shift on the later one and move it until the peaks line up, or try Polarity flip if the low end gets thinner when both play."], run: None },
++    Goal { goal: "Print the finished mix", steps: &["In the room: Print. It saves a UHJ stereo file for release and an Ambisonics master to keep.", "Or File › Bounce Mix here for a plain file."], run: Some(("Open the room", "window.room")) },
++];
++
++#[derive(Clone, Copy, PartialEq, Eq, Default)]
++enum Page {
++    #[default]
++    Goals,
++    Units,
++    Processes,
++}
++
++/// The guide window, when it is open.
++pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
++    let mut open = OPEN.load(Ordering::Relaxed);
++    if !open {
++        return;
++    }
++    let t = Tokens::current();
++    let id = egui::Id::unique("guide_page");
++    let mut page: Page = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
++    let mut run: Option<&'static str> = None;
++    let mut insert: Option<&'static str> = None;
++    egui::Window::new(RichText::new(text("Guide: how do I…")).font(bold(13.0)))
++        .id(egui::Id::unique("Guide"))
++        .open(&mut open)
++        .default_size(vec2(520.0, 560.0))
++        .show(ctx, |ui| {
++            ui.horizontal(|ui| {
++                for (p, name) in [(Page::Goals, "How do I…"), (Page::Units, "Every plug-in"), (Page::Processes, "AudioSuite")] {
++                    if ui.selectable_label(page == p, text(name)).clicked() {
++                        page = p;
++                    }
++                }
++                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
++                    let mut tips = TIPS.load(Ordering::Relaxed);
++                    if ui.checkbox(&mut tips, text("Tips on knobs")).on_hover_text(text("Hover any knob or parameter name to see what it does")).changed() {
++                        TIPS.store(tips, Ordering::Relaxed);
++                    }
++                });
++            });
++            ui.separator();
++            egui::ScrollArea::vertical().show(ui, |ui| match page {
++                Page::Goals => {
++                    for g in GOALS {
++                        egui::CollapsingHeader::new(RichText::new(text(g.goal)).font(bold(12.5))).show(ui, |ui| {
++                            for (n, s) in g.steps.iter().enumerate() {
++                                ui.label(RichText::new(format!("{}. {}", n + 1, text(s))).font(regular(12.0)));
++                            }
++                            if let Some((label, cmd)) = g.run
++                                && ui.button(text(label)).clicked()
++                            {
++                                run = Some(cmd);
++                            }
++                        });
++                    }
++                }
++                Page::Units => {
++                    ui.label(RichText::new(text("Each opens as its own window. Insert puts it on the first selected track, in the first free slot, and opens it.")).font(regular(11.0)).color(t.text_dim));
++                    let mut kind = "";
++                    for unit in UNITS {
++                        if unit.kind != kind {
++                            kind = unit.kind;
++                            ui.add_space(6.0);
++                            ui.label(RichText::new(text(kind).to_uppercase()).font(bold(11.0)).color(t.text_dim));
++                        }
++                        ui.horizontal_wrapped(|ui| {
++                            ui.label(RichText::new(text(unit.name)).font(bold(12.5)));
++                            if ui.small_button(text("Insert")).on_hover_text(text("On the first selected track")).clicked() {
++                                insert = Some(unit.id);
++                            }
++                        });
++                        ui.label(RichText::new(text(unit.what)).font(regular(12.0)));
++                        ui.label(RichText::new(format!("{} {}", text("Start:"), text(unit.start))).font(regular(11.5)).color(t.text_dim));
++                    }
++                }
++                Page::Processes => {
++                    ui.label(RichText::new(text("AudioSuite changes the selected audio itself and writes a new file, instead of working live as the track plays. Select part of a clip, then choose the process from the AudioSuite menu.")).font(regular(11.5)).color(t.text_dim));
++                    for (path, id) in crate::menus::AUDIOSUITE {
++                        let plain = unit(id).map(|u| (u.name, u.what)).or_else(|| PROCESSES.iter().find(|p| p.0 == *id).map(|p| (p.1, p.2)));
++                        let Some((name, what)) = plain else { continue };
++                        ui.add_space(4.0);
++                        ui.label(RichText::new(text(name)).font(bold(12.5)));
++                        ui.label(RichText::new(text(what)).font(regular(12.0)));
++                        ui.label(RichText::new(format!("{} {}", text("In the menu:"), path.replace(" > ", " › "))).font(regular(11.0)).color(t.text_dim));
++                    }
++                }
++            });
++        });
++    ctx.data_mut(|d| d.insert_temp(id, page));
++    OPEN.store(open, Ordering::Relaxed);
++    if let Some(cmd) = run {
++        let _ = app.run(cmd, json!({}));
++    }
++    if let Some(plugin) = insert {
++        insert_on_selected(app, plugin);
++    }
++}
++
++/// Puts `plugin` on the first selected track, in its first free slot short of the three the room keeps, and opens it.
++fn insert_on_selected(app: &mut SoundApp, plugin: &str) {
++    let Some(track) = app.engine.target_tracks().first().copied() else {
++        app.ui.say(text("Select a track first, then press Insert.").to_owned());
++        return;
++    };
++    let free = app.engine.session().track(track).and_then(|t| t.mixer.inserts.iter().take(7).position(Option::is_none));
++    let Some(slot) = free else {
++        app.ui.say(text("That track has no free insert slot.").to_owned());
++        return;
++    };
++    match app.engine.execute("mix.insert", &json!({"track": track.0, "slot": slot, "plugin": plugin})) {
++        Ok(_) => {
++            app.show_plugin_window((track, slot), true);
++        }
++        Err(e) => app.ui.say(e.to_string()),
++    }
++}
+diff --git a/crates/ui-egui/src/knob.rs b/crates/ui-egui/src/knob.rs
+index 98f22e6..b4ce615 100644
+--- a/crates/ui-egui/src/knob.rs
++++ b/crates/ui-egui/src/knob.rs
+@@ -106,7 +106,7 @@ impl<'a> Knob<'a> {
+                 ui.painter().circle_stroke(center, self.radius + 3.0, Stroke::new(1.5, outer));
+             }
+         }
+-        resp.on_hover_text(self.name)
++        resp.on_hover_text(crate::guide::hover(self.name, self.p.id))
+     }
+ 
+     /// What the pointer, the keyboard and assistive technology did to the knob this pass.
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 67a028c..96dde20 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -27,6 +27,7 @@ pub mod docking;
+ pub mod edit_window;
+ mod export;
+ pub mod fonts;
++pub mod guide;
+ pub mod framework;
+ mod freeze;
+ pub mod icons;
+diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
+index d6cb6d9..b2dfaa5 100644
+--- a/crates/ui-egui/src/menus.rs
++++ b/crates/ui-egui/src/menus.rs
+@@ -89,7 +89,9 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
+     ("window.config_update", "Update Active Configuration", "Window > Configurations > Update Active Configuration", None),
+     ("window.config_auto_update", "Auto-Update Active Configuration", "Window > Configurations > Auto-Update Active Configuration", None),
+     ("window.renderer", "Renderer", "Window > Renderer", None),
+-    ("window.loudness", "Loudness", "", None),
++    ("window.loudness", "Loudness", "Window > Loudness, K-14 and Correlation", None),
++    ("window.room", "Open the Room", "Window > Open the Room", Some("Cmd+Shift+R")),
++    ("window.guide", "Guide", "Window > Guide: How Do I…", Some("Cmd+Shift+H")),
+     ("meters.loudness", "Read Loudness", "", None),
+     ("meters.loudness_reset", "Reset Loudness", "", None),
+     ("window.ui_customization", "UI Customization", "Window > UI Customization", None),
+@@ -333,6 +335,10 @@ pub fn tree() -> Vec<MenuNode> {
+     insert_path(&mut roots, "Window > Plugin Manager");
+     insert_path(&mut roots, "Window > Plugin Browser");
+     insert_path(&mut roots, "Window > Tuner");
++    // Room Tone Studio: the room in the browser again, and the meters that say how a UHJ print will hold up.
++    insert_path(&mut roots, "Window > Open the Room");
++    insert_path(&mut roots, "Window > Guide: How Do I…");
++    insert_path(&mut roots, "Window > Loudness, K-14 and Correlation");
+     // Not in the observed catalog either; Pro Tools lists it right under Identify Sync Point.
+     if let Some(clip) = roots.iter_mut().find(|n| n.path == "Clip") {
+         let at = clip.children.iter().position(|n| n.path == "Clip > Identify Sync Point").map_or(clip.children.len(), |i| i + 1);
+diff --git a/crates/ui-egui/src/panels.rs b/crates/ui-egui/src/panels.rs
+index b6a9dcf..2be3130 100644
+--- a/crates/ui-egui/src/panels.rs
++++ b/crates/ui-egui/src/panels.rs
+@@ -12,6 +12,7 @@ mod clips;
+ mod color_palette;
+ mod eq_graph;
+ mod eq_panel;
++mod hardware;
+ pub(crate) mod escape;
+ mod history;
+ pub(crate) mod keyboard_shortcuts;
+diff --git a/crates/ui-egui/src/panels/extra_windows.rs b/crates/ui-egui/src/panels/extra_windows.rs
+index 416156a..a3b79d5 100644
+--- a/crates/ui-egui/src/panels/extra_windows.rs
++++ b/crates/ui-egui/src/panels/extra_windows.rs
+@@ -53,6 +53,25 @@ impl ExtraState {
+ 
+ /// UI commands handled here (`window.renderer`, `window.loudness`, `meters.loudness`,
+ /// `meters.loudness_reset`, `window.config_auto_update`); `window.ui_customization` is `look_window`'s.
++/// Where Room Tone Studio's room is served, once it is: Window > Open the Room opens it in the browser again.
++pub static ROOM_URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
++
++/// Opens the room in the system's browser, or says why it cannot.
++fn open_room() -> Value {
++    let Some(url) = ROOM_URL.get() else { return json!({"error": crate::localization::text("The room is not running in this window.")}) };
++    let mut cmd = if cfg!(target_os = "macos") {
++        std::process::Command::new("/usr/bin/open")
++    } else if cfg!(target_os = "windows") {
++        std::process::Command::new("explorer.exe")
++    } else {
++        std::process::Command::new("xdg-open")
++    };
++    match cmd.arg(url).spawn() {
++        Ok(_) => json!({"url": url}),
++        Err(e) => json!({"error": format!("{} {url}", crate::localization::text("The browser did not open. The room is at")), "why": e.to_string()}),
++    }
++}
++
+ pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
+     let flag = |v: &mut bool| {
+         *v = p.get("value").and_then(Value::as_bool).unwrap_or(!*v);
+@@ -61,6 +80,13 @@ pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
+     Some(match id {
+         "window.renderer" => flag(&mut app.extra.show_renderer),
+         "window.loudness" => flag(&mut app.extra.show_loudness),
++        "window.room" => open_room(),
++        "window.guide" => {
++            let now = !crate::guide::OPEN.load(std::sync::atomic::Ordering::Relaxed);
++            let v = p.get("value").and_then(Value::as_bool).unwrap_or(now);
++            crate::guide::OPEN.store(v, std::sync::atomic::Ordering::Relaxed);
++            json!({"value": v})
++        }
+         "meters.loudness" => loudness_json(app.player.as_ref().map(soundcraft_playback::Player::loudness)),
+         "meters.loudness_reset" => {
+             reset_loudness(app);
+@@ -75,6 +101,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
+     auto_update(app, ctx);
+     renderer(app, ctx);
+     loudness(app, ctx);
++    crate::guide::show(app, ctx);
+     if !super::look_window::show(app, ctx) {
+         apply_customization(app, ctx);
+     }
+@@ -190,6 +217,8 @@ fn loudness_json(l: Option<Loudness>) -> Value {
+         "max_momentary_lufs": measured(v.max_momentary_lufs),
+         "true_peak_db": measured(v.true_peak_db),
+         "measured_secs": v.measured_secs,
++        "k14_db": measured(v.k14_db),
++        "correlation": v.correlation,
+     })
+ }
+ 
+@@ -212,6 +241,47 @@ fn reset_loudness(app: &mut SoundApp) {
+     app.meter_snapshot.loudness = Loudness::default();
+ }
+ 
++/// The meter bridge under the readings: K-14 as a long bar (green to 0, amber to +4, red above) and correlation as a
++/// needle from -1 to +1, each with a line of what it means for a UHJ print and for mono.
++fn meter_bridge(ui: &mut egui::Ui, k14: f32, corr: f32) {
++    let t = Tokens::current();
++    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(280.0), 112.0), Sense::hover());
++    let k_text = measured(k14).map_or_else(|| crate::localization::text("not measured").to_owned(), |v| format!("{v:+.1}"));
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}: {k_text}. {}: {corr:+.2}", crate::localization::text("K-14"), crate::localization::text("Correlation"))));
++    let p = ui.painter();
++    p.rect_filled(r, 5.0, egui::Color32::from_gray(14));
++    let (lo, hi) = (-24.0f32, 8.0f32);
++    let bar = egui::Rect::from_min_size(r.min + vec2(10.0, 18.0), vec2(r.width() - 20.0, 14.0));
++    let x = |v: f32| bar.left() + ((v.clamp(lo, hi) - lo) / (hi - lo)) * bar.width();
++    for (a, b, c) in [(lo, 0.0, egui::Color32::from_rgb(31, 58, 36)), (0.0, 4.0, egui::Color32::from_rgb(74, 60, 24)), (4.0, hi, egui::Color32::from_rgb(74, 28, 24))] {
++        p.rect_filled(egui::Rect::from_x_y_ranges(x(a)..=x(b), bar.y_range()), 0.0, c);
++    }
++    if let Some(v) = measured(k14) {
++        let c = if v > 4.0 { egui::Color32::from_rgb(255, 74, 58) } else if v > 0.0 { egui::Color32::from_rgb(255, 192, 64) } else { egui::Color32::from_rgb(95, 212, 122) };
++        p.rect_filled(egui::Rect::from_x_y_ranges(bar.left()..=x(v), bar.shrink(2.0).y_range()), 0.0, c);
++    }
++    p.text(r.min + vec2(10.0, 4.0), egui::Align2::LEFT_TOP, crate::localization::text("K-14"), bold(10.5), t.text);
++    for v in [-20.0, -12.0, -6.0, 0.0, 4.0, 8.0] {
++        p.text(egui::pos2(x(v), bar.bottom() + 7.0), egui::Align2::CENTER_CENTER, format!("{v:+.0}"), regular(9.0), t.text_dim);
++    }
++    let line = egui::Rect::from_min_size(egui::pos2(bar.left(), bar.bottom() + 30.0), vec2(bar.width(), 12.0));
++    let cx = |q: f32| line.left() + (q.clamp(-1.0, 1.0) + 1.0) / 2.0 * line.width();
++    p.rect_filled(egui::Rect::from_x_y_ranges(line.left()..=cx(0.0), line.y_range()), 0.0, egui::Color32::from_rgb(74, 28, 24));
++    p.rect_filled(egui::Rect::from_x_y_ranges(cx(0.0)..=line.right(), line.y_range()), 0.0, egui::Color32::from_rgb(31, 58, 36));
++    p.rect_filled(egui::Rect::from_center_size(egui::pos2(cx(corr), line.center().y), vec2(3.0, 18.0)), 0.0, egui::Color32::from_rgb(243, 234, 214));
++    p.text(egui::pos2(line.center().x, line.top() - 7.0), egui::Align2::CENTER_CENTER, crate::localization::text("correlation"), regular(9.5), t.text_dim);
++    let say = if corr < -0.3 {
++        "Below -0.3 parts cancel in mono. On a UHJ print, sounds behind you push it down: bring them round to the sides."
++    } else if corr < 0.25 {
++        "Wide. On a UHJ print, what is round and behind you is carried in this width; it still plays in mono."
++    } else {
++        "Mostly the same on both sides: solid in mono."
++    };
++    let job = egui::text::LayoutJob::simple(crate::localization::text(say).to_owned(), regular(10.0), t.text_dim, r.width() - 20.0);
++    let g = p.layout_job(job);
++    p.galley(egui::pos2(r.left() + 10.0, line.bottom() + 6.0), g, t.text_dim);
++}
++
+ /// The quietest level the Loudness window's bars show; full scale is 0.
+ const LOUDNESS_BAR_FLOOR_DB: f32 = -60.0;
+ 
+@@ -231,7 +301,7 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
+     let shown = egui::Window::new(egui::RichText::new(crate::localization::text("Loudness")).font(bold(13.0)))
+         .id(egui::Id::unique("Loudness"))
+         .open(&mut open)
+-        .default_size(vec2(300.0, 150.0))
++        .default_size(vec2(320.0, 300.0))
+         .resizable(false)
+         .show(ctx, |ui| {
+             let value = |db: f32, unit: &str| measured(db).map_or_else(|| format!("– {unit}"), |v| format!("{v:.1} {unit}"));
+@@ -261,6 +331,8 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
+                     ui.end_row();
+                 }
+             });
++            ui.add_space(6.0);
++            meter_bridge(ui, l.k14_db, l.correlation);
+             ui.add_space(4.0);
+             reset = ui.button(crate::localization::text("Reset")).clicked();
+         });
+diff --git a/crates/ui-egui/src/panels/hardware.rs b/crates/ui-egui/src/panels/hardware.rs
+new file mode 100644
+index 0000000..ac9fc18
+--- /dev/null
++++ b/crates/ui-egui/src/panels/hardware.rs
+@@ -0,0 +1,833 @@
++//! Built-in plug-ins drawn as the hardware they stand for, with their workings in view: the leveller's lamp lighting its
++//! photocell, the plate's steel sheet rippling, the tape loop running past its heads, the rotary cabinet's horn and drum.
++//! Every unit is an original design of the kind of machine it is, not a copy of any maker's.
++//!
++//! Beside each, "In the room / On a UHJ print" shows what the settings do to where the track seems to be: the room is
++//! not stereo, so tone, level and time are also cues for distance, height and behind. Every control edits its parameter
++//! as a row of the parameter list does, with the same undo steps and automation.
++
++use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
++use soundcraft_dsp::{ParamInfo, PluginInfo};
++
++use super::plugin_controls::{Panel, Values};
++use super::plugins::ParamAt;
++use super::{SoundApp, Ui, bold, regular};
++use crate::knob::angle;
++use crate::localization::text;
++
++const TAU: f32 = std::f32::consts::TAU;
++/// The whole drawing's height; the width is the unit's own.
++const HEIGHT: f32 = 452.0;
++/// The faceplate's name strip, the works window and the row of knobs, from the top.
++const NAME: f32 = 40.0;
++const WORKS: Rect = Rect { min: pos2(14.0, 72.0), max: pos2(0.0, 240.0) };
++const KNOBS_Y: f32 = 300.0;
++/// The column on the right that says what the unit does to the track's place.
++const HEAR: f32 = 250.0;
++
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++enum Unit {
++    Compressor,
++    Limiter,
++    Tape,
++    Gate,
++    DeEsser,
++    Plate,
++    Chamber,
++    TapeEcho,
++    Decks,
++    Phaser,
++    Rotary,
++    Harmonizer,
++    Strip,
++}
++
++fn unit(plugin: &str) -> Option<Unit> {
++    Some(match plugin {
++        "compressor" => Unit::Compressor,
++        "maximizer" => Unit::Limiter,
++        "saturator" => Unit::Tape,
++        "expander_gate" => Unit::Gate,
++        "de_esser" => Unit::DeEsser,
++        "plate_reverb" => Unit::Plate,
++        "room_reverb" => Unit::Chamber,
++        "mod_delay" => Unit::TapeEcho,
++        "chorus" | "flanger" => Unit::Decks,
++        "phaser" => Unit::Phaser,
++        "auto_pan" => Unit::Rotary,
++        "pitch_shifter" => Unit::Harmonizer,
++        "channel_strip" => Unit::Strip,
++        _ => return None,
++    })
++}
++
++/// The window a unit opens in, when it has a drawing of its own.
++pub(super) fn size(plugin: &str) -> Option<Vec2> {
++    unit(plugin).map(|_| vec2(860.0, HEIGHT + 8.0))
++}
++
++/// Whether the window of the plugin at `at` is this drawing.
++pub(super) fn shows(at: &ParamAt<'_>) -> bool {
++    !at.instrument && unit(at.plugin).is_some()
++}
++
++/// A faceplate's look: enamel, the colour of its engraving, and of its knob caps.
++struct Look {
++    name: &'static str,
++    what: &'static str,
++    plate: [Color32; 2],
++    ink: Color32,
++    cap: Color32,
++}
++
++fn rgb(c: u32) -> Color32 {
++    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
++}
++
++fn look(u: Unit, plugin: &str, params: &dyn Fn(&str) -> f32) -> Look {
++    let l = |name, what, a, b, ink, cap| Look { name, what, plate: [rgb(a), rgb(b)], ink: rgb(ink), cap: rgb(cap) };
++    match u {
++        Unit::Compressor => match character(params) {
++            Character::Leveller => l("Optical leveller", "A lamp lights a photocell; the brighter it glows, the more the sound is turned down. It lets go slowly: it rides a whole phrase.", 0x5d5e59, 0x44453f, 0xf3ead6, 0x161616),
++            Character::Fet => l("FET compressor", "A transistor turns the sound down fast enough to catch the very front of a drum.", 0x2b2c2e, 0x18191b, 0xe9e1cc, 0x101010),
++            Character::Vca => l("VCA compressor", "A voltage-controlled amplifier squeezes each hit and lets go in time: punch for drums and bass.", 0x3c4146, 0x2a2e33, 0xf0e6cf, 0x8a1c14),
++        },
++        Unit::Limiter => l("Peak limiter", "Nothing above the ceiling gets out.", 0x4a2420, 0x2f1517, 0xf3ead6, 0x7c1c16),
++        Unit::Tape => l("Tape machine", "Pushing sound onto tape rounds the fronts of loud notes, adds warm even harmonics and a little weight in the bass.", 0x5a5f61, 0x3e4345, 0xf3ead6, 0xd9cfb6),
++        Unit::Gate => l("Noise gate", "A door that opens only when the sound is loud enough, so spill between the hits stays shut out.", 0x2f3438, 0x1d2124, 0xe9e1cc, 0x1d3a5a),
++        Unit::DeEsser => l("De-esser", "A sieve in front of the voice that tightens only while a harsh s or t flies through.", 0x3b3f42, 0x2a2d30, 0xe9e1cc, 0x59636a),
++        Unit::Plate => l("Plate reverb", "A big steel sheet hung on springs, set ringing by a driver and heard by contact microphones. The felt pad damps it.", 0x6b5640, 0x4b3b2b, 0xf3ead6, 0x2a2118),
++        Unit::Chamber => l("Echo chamber", "A small tiled room with a speaker and a microphone. The further apart they stand, the bigger and wetter it sounds.", 0xe4dccb, 0xcfc4ad, 0x2a2118, 0x2a2118),
++        Unit::TapeEcho => l("Tape echo", "A loop of tape runs past a record head and a playback head. Their distance is the delay; what comes off is fed back on again.", 0x2b2c2e, 0x1b1c1e, 0xd9d4c5, 0x101010),
++        Unit::Decks if plugin == "flanger" => l("Two-deck flanger", "Two tape machines play the same sound. A thumb on one reel drags it behind the other, and the two sweep through each other.", 0x51575a, 0x393e41, 0xf3ead6, 0x161616),
++        Unit::Decks => l("Doubling decks", "A second machine plays the same sound a few milliseconds late, gently wobbling, so one part sounds like two.", 0x51575a, 0x393e41, 0xf3ead6, 0x161616),
++        Unit::Phaser => l("Phaser", "Stages that each shift the phase a little; mixed back with the dry sound they cut moving notches through it.", 0x3c3a52, 0x29283a, 0xe9e1f5, 0x16141f),
++        Unit::Rotary => l("Rotary cabinet", "A horn and a drum spin inside a wooden cabinet, throwing the sound round the room.", 0x6e4b2f, 0x4e331f, 0xf3ead6, 0x2a1a10),
++        Unit::Harmonizer => l("Harmonizer", "Plays the sound again at another pitch, from a tiny keyboard.", 0x9aa0a4, 0x7d8387, 0x1a1d1f, 0x2a2e31),
++        Unit::Strip => l("Channel strip", "The console's own strip: input, gate, compressor and EQ, in that order.", 0x44525a, 0x33404a, 0xf3ead6, 0x161616),
++    }
++}
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Character {
++    Leveller,
++    Fet,
++    Vca,
++}
++
++/// Which kind of compressor the settings are: slow and soft is a leveller, very fast a FET, the rest a VCA.
++fn character(v: &dyn Fn(&str) -> f32) -> Character {
++    if v("attack") < 1.0 && v("ratio") >= 4.0 {
++        Character::Fet
++    } else if v("knee") >= 8.0 && v("attack") >= 5.0 && v("release") >= 200.0 {
++        Character::Leveller
++    } else {
++        Character::Vca
++    }
++}
++
++/// The knobs a unit shows, in a row, by parameter id and the name on the faceplate.
++fn knobs(u: Unit, plugin: &str) -> &'static [(&'static str, &'static str)] {
++    match u {
++        Unit::Compressor => &[("threshold", "Threshold"), ("ratio", "Ratio"), ("attack", "Attack"), ("release", "Release"), ("knee", "Knee"), ("makeup", "Gain"), ("mix", "Mix")],
++        Unit::Limiter => &[("threshold", "Input"), ("ceiling", "Ceiling"), ("release", "Release")],
++        Unit::Tape => &[("drive", "Drive"), ("bias", "Bias"), ("tone", "Tone"), ("mix", "Mix"), ("output", "Output")],
++        Unit::Gate => &[("threshold", "Threshold"), ("range", "Range"), ("ratio", "Ratio"), ("attack", "Attack"), ("hold", "Hold"), ("release", "Release")],
++        Unit::DeEsser => &[("freq", "Frequency"), ("threshold", "Threshold"), ("range", "Range")],
++        Unit::Plate | Unit::Chamber => &[("decay", "Decay"), ("pre_delay", "Pre-delay"), ("size", "Size"), ("damping", "Damping"), ("diffusion", "Diffusion"), ("width", "Width"), ("low_cut", "Low cut"), ("mix", "Mix")],
++        Unit::TapeEcho => &[("time", "Time"), ("feedback", "Repeats"), ("lpf", "Tone"), ("mod_rate", "Wow rate"), ("mod_depth", "Wow"), ("mix", "Echo")],
++        Unit::Decks if plugin == "flanger" => &[("delay", "Gap"), ("rate", "Sweep"), ("depth", "Depth"), ("feedback", "Feedback"), ("mix", "Mix")],
++        Unit::Decks => &[("delay", "Gap"), ("rate", "Wobble"), ("depth", "Depth"), ("feedback", "Feedback"), ("spread", "Spread"), ("mix", "Mix")],
++        Unit::Phaser => &[("rate", "Rate"), ("depth", "Depth"), ("center", "Centre"), ("feedback", "Feedback"), ("mix", "Mix")],
++        Unit::Rotary => &[("rate", "Speed"), ("width", "Throw"), ("manual", "Manual"), ("output", "Output")],
++        Unit::Harmonizer => &[("semitones", "Semitones"), ("cents", "Fine"), ("mix", "Mix")],
++        Unit::Strip => &[("input_gain", "Input"), ("gate_threshold", "Gate"), ("comp_threshold", "Comp"), ("comp_ratio", "Ratio"), ("hpf_freq", "High pass"), ("low_gain", "Low"), ("mid_gain", "Mid"), ("high_gain", "High"), ("output_gain", "Output")],
++    }
++}
++
++/// What the meters say about the track this pass.
++#[derive(Clone, Copy, Default)]
++struct Live {
++    /// Seconds, for the moving parts.
++    t: f32,
++    playing: bool,
++    /// The track's level in dBFS and the gain its inserts take off, in dB.
++    level_db: f32,
++    gr: f32,
++}
++
++/// Where the track stands in the room, in metres from the head: x right, y up, z back. `None` until it is placed.
++type Place = Option<[f32; 4]>;
++
++/// The drawing of the plugin at `at`.
++pub(super) fn show(app: &mut SoundApp, ui: &mut Ui, at: &ParamAt<'_>, info: &'static PluginInfo, params: &Values) {
++    let Some(u) = unit(at.plugin) else { return };
++    let md = app.meters.get(&at.tid).copied().unwrap_or_default();
++    let peak = md.level[0].max(md.level[1]);
++    let live = Live {
++        t: ui.input(|i| i.time) as f32,
++        playing: app.is_playing(),
++        level_db: if peak > 1e-6 { 20.0 * peak.log10() } else { -90.0 },
++        gr: md.gr.max(0.0),
++    };
++    let place: Place = app.engine.session().track(at.tid).and_then(|t| t.mixer.surround.as_ref()?.room).map(|r| [r.x, r.y, r.z, r.size]);
++    let value = |id: &str| params.get(id).copied().or_else(|| info.param(id).map(|p| p.default)).unwrap_or(0.0);
++    let lk = look(u, at.plugin, &value);
++    egui::ScrollArea::both().show(ui, |ui| {
++        let width = ui.available_width().max(760.0);
++        let (all, _) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
++        let face = Rect::from_min_max(all.min, pos2(all.right() - HEAR - 8.0, all.bottom()));
++        let hear = Rect::from_min_max(pos2(face.right() + 8.0, all.top()), all.max);
++        faceplate(ui, face, &lk);
++        let works = Rect::from_min_max(face.min + WORKS.min.to_vec2(), pos2(face.right() - 14.0, face.top() + WORKS.max.y));
++        works_window(ui, works);
++        let p = ui.painter().with_clip_rect(works.shrink(2.0));
++        draw_works(&p, works.shrink(4.0), u, &value, live);
++        // the row of knobs: each edits its parameter, its value in the box beneath it
++        let ids = knobs(u, at.plugin);
++        let mut panel = Panel { app, at, info, params, rect: face, color: lk.ink, lit: true, skin: None };
++        let n = ids.len().max(1) as f32;
++        let step = (face.width() - 40.0) / n;
++        let radius = if ids.len() > 7 { 17.0 } else { 21.0 };
++        for (i, (id, name)) in ids.iter().enumerate() {
++            let Some(pi) = info.param(id) else { continue };
++            let c = pos2(face.left() + 20.0 + step * (i as f32 + 0.5), face.top() + KNOBS_Y);
++            let field = Rect::from_center_size(c + vec2(0.0, radius + 38.0), vec2((step - 8.0).min(84.0), 18.0));
++            panel.knob(ui, id, c, radius, |k| k, field);
++            cap(ui.painter(), c, radius, pi.to_normalized(pi.clamp(value(id))), lk.cap, lk.ink);
++            ui.painter().text(c + vec2(0.0, radius + 16.0), Align2::CENTER_CENTER, text(name).to_uppercase(), bold(10.5), lk.ink);
++        }
++        // switches the unit has: the compressor's characters, the limiter's true peak
++        if u == Unit::Compressor {
++            characters(&mut panel, ui, face, &value);
++        }
++        room_column(ui, hear, u, at.plugin, &value, live, place);
++    });
++    ui.ctx().request_repaint_after_secs(1.0 / 30.0);
++}
++
++fn faceplate(ui: &Ui, r: Rect, lk: &Look) {
++    let p = ui.painter();
++    p.rect_filled(r, 7.0, lk.plate[1]);
++    p.rect_filled(Rect::from_min_max(r.min, pos2(r.right(), r.center().y)), 7.0, lk.plate[0]);
++    p.rect_filled(Rect::from_min_max(pos2(r.left(), r.center().y - 30.0), pos2(r.right(), r.center().y + 30.0)), 0.0, lk.plate[0].lerp_to_gamma(lk.plate[1], 0.5));
++    p.rect_stroke(r, 7.0, Stroke::new(1.0, Color32::from_black_alpha(160)), StrokeKind::Inside);
++    p.hline(r.shrink(8.0).x_range(), r.top() + 1.5, Stroke::new(1.0, Color32::from_white_alpha(40)));
++    for c in [r.left_top() + vec2(10.0, 10.0), r.right_top() + vec2(-10.0, 10.0), r.left_bottom() + vec2(10.0, -10.0), r.right_bottom() + vec2(-10.0, -10.0)] {
++        p.circle_filled(c, 4.5, Color32::from_gray(150));
++        p.circle_stroke(c, 4.5, Stroke::new(1.0, Color32::from_black_alpha(140)));
++        p.line_segment([c - vec2(3.0, 1.0), c + vec2(3.0, 1.0)], Stroke::new(1.2, Color32::from_gray(80)));
++    }
++    p.text(pos2(r.center().x, r.top() + 18.0), Align2::CENTER_CENTER, text(lk.name).to_uppercase(), bold(14.0), lk.ink);
++    let what = egui::text::LayoutJob::simple(text(lk.what).to_owned(), regular(11.0), lk.ink.gamma_multiply(0.8), r.width() - 60.0);
++    let g = p.layout_job(what);
++    p.galley(pos2(r.center().x - g.size().x / 2.0, r.top() + NAME - 10.0), g, lk.ink);
++}
++
++fn works_window(ui: &Ui, r: Rect) {
++    let p = ui.painter();
++    p.rect_filled(r.expand(3.0), 6.0, Color32::from_gray(10));
++    p.rect_filled(r, 5.0, rgb(0x0d1113));
++    p.rect_stroke(r, 5.0, Stroke::new(1.0, Color32::from_white_alpha(24)), StrokeKind::Inside);
++}
++
++/// A bakelite knob over the parameter's own: a skirt, a cap and a pointer at `share` of the travel.
++fn cap(p: &egui::Painter, c: Pos2, r: f32, share: f32, color: Color32, ink: Color32) {
++    p.circle_filled(c + vec2(0.0, 2.0), r + 3.0, Color32::from_black_alpha(110));
++    p.circle_filled(c, r + 2.0, color.gamma_multiply(0.75));
++    for i in 0..18 {
++        let a = i as f32 / 18.0 * TAU;
++        p.circle_filled(c + (r + 1.5) * Vec2::angled(a), 1.6, color.gamma_multiply(0.55));
++    }
++    p.circle_filled(c, r * 0.78, color);
++    p.circle_filled(c - vec2(r * 0.22, r * 0.25), r * 0.35, Color32::from_white_alpha(18));
++    let a = angle(share.clamp(0.0, 1.0));
++    let pointer = if color.r() as u32 + color.g() as u32 + color.b() as u32 > 420 { Color32::from_gray(30) } else { ink };
++    p.line_segment([c + r * 0.25 * Vec2::angled(a), c + r * 0.95 * Vec2::angled(a)], Stroke::new(2.4, pointer));
++    // the scale round it
++    for i in 0..=10 {
++        let s = i as f32 / 10.0;
++        let a = angle(s);
++        p.line_segment([c + (r + 5.0) * Vec2::angled(a), c + (r + if i % 5 == 0 { 9.0 } else { 7.0 }) * Vec2::angled(a)], Stroke::new(1.0, ink.gamma_multiply(0.7)));
++    }
++}
++
++/// The compressor's three characters: pressing one sets attack, release and knee to suit it.
++fn characters(panel: &mut Panel<'_>, ui: &mut Ui, face: Rect, value: &dyn Fn(&str) -> f32) {
++    let now = character(value);
++    let names = [(Character::Leveller, "Leveller", [10.0, 450.0, 10.0]), (Character::Fet, "FET", [0.3, 120.0, 2.0]), (Character::Vca, "VCA", [5.0, 150.0, 4.0])];
++    for (i, (c, name, [atk, rel, knee])) in names.iter().enumerate() {
++        let r = Rect::from_min_size(pos2(face.right() - 14.0 - (3 - i) as f32 * 74.0, face.top() + 240.0), vec2(70.0, 22.0));
++        let id = ui.scope_id().with(("character", i));
++        let resp = ui.interact(r, id, Sense::click());
++        let on = *c == now;
++        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, text(name)));
++        let p = ui.painter();
++        p.rect_filled(r, 4.0, if on { rgb(0xe9d7a6) } else { Color32::from_gray(26) });
++        p.rect_stroke(r, 4.0, Stroke::new(1.0, Color32::from_black_alpha(200)), StrokeKind::Inside);
++        p.text(r.center(), Align2::CENTER_CENTER, text(name), bold(11.0), if on { Color32::from_gray(20) } else { rgb(0xe7e1cf) });
++        let resp = resp.on_hover_text(text("Sets attack, release and knee the way this kind of compressor works"));
++        if resp.clicked() {
++            for (pid, v) in [("attack", *atk), ("release", *rel), ("knee", *knee)] {
++                if let Some(p) = panel.info.param(pid) {
++                    set_param(panel, ui, p, v);
++                }
++            }
++        }
++    }
++}
++
++fn set_param(panel: &mut Panel<'_>, ui: &mut Ui, p: &'static ParamInfo, v: f32) {
++    let was = panel.value(p.id);
++    super::plugins::edit_param(panel.app, ui, panel.at, p, text(p.name), [was, p.clamp(v)], None);
++}
++
++// ---- the works ---------------------------------------------------------------------------------------------------------
++
++/// A moving-coil meter: cream face, black needle, red past `red`. `value` and the scale are in dB.
++fn needle(p: &egui::Painter, r: Rect, scale: &[(f32, &str)], red: f32, value: f32, caption: &str) {
++    p.rect_filled(r, 4.0, rgb(0xf6e7c3));
++    p.rect_stroke(r, 4.0, Stroke::new(2.0, Color32::from_gray(15)), StrokeKind::Outside);
++    let (lo, hi) = (scale[0].0, scale[scale.len() - 1].0);
++    let c = pos2(r.center().x, r.bottom() + r.height() * 0.35);
++    let rad = r.height() * 1.05;
++    let ang = |v: f32| -std::f32::consts::FRAC_PI_2 + (-0.65 + 1.3 * ((v - lo) / (hi - lo)).clamp(0.0, 1.0));
++    let ink = rgb(0x2a2118);
++    for (v, label) in scale {
++        let a = ang(*v);
++        let col = if *v >= red { rgb(0xc8372d) } else { ink };
++        p.line_segment([c + rad * Vec2::angled(a), c + (rad - 6.0) * Vec2::angled(a)], Stroke::new(1.0, col));
++        if !label.is_empty() {
++            p.text(c + (rad + 7.0) * Vec2::angled(a), Align2::CENTER_CENTER, *label, regular(9.0), col);
++        }
++    }
++    let arc: Vec<Pos2> = (0..=24).map(|i| ang(red + (hi - red) * i as f32 / 24.0)).map(|a| c + rad * Vec2::angled(a)).collect();
++    p.add(Shape::line(arc, Stroke::new(3.0, rgb(0xc8372d))));
++    p.text(pos2(r.center().x, r.bottom() - 9.0), Align2::CENTER_CENTER, text(caption), FontId::proportional(9.0), rgb(0x5a4a36));
++    let a = ang(value);
++    p.line_segment([c + rad * 0.45 * Vec2::angled(a), c + (rad + 2.0) * Vec2::angled(a)], Stroke::new(1.4, Color32::from_gray(10)));
++}
++
++fn label(p: &egui::Painter, at: Pos2, s: &str) {
++    p.text(at, Align2::CENTER_CENTER, text(s), regular(10.0), rgb(0xc3cdcd));
++}
++
++#[allow(clippy::too_many_lines)]
++fn draw_works(p: &egui::Painter, r: Rect, u: Unit, v: &dyn Fn(&str) -> f32, live: Live) {
++    let t = live.t;
++    let warm = |a: f32| Color32::from_rgba_unmultiplied(255, (200.0 + a * 40.0) as u8, (120.0 + a * 100.0) as u8, (40.0 + a * 215.0) as u8);
++    let sound = ((live.level_db + 50.0) / 50.0).clamp(0.0, 1.0) * if live.playing { 1.0 } else { 0.0 };
++    match u {
++        Unit::Compressor => {
++            let gr = live.gr;
++            let meter = Rect::from_min_size(pos2(r.right() - 170.0, r.top() + 10.0), vec2(160.0, 92.0));
++            needle(p, meter, &[(-20.0, "20"), (-10.0, "10"), (-7.0, "7"), (-5.0, "5"), (-3.0, "3"), (-1.0, "1"), (0.0, "0")], -1.0, -gr, "gain reduction, dB");
++            let left = Rect::from_min_max(r.min, pos2(meter.left() - 12.0, r.bottom()));
++            match character(v) {
++                Character::Leveller => {
++                    // lamp, light, photocell
++                    let glow = (gr / 12.0).clamp(0.0, 1.0);
++                    let (lx, cx, y) = (left.left() + left.width() * 0.25, left.left() + left.width() * 0.7, left.center().y - 14.0);
++                    p.add(Shape::convex_polygon(vec![pos2(lx + 12.0, y - 9.0), pos2(cx - 16.0, y - 20.0), pos2(cx - 16.0, y + 20.0), pos2(lx + 12.0, y + 9.0)], warm(glow * 0.6), Stroke::NONE));
++                    for k in 0..6 {
++                        p.circle_filled(pos2(lx, y), 10.0 + k as f32 * (4.0 + glow * 4.0), warm(glow * (0.35 - k as f32 * 0.05)).gamma_multiply(0.5));
++                    }
++                    p.rect_filled(Rect::from_center_size(pos2(lx, y), vec2(22.0, 16.0)), 4.0, Color32::from_rgb((150.0 + glow * 105.0) as u8, (140.0 + glow * 100.0) as u8, (110.0 + glow * 80.0) as u8));
++                    p.rect_filled(Rect::from_center_size(pos2(cx, y), vec2(30.0, 42.0)), 4.0, rgb(0x2a2622));
++                    p.rect_filled(Rect::from_center_size(pos2(cx, y), vec2(20.0, 32.0)), 3.0, Color32::from_rgba_unmultiplied(214, 170, 90, (50.0 + glow * 205.0) as u8));
++                    label(p, pos2(lx, y + 34.0), "lamp");
++                    label(p, pos2(cx, y + 34.0), "photocell");
++                    label(p, pos2(left.center().x, left.bottom() - 10.0), "the louder it plays, the brighter the lamp, the more it is turned down");
++                }
++                Character::Fet => {
++                    // a transistor as a valve on a pipe: the gate closes as the gain comes down
++                    let y = left.center().y - 6.0;
++                    let x0 = left.left() + 20.0;
++                    let x1 = left.right() - 20.0;
++                    let open = 1.0 - (gr / 20.0).clamp(0.0, 0.85);
++                    p.rect_filled(Rect::from_min_max(pos2(x0, y - 20.0), pos2(x1, y + 20.0)), 3.0, rgb(0x1c2a30));
++                    let pulse = ((t * 7.0).sin() * 0.5 + 0.5) * sound;
++                    for k in 0..16 {
++                        let x = x0 + (x1 - x0) * ((k as f32 / 16.0 + t * 0.4) % 1.0);
++                        let h = if x < left.center().x { 18.0 } else { 18.0 * open };
++                        p.line_segment([pos2(x, y - h * (0.4 + pulse * 0.6)), pos2(x, y + h * (0.4 + pulse * 0.6))], Stroke::new(2.0, rgb(0x5fd47a).gamma_multiply(0.6)));
++                    }
++                    let gx = left.center().x;
++                    p.rect_filled(Rect::from_center_size(pos2(gx, y - 22.0 + 20.0 * (1.0 - open)), vec2(16.0, 24.0)), 2.0, rgb(0xc9ced1));
++                    p.rect_filled(Rect::from_center_size(pos2(gx, y + 22.0 - 20.0 * (1.0 - open)), vec2(16.0, 24.0)), 2.0, rgb(0xc9ced1));
++                    label(p, pos2(gx, y - 48.0), "gate of the transistor");
++                    label(p, pos2(left.center().x, left.bottom() - 10.0), "it narrows in well under a millisecond: even a drum's front is caught");
++                }
++                Character::Vca => {
++                    // a clamp that bites on every hit
++                    let y = left.center().y - 8.0;
++                    let bite = (gr / 14.0).clamp(0.0, 1.0);
++                    let jaw = 34.0 - bite * 24.0;
++                    let cx = left.center().x;
++                    p.rect_filled(Rect::from_center_size(pos2(cx, y - jaw), vec2(120.0, 14.0)), 3.0, rgb(0x9aa3a8));
++                    p.rect_filled(Rect::from_center_size(pos2(cx, y + jaw), vec2(120.0, 14.0)), 3.0, rgb(0x9aa3a8));
++                    p.line_segment([pos2(cx, y - jaw - 7.0), pos2(cx, left.top() + 4.0)], Stroke::new(4.0, rgb(0x6d767b)));
++                    let wave: Vec<Pos2> = (0..120).map(|i| {
++                        let x = cx - 60.0 + i as f32;
++                        let s = ((i as f32 * 0.3 + t * 12.0).sin()) * (jaw - 9.0).max(2.0) * (0.3 + sound * 0.7);
++                        pos2(x, y + s)
++                    }).collect();
++                    p.add(Shape::line(wave, Stroke::new(1.5, rgb(0xff7a5a))));
++                    p.circle_filled(pos2(cx + 74.0, y - 30.0), 5.0, if bite > 0.05 { rgb(0xff3b2e) } else { rgb(0x3a1d1d) });
++                    label(p, pos2(cx + 74.0, y - 16.0), "over");
++                    label(p, pos2(left.center().x, left.bottom() - 10.0), "the jaws close on each loud hit and open again in time with the music");
++                }
++            }
++            transfer(p, Rect::from_min_size(pos2(meter.left(), meter.bottom() + 8.0), vec2(160.0, r.bottom() - meter.bottom() - 10.0)), v, live.level_db);
++        }
++        Unit::Limiter => {
++            // peaks meeting a ceiling
++            let ceil = v("ceiling");
++            let y = |db: f32| r.top() + 10.0 + (-db / 30.0).clamp(0.0, 1.0) * (r.height() - 40.0);
++            let cy = y(ceil);
++            p.rect_filled(Rect::from_min_max(pos2(r.left(), r.top()), pos2(r.right() - 190.0, cy)), 0.0, rgb(0x3a1414));
++            p.hline(r.left()..=r.right() - 190.0, cy, Stroke::new(2.0, rgb(0xff4a3a)));
++            label(p, pos2(r.left() + 40.0, cy - 8.0), "ceiling");
++            let n = 60;
++            for i in 0..n {
++                let x = r.left() + 6.0 + i as f32 * (r.width() - 200.0) / n as f32;
++                let raw = (((i as f32 * 0.7 + t * 3.0).sin() * 0.5 + 0.5).powf(3.0) * 26.0 - 26.0 + v("threshold").abs() * 0.6) * if live.playing { 1.0 } else { 0.3 };
++                let top = y(raw.min(0.0)).max(cy);
++                p.line_segment([pos2(x, r.bottom() - 26.0), pos2(x, top)], Stroke::new(3.0, if top <= cy + 0.5 { rgb(0xffcc33) } else { rgb(0x6fbf7a) }));
++            }
++            let lad = Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 10.0), vec2(170.0, 30.0));
++            for k in 0..12 {
++                let on = live.gr > k as f32 * 1.5 + 0.2;
++                p.rect_filled(Rect::from_min_size(pos2(lad.left() + k as f32 * 14.0, lad.top()), vec2(11.0, 22.0)), 2.0, if on { if k < 4 { rgb(0xffcc33) } else { rgb(0xff3b2e) } } else { rgb(0x3a1d1d) });
++            }
++            label(p, pos2(lad.center().x, lad.bottom() + 6.0), "held under the ceiling, dB");
++            label(p, pos2(r.center().x - 90.0, r.bottom() - 10.0), "the loudest peaks are flattened at the line; everything under it passes");
++        }
++        Unit::Tape => {
++            let drive = (v("drive") / 36.0).clamp(0.0, 1.0);
++            let spin = if live.playing { t * 3.0 } else { 0.0 };
++            let (a, b) = (pos2(r.left() + 70.0, r.top() + 64.0), pos2(r.left() + 290.0, r.top() + 64.0));
++            for (c, s) in [(a, spin), (b, spin * 0.8)] {
++                reel(p, c, 54.0, s, drive);
++            }
++            let head = pos2((a.x + b.x) / 2.0, r.top() + 140.0);
++            let tape = Color32::from_rgb((110.0 + drive * 140.0) as u8, (60.0 + drive * 70.0) as u8, 30);
++            p.add(Shape::line(vec![a + vec2(-30.0, 46.0), pos2(a.x - 10.0, head.y), pos2(b.x + 10.0, head.y), b + vec2(30.0, 46.0)], Stroke::new(4.0, tape)));
++            p.rect_filled(Rect::from_center_size(head - vec2(0.0, 12.0), vec2(26.0, 18.0)), 6.0, rgb(0xd8dcdf));
++            for k in 0..4 {
++                p.circle_filled(head + vec2(-20.0 + k as f32 * 13.0, 4.0), 1.5 + drive * 2.0, warm(drive).gamma_multiply(sound.max(0.2)));
++            }
++            label(p, head + vec2(0.0, 18.0), "the head: pushed harder, the tape glows hotter");
++            curve_box(p, Rect::from_min_size(pos2(r.right() - 190.0, r.top() + 10.0), vec2(180.0, r.height() - 20.0)), drive, v("bias") / 100.0);
++        }
++        Unit::Gate => {
++            let open = (live.level_db > v("threshold") && live.playing) as u8 as f32;
++            let door = Rect::from_center_size(r.center() - vec2(60.0, 0.0), vec2(120.0, r.height() - 30.0));
++            p.rect_filled(door.expand(6.0), 3.0, rgb(0x2a2e31));
++            let w = door.width() * (1.0 - open * 0.85);
++            p.rect_filled(Rect::from_min_size(door.min, vec2(w, door.height())), 2.0, rgb(0x6e4b2f));
++            p.circle_filled(pos2(door.left() + w - 10.0, door.center().y), 4.0, rgb(0xd8b25a));
++            for (k, (on, col)) in [(open < 0.5, 0xff3b2e), (false, 0xffcc33), (open > 0.5, 0x5fd47a)].iter().enumerate() {
++                p.circle_filled(pos2(r.right() - 60.0, r.top() + 30.0 + k as f32 * 34.0), 11.0, if *on { rgb(*col) } else { rgb(*col).gamma_multiply(0.2) });
++            }
++            label(p, pos2(r.right() - 60.0, r.bottom() - 12.0), if open > 0.5 { "open" } else { "shut" });
++            label(p, pos2(door.center().x, r.bottom() - 6.0), "only sound louder than the threshold pushes the door open");
++        }
++        Unit::DeEsser => {
++            let f = v("freq");
++            let fx = |hz: f32| r.left() + 10.0 + (hz / 20.0).ln() / 1000f32.ln() * (r.width() - 20.0);
++            for k in 0..80 {
++                let x = r.left() + 10.0 + k as f32 / 80.0 * (r.width() - 20.0);
++                let hz = 20.0 * 1000f32.powf(k as f32 / 80.0);
++                let ess = (-(((hz / f).ln()).powi(2)) * 2.0).exp();
++                let h = (0.25 + ((k as f32 * 0.9 + t * 5.0).sin() * 0.5 + 0.5) * 0.5) * (r.height() - 50.0) * (0.4 + sound * 0.6) * (1.0 - ess * (live.gr / 10.0).clamp(0.0, 0.8));
++                p.line_segment([pos2(x, r.bottom() - 20.0), pos2(x, r.bottom() - 20.0 - h)], Stroke::new(3.0, if ess > 0.5 { rgb(0x8fd0ff) } else { rgb(0x5f7a86) }));
++            }
++            p.rect_stroke(Rect::from_min_max(pos2(fx(f * 0.7), r.top() + 6.0), pos2(fx(f * 1.6), r.bottom() - 18.0)), 4.0, Stroke::new(1.5, rgb(0x8fd0ff)), StrokeKind::Inside);
++            label(p, pos2(fx(f), r.top() + 14.0), "the sieve");
++            label(p, pos2(r.center().x, r.bottom() - 6.0), "it tightens only on the s and t sounds, not on the whole voice");
++        }
++        Unit::Plate => {
++            // the steel sheet in its frame, rippling; the felt damper slides in as the decay shortens
++            let frame = Rect::from_min_max(r.min + vec2(10.0, 10.0), r.max - vec2(10.0, 26.0));
++            p.rect_stroke(frame, 2.0, Stroke::new(5.0, rgb(0x8a6a48)), StrokeKind::Outside);
++            let sheet = frame.shrink(14.0);
++            let decay = v("decay");
++            let ring = (decay / 6.0).clamp(0.1, 1.0);
++            for i in 0..90 {
++                for j in 0..24 {
++                    let x = sheet.left() + sheet.width() * (i as f32 + 0.5) / 90.0;
++                    let y = sheet.top() + sheet.height() * (j as f32 + 0.5) / 24.0;
++                    let d = ((x - sheet.center().x).powi(2) + (y - sheet.center().y).powi(2)).sqrt();
++                    let wave = ((d * 0.12 - t * 9.0).sin() * (-d / (40.0 + ring * 260.0)).exp()) * (0.15 + sound * 0.85);
++                    let g = (150.0 + wave * 90.0).clamp(60.0, 240.0) as u8;
++                    p.rect_filled(Rect::from_center_size(pos2(x, y), vec2(sheet.width() / 90.0 + 0.5, sheet.height() / 24.0 + 0.5)), 0.0, Color32::from_rgb(g, g.saturating_add(4), g.saturating_add(8)));
++                }
++            }
++            for c in [sheet.left_top(), sheet.right_top(), sheet.left_bottom(), sheet.right_bottom()] {
++                let o = frame.center() + (c - frame.center()) * 1.08;
++                p.line_segment([c, o], Stroke::new(1.5, rgb(0xc9ced1)));
++            }
++            let pad = 1.0 - ring;
++            let px = sheet.right() - 30.0 - pad * 0.0;
++            p.rect_filled(Rect::from_center_size(pos2(px, sheet.center().y), vec2(26.0, sheet.height() * (0.3 + pad * 0.6))), 4.0, rgb(0x3d5a3a).gamma_multiply(0.6 + pad * 0.4));
++            label(p, pos2(px, sheet.bottom() + 8.0), "felt damper");
++            p.circle_filled(sheet.center(), 6.0, rgb(0x2a2e31));
++            label(p, pos2(r.center().x, r.bottom() - 8.0), "the sheet rings longer the further the felt stands from it");
++        }
++        Unit::Chamber => {
++            // the tiled room from above: a speaker, a microphone, the paths between them
++            let room = Rect::from_center_size(r.center() - vec2(0.0, 6.0), vec2(r.width() * (0.45 + v("size") / 220.0), r.height() - 34.0));
++            p.rect_filled(room, 2.0, rgb(0xe9ecee));
++            let tile = 12.0;
++            let mut x = room.left();
++            while x < room.right() {
++                p.vline(x, room.y_range(), Stroke::new(0.6, rgb(0xb9c0c4)));
++                x += tile;
++            }
++            let mut y = room.top();
++            while y < room.bottom() {
++                p.hline(room.x_range(), y, Stroke::new(0.6, rgb(0xb9c0c4)));
++                y += tile;
++            }
++            let spk = pos2(room.left() + 22.0, room.center().y);
++            let mic = pos2(room.right() - 22.0, room.top() + 20.0);
++            for k in 0..9 {
++                let bounce = pos2(room.left() + room.width() * (0.2 + 0.08 * k as f32), if k % 2 == 0 { room.top() } else { room.bottom() });
++                let a = 0.15 + 0.4 * ((t * 2.0 + k as f32).sin() * 0.5 + 0.5) * sound;
++                p.add(Shape::line(vec![spk, bounce, mic], Stroke::new(1.0, Color32::from_rgba_unmultiplied(200, 55, 45, (a * 255.0) as u8))));
++            }
++            p.rect_filled(Rect::from_center_size(spk, vec2(16.0, 22.0)), 2.0, rgb(0x2a2118));
++            p.circle_filled(mic, 6.0, rgb(0x2a2e31));
++            label(p, spk + vec2(0.0, 22.0), "speaker");
++            label(p, mic + vec2(0.0, 14.0), "microphone");
++            label(p, pos2(r.center().x, r.bottom() - 8.0), "Size moves the walls out; Decay is how hard the tiles are");
++        }
++        Unit::TapeEcho => {
++            // the loop past the heads; the playback head slides with Time; each repeat a fainter ghost
++            let lp = Rect::from_min_max(r.min + vec2(20.0, 26.0), pos2(r.right() - 200.0, r.bottom() - 40.0));
++            let speed = if live.playing { t * 40.0 } else { 0.0 };
++            p.rect_stroke(lp, 30.0, Stroke::new(5.0, rgb(0x5a3520)), StrokeKind::Middle);
++            let time = v("time");
++            let rec = pos2(lp.left() + 40.0, lp.top());
++            let play = pos2(rec.x + (time / 2000.0).clamp(0.02, 1.0) * (lp.width() - 80.0), lp.top());
++            for (c, name) in [(rec, "record"), (play, "play")] {
++                p.rect_filled(Rect::from_center_size(c, vec2(16.0, 20.0)), 4.0, rgb(0xd8dcdf));
++                label(p, c - vec2(0.0, 18.0), name);
++            }
++            for k in 0..30 {
++                let along = (k as f32 * 22.0 + speed) % (lp.width() * 2.0);
++                let x = if along < lp.width() { lp.left() + along } else { lp.right() - (along - lp.width()) };
++                let y = if along < lp.width() { lp.top() } else { lp.bottom() };
++                p.circle_filled(pos2(x, y), 1.5, rgb(0x8a5a3a));
++            }
++            let fb = (v("feedback").abs() / 100.0).clamp(0.0, 0.99);
++            for k in 0..8 {
++                let a = fb.powi(k) * (0.3 + sound * 0.7);
++                p.circle_filled(pos2(lp.center().x - 60.0 + k as f32 * 18.0, lp.center().y), 7.0 - k as f32 * 0.5, Color32::from_rgba_unmultiplied(255, 200, 120, (a * 255.0) as u8));
++            }
++            label(p, pos2(lp.center().x, lp.center().y + 18.0), "the repeats: each one quieter and darker");
++            needle(p, Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 12.0), vec2(170.0, 90.0)), &[(-30.0, "-30"), (-20.0, "-20"), (-10.0, "-10"), (-5.0, "-5"), (0.0, "0")], -3.0, live.level_db.max(-30.0), "level, dBFS");
++        }
++        Unit::Decks => {
++            // two decks; one reel held back by a thumb
++            let lag = v("delay") / 30.0;
++            let wob = (t * v("rate") * TAU).sin() * v("depth") / 100.0;
++            for (k, x) in [r.left() + 90.0, r.left() + 300.0].iter().enumerate() {
++                let off = if k == 1 { lag * 2.0 + wob * 0.6 } else { 0.0 };
++                let spin = if live.playing { t * 4.0 - off } else { 0.0 };
++                reel(p, pos2(*x - 40.0, r.top() + 56.0), 38.0, spin, 0.3);
++                reel(p, pos2(*x + 40.0, r.top() + 56.0), 38.0, spin * 0.9, 0.3);
++                label(p, pos2(*x, r.top() + 110.0), if k == 0 { "first machine" } else { "second machine, a little behind" });
++            }
++            let thumb = pos2(r.left() + 260.0, r.top() + 56.0 - 38.0 + wob * 6.0);
++            p.circle_filled(thumb, 9.0, rgb(0xd9b38c));
++            label(p, pos2(r.left() + 200.0, r.bottom() - 30.0), "the gap between them sweeps, and the two copies comb through each other");
++            needle(p, Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 12.0), vec2(170.0, 90.0)), &[(0.0, "0"), (5.0, "5"), (10.0, "10"), (20.0, "20"), (30.0, "30")], 25.0, v("delay") * (1.0 + wob * 0.5), "gap between copies, ms");
++        }
++        Unit::Phaser => {
++            let n = match v("stages").round() as i32 { 0 => 2, 1 => 4, 2 => 6, 3 => 8, _ => 12 };
++            let phase = (t * v("rate") * TAU).sin() * 0.5 + 0.5;
++            let w = (r.width() - 220.0) / n as f32;
++            for k in 0..n {
++                let c = pos2(r.left() + 20.0 + w * (k as f32 + 0.5), r.top() + 50.0);
++                let lit = ((phase * n as f32 - k as f32).abs() < 1.0) as u8 as f32;
++                p.circle_filled(c, 14.0, Color32::from_rgb(60 + (lit * 120.0) as u8, 50 + (lit * 60.0) as u8, 120 + (lit * 120.0) as u8));
++                p.text(c, Align2::CENTER_CENTER, format!("{}", k + 1), bold(10.0), Color32::WHITE);
++            }
++            let curve: Vec<Pos2> = (0..240).map(|i| {
++                let x = r.left() + 20.0 + i as f32 / 240.0 * (r.width() - 220.0);
++                let f = i as f32 / 240.0;
++                let notch = (0..n / 2).map(|k| (-((f - (phase * 0.6 + 0.1) * (1.0 + k as f32 * 0.5)).powi(2)) * 900.0).exp()).fold(0.0, f32::max);
++                pos2(x, r.top() + 110.0 + notch * 60.0 * v("depth") / 100.0)
++            }).collect();
++            p.add(Shape::line(curve, Stroke::new(2.0, rgb(0xd6c8ff))));
++            label(p, pos2(r.left() + 20.0 + (r.width() - 220.0) / 2.0, r.bottom() - 10.0), "the notches the stages cut, sweeping through the sound");
++            needle(p, Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 12.0), vec2(170.0, 90.0)), &[(0.0, "0"), (1.0, "1"), (2.0, "2"), (3.0, "3"), (5.0, "5")], 4.0, v("rate"), "sweeps a second");
++        }
++        Unit::Rotary => {
++            // the cabinet from above: the horn turning one way, the drum the other
++            let c = pos2(r.left() + 150.0, r.center().y - 6.0);
++            let speed = v("rate") / 60.0 * TAU;
++            let a = if live.playing { t * speed } else { 0.0 };
++            p.rect_filled(Rect::from_center_size(c, vec2(220.0, 150.0)), 8.0, rgb(0x5a3a22));
++            p.rect_stroke(Rect::from_center_size(c, vec2(220.0, 150.0)), 8.0, Stroke::new(3.0, rgb(0x2a1a10)), StrokeKind::Inside);
++            p.circle_filled(c, 60.0, rgb(0x3a2614));
++            let drum: Vec<Pos2> = (0..=20).map(|i| c + 54.0 * Vec2::angled(-a * 0.8 + i as f32 / 20.0 * std::f32::consts::PI)).collect();
++            p.add(Shape::line(drum, Stroke::new(8.0, rgb(0x8a6a48))));
++            let horn = c + 64.0 * Vec2::angled(a);
++            p.add(Shape::convex_polygon(vec![c + 6.0 * Vec2::angled(a + 1.6), horn + 18.0 * Vec2::angled(a + 1.4), horn + 18.0 * Vec2::angled(a - 1.4), c + 6.0 * Vec2::angled(a - 1.6)], rgb(0xc9ced1), Stroke::new(1.0, Color32::BLACK)));
++            for k in 1..5 {
++                p.circle_stroke(horn, k as f32 * 9.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 220, 160, (120 / k) as u8)));
++            }
++            label(p, c + vec2(0.0, 88.0), "horn (treble) and drum (bass), turning opposite ways");
++            needle(p, Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 12.0), vec2(170.0, 90.0)), &[(0.0, "0"), (120.0, "120"), (240.0, "240"), (480.0, "480"), (960.0, "960")], 600.0, v("rate"), "turns a minute");
++        }
++        Unit::Harmonizer => {
++            let semis = v("semitones") + v("cents") / 100.0;
++            let disp = Rect::from_min_size(r.min + vec2(20.0, 16.0), vec2(200.0, 60.0));
++            p.rect_filled(disp, 4.0, rgb(0x1a0505));
++            p.text(disp.center(), Align2::CENTER_CENTER, format!("{semis:+.2}"), FontId::monospace(34.0), rgb(0xff3b2e));
++            label(p, disp.center() + vec2(0.0, 40.0), "semitones");
++            let keys = Rect::from_min_size(pos2(r.left() + 20.0, r.bottom() - 70.0), vec2(r.width() - 240.0, 54.0));
++            let n = 25;
++            let w = keys.width() / 15.0;
++            let mut white = 0;
++            for k in 0..n {
++                let black = matches!(k % 12, 1 | 3 | 6 | 8 | 10);
++                if !black {
++                    let kr = Rect::from_min_size(pos2(keys.left() + white as f32 * w, keys.top()), vec2(w - 1.0, keys.height()));
++                    let on = k == (semis.round() as i32 + 12).clamp(0, 24) as usize;
++                    p.rect_filled(kr, 2.0, if on { rgb(0xffd9a0) } else { rgb(0xf3ead6) });
++                    white += 1;
++                }
++            }
++            let mut white = 0;
++            for k in 0..n {
++                let black = matches!(k % 12, 1 | 3 | 6 | 8 | 10);
++                if black {
++                    let kr = Rect::from_min_size(pos2(keys.left() + white as f32 * w - w * 0.3, keys.top()), vec2(w * 0.6, keys.height() * 0.6));
++                    let on = k == (semis.round() as i32 + 12).clamp(0, 24) as usize;
++                    p.rect_filled(kr, 1.0, if on { rgb(0xc8372d) } else { Color32::from_gray(20) });
++                } else {
++                    white += 1;
++                }
++            }
++            label(p, pos2(keys.center().x, keys.top() - 8.0), "the middle key is the sound as it is");
++            // the copies spiralling up or down
++            let c = pos2(r.right() - 110.0, r.center().y);
++            for k in 0..10 {
++                let a = k as f32 * 0.7 + t * semis.signum() * 1.5;
++                let rr = 10.0 + k as f32 * 6.0;
++                p.circle_filled(c + rr * Vec2::angled(a) - vec2(0.0, semis.signum() * k as f32 * 3.0), 3.0, Color32::from_rgba_unmultiplied(255, 90, 70, (220 - k * 20) as u8));
++            }
++        }
++        Unit::Strip => {
++            let meter = Rect::from_min_size(pos2(r.right() - 170.0, r.top() + 10.0), vec2(160.0, 92.0));
++            needle(p, meter, &[(-20.0, "20"), (-10.0, "10"), (-5.0, "5"), (-3.0, "3"), (0.0, "0")], -1.0, -live.gr, "gain reduction, dB");
++            let stages = ["input", "gate", "compressor", "EQ", "output"];
++            let w = (r.width() - 200.0) / stages.len() as f32;
++            for (k, s) in stages.iter().enumerate() {
++                let c = pos2(r.left() + w * (k as f32 + 0.5), r.center().y);
++                p.rect_filled(Rect::from_center_size(c, vec2(w - 16.0, 50.0)), 6.0, rgb(0x22303a));
++                label(p, c, s);
++                if k + 1 < stages.len() {
++                    p.line_segment([c + vec2(w / 2.0 - 8.0, 0.0), c + vec2(w / 2.0 + 8.0, 0.0)], Stroke::new(2.0, rgb(0xffd9a0)));
++                }
++            }
++            label(p, pos2(r.left() + (r.width() - 200.0) / 2.0, r.bottom() - 10.0), "in the order a console wires them");
++        }
++    }
++}
++
++/// The compressor's transfer curve: level in along the bottom, out up the side, and the track now as a dot.
++fn transfer(p: &egui::Painter, r: Rect, v: &dyn Fn(&str) -> f32, now_db: f32) {
++    p.rect_filled(r, 3.0, rgb(0x090b0c));
++    let (lo, hi) = (-60.0f32, 0.0f32);
++    let x = |d: f32| r.left() + (d - lo) / (hi - lo) * r.width();
++    let y = |d: f32| r.bottom() - ((d - lo) / (hi - lo)).clamp(0.0, 1.0) * r.height();
++    let (th, ratio, knee, make) = (v("threshold"), v("ratio").max(1.0), v("knee"), v("makeup"));
++    let out = |d: f32| {
++        let over = d - th;
++        let squeezed = if 2.0 * over < -knee {
++            d
++        } else if 2.0 * over > knee {
++            th + over / ratio
++        } else {
++            d + (1.0 / ratio - 1.0) * (over + knee / 2.0).powi(2) / (2.0 * knee.max(0.01))
++        };
++        squeezed + make
++    };
++    p.line_segment([pos2(x(lo), y(lo)), pos2(x(hi), y(hi))], Stroke::new(1.0, Color32::from_white_alpha(30)));
++    let line: Vec<Pos2> = (0..=60).map(|i| lo + i as f32).map(|d| pos2(x(d), y(out(d)))).collect();
++    p.add(Shape::line(line, Stroke::new(1.8, rgb(0xffd9a0))));
++    let d = now_db.clamp(lo, hi);
++    p.circle_filled(pos2(x(d), y(out(d))), 3.5, rgb(0xff5a4a));
++    p.text(r.right_bottom() - vec2(4.0, 4.0), Align2::RIGHT_BOTTOM, text("in"), regular(9.0), rgb(0xc3cdcd));
++    p.text(r.left_top() + vec2(4.0, 2.0), Align2::LEFT_TOP, text("out"), regular(9.0), rgb(0xc3cdcd));
++}
++
++/// Tape's curve: how far it bends at this drive, with the bias leaning it one way (the even harmonics).
++fn curve_box(p: &egui::Painter, r: Rect, drive: f32, bias: f32) {
++    p.rect_filled(r, 3.0, rgb(0x090b0c));
++    let g = 1.0 + drive * 6.0;
++    let b = bias * 0.3;
++    let line: Vec<Pos2> = (0..=80).map(|i| {
++        let u = i as f32 / 40.0 - 1.0;
++        let y = ((g * u + b).tanh() - b.tanh()) / g.tanh().max(0.2);
++        pos2(r.center().x + u * r.width() * 0.45, r.center().y - y * r.height() * 0.4)
++    }).collect();
++    p.line_segment([pos2(r.left() + 4.0, r.bottom() - 4.0), pos2(r.right() - 4.0, r.top() + 4.0)], Stroke::new(1.0, Color32::from_white_alpha(30)));
++    p.add(Shape::line(line, Stroke::new(2.0, rgb(0xffb060))));
++    p.text(pos2(r.center().x, r.bottom() - 8.0), Align2::CENTER_CENTER, text("the bend in the tape"), regular(9.5), rgb(0xc3cdcd));
++}
++
++fn reel(p: &egui::Painter, c: Pos2, r: f32, spin: f32, heat: f32) {
++    p.circle_filled(c, r * 0.82, Color32::from_rgb((70.0 + heat * 90.0) as u8, (40.0 + heat * 30.0) as u8, 26));
++    p.circle_filled(c, r, Color32::from_gray(185));
++    for k in 0..3 {
++        let a = spin + k as f32 * TAU / 3.0;
++        let hole: Vec<Pos2> = (0..=10).map(|i| c + r * 0.62 * Vec2::angled(a - 0.6 + i as f32 * 0.12)).chain((0..=10).rev().map(|i| c + r * 0.3 * Vec2::angled(a - 0.6 + i as f32 * 0.12))).collect();
++        p.add(Shape::convex_polygon(hole, Color32::from_rgb((70.0 + heat * 90.0) as u8, (40.0 + heat * 30.0) as u8, 26), Stroke::NONE));
++    }
++    p.circle_filled(c, r * 0.18, Color32::from_gray(30));
++    p.circle_stroke(c, r, Stroke::new(1.0, Color32::from_black_alpha(150)));
++}
++
++// ---- in the room, and on a UHJ print -------------------------------------------------------------------------------------
++
++/// What the unit does to where the track seems to be, as a short model of hearing:
++/// treble between 4 and 10 kHz carries height and behind; sharp fronts are what you locate by; getting quieter with
++/// distance is a depth cue; reverb and repeats come from where the track stands unless they are spread.
++fn effect(u: Unit, plugin: &str, v: &dyn Fn(&str) -> f32, live: Live) -> (f32, f32, f32, [&'static str; 2]) {
++    // (blur 0..1, nearer -1..1, widen 0..1, words)
++    let squeeze = (live.gr / 12.0).clamp(0.0, 1.0);
++    match u {
++        Unit::Compressor | Unit::Strip => (0.15 + squeeze * 0.45, squeeze * 0.3, 0.0, [
++            "Holding the level steady takes away a distance cue: a far sound that never gets quieter stops sounding far. Fast attacks round off the fronts you locate a sound by, so it spreads out.",
++            "On a UHJ print it stays where it is between the speakers; it only comes forward, as in any stereo mix.",
++        ]),
++        Unit::Limiter => (0.2 + squeeze * 0.5, squeeze * 0.2, 0.0, [
++            "Flattened peaks lose the sharp fronts your ears point at, so the sound is harder to place.",
++            "The UHJ print keeps its direction; louder and flatter is all stereo hears.",
++        ]),
++        Unit::Tape => {
++            let d = v("drive") / 36.0;
++            (0.15 + d * 0.3, d * 0.15, 0.0, [
++                "Rounder fronts make it a little harder to pin down; the warmth reads as nearer.",
++                "No change of place in the UHJ print: tape on a track is tone, not position.",
++            ])
++        }
++        Unit::Gate => (0.1, 0.25, 0.0, [
++            "Shutting the tail between hits takes away the room's answer, so the sound seems closer and drier.",
++            "On a UHJ print the same: drier, nearer, same direction.",
++        ]),
++        Unit::DeEsser => (0.2, -0.05, 0.0, [
++            "Taming 5 to 10 kHz also tames the cues for height and behind: a voice above you can sink a little while it works.",
++            "Stereo has no height, so only the hiss changes.",
++        ]),
++        Unit::Plate | Unit::Chamber => {
++            let w = v("width") / 100.0;
++            (0.3 + v("mix") / 200.0, -v("mix") / 150.0, w * 0.6, [
++                "On a track, the reverb comes from where the track stands, as if the plate or chamber were in that corner. For reverb all round you, give it its own track and make that one big in the room.",
++                "Wide reverb lowers the UHJ print's correlation. Keep Width under 100 if it must hold up in mono.",
++            ])
++        }
++        Unit::TapeEcho => (0.15, -v("mix") / 300.0, 0.0, [
++            "Every repeat comes from the same place as the track, piling up there as the repeats rise.",
++            "The UHJ print puts them all at the track's direction; plain stereo the same.",
++        ]),
++        Unit::Decks => {
++            let s = if plugin == "flanger" { 0.3 } else { v("spread") / 100.0 };
++            (0.25, 0.0, s, [
++                "Two copies a few milliseconds apart: in stereo that widens; in the room it widens only as far as the track's size. Make the track bigger to let the doubling open.",
++                "In the UHJ print a wide double sits partly out of step between the speakers: wide, but vaguer in mono.",
++            ])
++        }
++        Unit::Phaser => (0.3, 0.0, 0.15, [
++            "The moving notches sweep through the treble cues, so a sound above or behind you can seem to wander.",
++            "On a UHJ print it swirls in place.",
++        ]),
++        Unit::Rotary => (0.25, 0.0, v("width") / 100.0, [
++            "It swings within the track's own width. In the room, make the track bigger for a wider throw, or give it a Flight to really fly round.",
++            "The UHJ print carries the swing left and right; it never goes behind you.",
++        ]),
++        Unit::Harmonizer => {
++            let up = v("semitones") > 0.0;
++            (0.15, if up { 0.1 } else { -0.1 }, 0.0, [
++                if up { "A copy shifted up adds treble that sharpens height cues: the pair can seem to lift a little." } else { "A copy shifted down dulls the height cues: the pair can seem to settle lower." },
++                "On a UHJ print both copies share one direction.",
++            ])
++        }
++    }
++}
++
++fn room_column(ui: &Ui, r: Rect, u: Unit, plugin: &str, v: &dyn Fn(&str) -> f32, live: Live, place: Place) {
++    let p = ui.painter();
++    let ink = rgb(0x2a2118);
++    p.rect_filled(r, 7.0, rgb(0xe4dbc5));
++    p.text(pos2(r.center().x, r.top() + 16.0), Align2::CENTER_CENTER, text("WHAT YOU WILL HEAR"), bold(11.5), ink);
++    let (blur, near, widen, words) = effect(u, plugin, v, live);
++    // in the room, from above: you in the middle, facing up
++    let top = Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 30.0), vec2(r.width() - 20.0, 140.0));
++    p.text(top.left_top(), Align2::LEFT_TOP, text("In the room"), bold(10.0), rgb(0x5a4a36));
++    let c = top.center() + vec2(0.0, 8.0);
++    let ring = 56.0;
++    for k in 1..=3 {
++        p.circle_stroke(c, ring * k as f32 / 3.0, Stroke::new(1.0, rgb(0x5a4a36).gamma_multiply(0.4)));
++    }
++    p.circle_filled(c, 4.0, ink);
++    p.add(Shape::convex_polygon(vec![c + vec2(-3.0, -3.0), c + vec2(0.0, -10.0), c + vec2(3.0, -3.0)], ink, Stroke::NONE));
++    let [x, y, z, size] = place.unwrap_or([0.0, 0.0, -2.5, 0.35]);
++    let flat = (x * x + z * z).sqrt().max(0.1);
++    let az = x.atan2(-z);
++    let el = y.atan2(flat);
++    let scale = ring / 6.0;
++    let d0 = flat.min(6.0);
++    let d1 = (d0 * (1.0 - near * 0.35)).clamp(0.2, 6.0);
++    let at = |d: f32| c + vec2(az.sin() * d * scale, -az.cos() * d * scale);
++    p.circle_filled(at(d0), 4.0, ink.gamma_multiply(0.3));
++    let spread = 5.0 + blur * 18.0 + size * 6.0 + widen * 14.0;
++    for k in 0..6 {
++        let f = 1.0 - k as f32 / 6.0;
++        p.circle_filled(at(d1), spread * f, Color32::from_rgba_unmultiplied(200, 55, 45, (40.0 + 30.0 * (1.0 - f)) as u8));
++    }
++    if (d1 - d0).abs() > 0.15 {
++        p.line_segment([at(d0), at(d1)], Stroke::new(1.0, rgb(0xc8372d)));
++    }
++    let height = format!("{} {:.0}°", text(if el > 0.15 { "above you," } else if el < -0.15 { "below you," } else { "at ear height," }), el.to_degrees());
++    p.text(pos2(top.right(), top.top()), Align2::RIGHT_TOP, height, regular(9.5), rgb(0x5a4a36));
++    if place.is_none() {
++        p.text(c + vec2(ring + 4.0, -ring), Align2::RIGHT_TOP, text("(not placed yet: shown ahead)"), regular(9.0), rgb(0x5a4a36));
++    }
++    // the UHJ print: where it lands between the speakers, and how far out of step
++    let mid = Rect::from_min_size(pos2(r.left() + 10.0, top.bottom() + 8.0), vec2(r.width() - 20.0, 70.0));
++    p.text(mid.left_top(), Align2::LEFT_TOP, text("On a UHJ stereo print"), bold(10.0), rgb(0x5a4a36));
++    let sy = mid.top() + 32.0;
++    let (sx0, sx1) = (mid.left() + 20.0, mid.right() - 20.0);
++    for sx in [sx0, sx1] {
++        p.rect_filled(Rect::from_center_size(pos2(sx, sy), vec2(12.0, 18.0)), 2.0, ink);
++    }
++    p.hline(sx0 + 8.0..=sx1 - 8.0, sy, Stroke::new(1.0, rgb(0x5a4a36)));
++    // first-order UHJ, far field: the side difference follows sin(az), and behind you the two sides drift out of step
++    let pan = az.sin().clamp(-1.0, 1.0);
++    let behind = (-az.cos()).max(0.0);
++    let px = (sx0 + sx1) / 2.0 + pan * (sx1 - sx0) * 0.42;
++    let wide = spread * (1.0 + behind * 1.2);
++    for k in 0..6 {
++        let f = 1.0 - k as f32 / 6.0;
++        p.add(Shape::ellipse_filled(pos2(px, sy + 14.0), vec2(wide * f, spread * f * 0.6), Color32::from_rgba_unmultiplied(200, 55, 45, (40.0 + 30.0 * (1.0 - f)) as u8)));
++    }
++    let step = behind * 180.0;
++    p.text(pos2(mid.center().x, mid.bottom() - 4.0), Align2::CENTER_CENTER, text(if step < 30.0 { "speakers in step: a clear image" } else if step < 100.0 { "partly out of step: wide, vaguer in mono" } else { "out of step: this is how UHJ carries behind" }), regular(9.5), rgb(0x5a4a36));
++    // the words
++    let words_at = pos2(r.left() + 12.0, mid.bottom() + 12.0);
++    let mut y0 = words_at.y;
++    for (k, w) in words.iter().enumerate() {
++        let job = egui::text::LayoutJob::simple(text(w).to_owned(), regular(11.0), if k == 0 { ink } else { rgb(0x6a5a46) }, r.width() - 24.0);
++        let g = p.layout_job(job);
++        let h = g.size().y;
++        p.galley(pos2(words_at.x, y0), g, ink);
++        y0 += h + 6.0;
++    }
++}
+diff --git a/crates/ui-egui/src/panels/plugins.rs b/crates/ui-egui/src/panels/plugins.rs
+index 0434229..7b44737 100644
+--- a/crates/ui-egui/src/panels/plugins.rs
++++ b/crates/ui-egui/src/panels/plugins.rs
+@@ -147,7 +147,9 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
+             Some(_) => 560.0,
+             None => 340.0,
+         };
+-        let size = drawn.map_or(egui::vec2(width, 300.0), |(whole, _)| whole);
++        let hardware = super::hardware::size(&ins.plugin).filter(|_| !instrument);
++        let width = hardware.map_or(width, |h| h.x);
++        let size = drawn.map_or(hardware.unwrap_or(egui::vec2(width, 300.0)), |(whole, _)| whole);
+         let first = egui::Rect::from_min_size(egui::pos2(ctx.content_rect().width() - 380.0, 120.0), size);
+         let mut window = egui::Window::new(title).id(window_id(at)).open(&mut open).default_width(width).default_pos(clear_of_slot_panel(ctx, first));
+         // A window with a drawing of its own has every control on show, so it opens wide enough for them, and stays so
+@@ -156,6 +158,10 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
+             let room = ctx.content_rect().size() - egui::vec2(24.0, 60.0);
+             window = window.min_width(whole.x.min(room.x)).default_height(whole.y.min(room.y));
+         }
++        if let Some(whole) = hardware.filter(|_| drawn.is_none()) {
++            let room = ctx.content_rect().size() - egui::vec2(24.0, 60.0);
++            window = window.min_width(whole.x.min(room.x)).default_height(whole.y.min(room.y));
++        }
+         // A window that just opened keeps clear of the Insert Plugin panel for its first passes, in which it grows to its
+         // contents. Later it stays where the user puts it. The reusable window now showing another plugin starts out
+         // where it stood.
+@@ -368,10 +374,19 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
+                     // In the theme's text colour, which reads in every theme; the words say it is a refusal.
+                     ui.label(egui::RichText::new(said).color(Tokens::current().text).strong());
+                 }
++                if super::hardware::shows(&at_param) {
++                    super::hardware::show(app, ui, &at_param, info, &ins.params);
++                    return;
++                }
+                 if super::eq_panel::shows(&at_param) {
+                     super::eq_panel::eq_panel(app, ui, &at_param, info, &ins.params, skin.as_ref());
+                     return;
+                 }
++                if let Some(unit) = crate::guide::unit(&ins.plugin).filter(|_| !instrument) {
++                    ui.label(egui::RichText::new(crate::localization::text(unit.what)).strong());
++                    ui.label(egui::RichText::new(format!("{} {}", crate::localization::text("Start:"), crate::localization::text(unit.start))).small());
++                    ui.add_space(4.0);
++                }
+                 egui::ScrollArea::vertical().show(ui, |ui| {
+                     egui::Grid::new(("pg", tid.0, slot)).num_columns(3).show(ui, |ui| {
+                         // Built-in parameters are translated; a third-party plugin supplies its own names.
+@@ -379,7 +394,7 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
+                         for p in info.params {
+                             let v = ins.params.get(p.id).copied().unwrap_or(p.default);
+                             let label_text = if localize_params { crate::localization::text(p.name) } else { p.name };
+-                            let label = ui.label(label_text);
++                            let label = ui.label(label_text).on_hover_text(crate::guide::hover(label_text, p.id));
+                             let mut x = v;
+                             let resp = if !p.choices.is_empty() {
+                                 let mut idx = x.round().max(0.0) as usize;

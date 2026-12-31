@@ -1,0 +1,745 @@
+diff --git a/apps/soundcraft/build.rs b/apps/soundcraft/build.rs
+index e893ae2..50306af 100644
+--- a/apps/soundcraft/build.rs
++++ b/apps/soundcraft/build.rs
+@@ -55,11 +55,11 @@ fn main() {
+     }
+     let mut res = winresource::WindowsResource::new();
+     res.set_icon(build_channel::windows_icon_path(nightly))
+-        .set("ProductName", if nightly { "SoundCraft Nightly" } else { "SoundCraft" })
+-        .set("FileDescription", if nightly { "SoundCraft Nightly digital audio workstation" } else { "SoundCraft digital audio workstation" })
+-        .set("CompanyName", "Learning Machines LLC")
++        .set("ProductName", if nightly { "Room Tone Studio Nightly" } else { "Room Tone Studio" })
++        .set("FileDescription", if nightly { "SoundCraft Nightly digital audio workstation" } else { "Room Tone Studio, based on SoundCraft" })
++        .set("CompanyName", "Room Tone Studio (unofficial)")
+         .set("LegalCopyright", "Copyright (c) the SoundCraft authors. MIT OR Apache-2.0.")
+-        .set("OriginalFilename", "soundcraft.exe")
++        .set("OriginalFilename", "Room Tone Studio.exe")
+         .set("InternalName", "soundcraft");
+     if nightly {
+         // The Launcher verifies the PE ProductVersion against the exact feed identity, not FileVersion.
+diff --git a/apps/soundcraft/src/config.rs b/apps/soundcraft/src/config.rs
+index 310fec7..6455ca9 100644
+--- a/apps/soundcraft/src/config.rs
++++ b/apps/soundcraft/src/config.rs
+@@ -25,7 +25,11 @@ fn config_dir_with(platform: Platform, env: impl Fn(&str) -> Option<OsString>, e
+     if let Some(root) = nightly {
+         return Some(root.to_path_buf());
+     }
+-    soundcraft_automation::profile::config_dir_with(platform, env, exe_dir)
++    // Settings of its own, beside those of a SoundCraft on the same computer.
++    let own = env("SOUNDCRAFT_CONFIG_DIR").is_none();
++    let dir = soundcraft_automation::profile::config_dir_with(platform, env, exe_dir)?;
++    let shared = own && dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("soundcraft"));
++    Some(if shared { dir.with_file_name("Room Tone Studio") } else { dir })
+ }
+ 
+ /// What a start works with: the settings, a note for the status line, and whether this run may save settings.
+diff --git a/apps/soundcraft/src/main.rs b/apps/soundcraft/src/main.rs
+index ddced16..fd1afe8 100644
+--- a/apps/soundcraft/src/main.rs
++++ b/apps/soundcraft/src/main.rs
+@@ -19,6 +19,7 @@ mod build_channel;
+ mod build_flavor;
+ mod config;
+ mod control_server;
++mod room;
+ #[cfg(any(target_os = "macos", windows))]
+ mod drag_pointer;
+ mod env;
+@@ -683,6 +684,13 @@ fn main() -> eframe::Result {
+     }
+     // Before eframe creates the wgpu instance: on Windows DirectX 12 with FXC, or wgpu's OpenGL
+     // backend when no DirectX 12 adapter but Windows' software renderer exists (see graphics.rs).
++    // Old Intel Macs (HD Graphics 5000 on Big Sur, #825) can't compile wgpu's indirect-call check: the graphics device is lost
++    // and the app closes before its window opens. SoundCraft makes no indirect calls. The other Craft apps do the same.
++    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
++    if let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup {
++        let flags = &mut create.instance_descriptor.flags;
++        *flags = flags.difference(eframe::wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL).with_env();
++    }
+     #[cfg(target_os = "windows")]
+     let renderer = graphics::prepare(&mut options);
+     #[cfg(target_os = "windows")]
+@@ -756,7 +764,9 @@ fn main() -> eframe::Result {
+         let mut app = SoundApp::new(engine, player, services());
+         app.plugin_crash_notices = plugin_crash_notices;
+         // Nightly is updated by ArtCraft Launcher only, never from inside the app.
+-        app.set_startup_update_check(!no_update_check && !launch_profile::current().is_nightly());
++        // This is a changed copy: SoundCraft's own updates would replace it.
++        let _ = no_update_check;
++        app.set_startup_update_check(false);
+         app.set_system_fonts(env.system_fonts());
+         app.autosave_dir = env.config_dir.as_ref().map(|d| d.join("Autosave"));
+         app.engine.recovery.folder.clone_from(&app.autosave_dir);
+@@ -772,6 +782,8 @@ fn main() -> eframe::Result {
+         if let Some(port) = control_port.filter(|_| !launch_profile::current().is_nightly()) {
+             let rx = control_server::start(port, cc.egui_ctx.clone(), env.config_dir.as_deref());
+             app = app.with_control(rx);
++        } else if let Some(rx) = room::start(cc.egui_ctx.clone()) {
++            app = app.with_control(rx);
+         }
+         // Agents in the open window: while agents may use SoundCraft (Let AI agents use this window on
+         // Preferences › AI Agents; with the `AI-MCP` flag, the ArtCraft Launcher's switch), the
+diff --git a/apps/soundcraft/src/room.rs b/apps/soundcraft/src/room.rs
+new file mode 100644
+index 0000000..f69c27f
+--- /dev/null
++++ b/apps/soundcraft/src/room.rs
+@@ -0,0 +1,330 @@
++//! Room Tone, the mixing room, served to this computer's own browser and joined to the open session: every track stands in
++//! the room, and where it stands is what plays. It listens on 127.0.0.1 only, and answers only pages it served itself.
++
++use serde_json::{Value, json};
++use soundcraft_ui_egui::ControlRequest;
++use std::collections::HashMap;
++use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
++use std::net::{TcpListener, TcpStream};
++use std::path::{Path, PathBuf};
++use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
++use std::sync::{Arc, Condvar, Mutex};
++use std::time::Duration;
++
++const PAGE: &str = include_str!("room/room-tone.html");
++const SIDE: &str = include_str!("room/room-side.js");
++const FIRST_PORT: u16 = 8140;
++const MAX_BODY: usize = 1 << 20;
++/// What the room may ask for besides placing sounds.
++const ALLOWED: &[&str] = &["mix.mute", "mix.solo", "transport.play", "transport.stop", "transport.locate", "setup.main_format", "edit.undo"];
++
++/// The newest place of each track the window has not taken yet: moves that pile up replace each other.
++type Moves = Arc<(Mutex<HashMap<u64, Value>>, Condvar)>;
++
++#[derive(Clone)]
++struct Room {
++    tx: SyncSender<ControlRequest>,
++    ctx: egui::Context,
++    port: u16,
++    moves: Moves,
++}
++
++/// Starts the room's server and gives back what the window should listen to, or `None` when no port is free.
++pub fn start(ctx: egui::Context) -> Option<Receiver<ControlRequest>> {
++    let listener = (FIRST_PORT..FIRST_PORT + 20).find_map(|p| TcpListener::bind(("127.0.0.1", p)).ok())?;
++    let port = listener.local_addr().ok()?.port();
++    let (tx, rx) = sync_channel(16);
++    let room = Room { tx, ctx, port, moves: Arc::default() };
++    let mover = room.clone();
++    std::thread::Builder::new().name("room moves".into()).spawn(move || mover.carry()).ok()?;
++    std::thread::Builder::new()
++        .name("room".into())
++        .spawn(move || {
++            println!("ROOM_TONE=http://localhost:{port}");
++            if std::env::var_os("ROOM_TONE_NO_BROWSER").is_none() {
++                open_browser(port);
++            }
++            for stream in listener.incoming().flatten() {
++                let room = room.clone();
++                let _ = std::thread::Builder::new().name("room page".into()).spawn(move || {
++                    let _ = room.serve(&stream);
++                });
++            }
++        })
++        .ok()?;
++    Some(rx)
++}
++
++fn open_browser(port: u16) {
++    let url = format!("http://localhost:{port}/");
++    let mut cmd = if cfg!(target_os = "macos") {
++        std::process::Command::new("/usr/bin/open")
++    } else if cfg!(target_os = "windows") {
++        std::process::Command::new("explorer.exe")
++    } else {
++        std::process::Command::new("xdg-open")
++    };
++    if let Err(e) = cmd.arg(&url).spawn() {
++        log::warn!("the room could not be opened by itself ({e}); it is at {url}");
++    }
++}
++
++impl Room {
++    fn ask(&self, method: &str, params: Value, wait: Duration) -> Result<Value, String> {
++        let (request, reply) = ControlRequest::new(method, params);
++        self.tx.send(request).map_err(|_| "the window has closed".to_owned())?;
++        self.ctx.request_repaint();
++        let v = reply.recv_timeout(wait).map_err(|_| "the window is busy".to_owned())?;
++        if v.get("ok").and_then(Value::as_bool) == Some(true) {
++            Ok(v.get("result").cloned().unwrap_or(Value::Null))
++        } else {
++            Err(v.get("error").and_then(Value::as_str).unwrap_or("that did not work").to_owned())
++        }
++    }
++
++    fn run(&self, command: &str, params: &Value, wait: u64) -> Result<Value, String> {
++        self.ask("engine.execute", json!({"command": command, "params": params}), Duration::from_secs(wait))
++    }
++
++    /// Hands the window one place at a time, always the newest.
++    fn carry(&self) {
++        loop {
++            let next = {
++                let Ok(mut held) = self.moves.0.lock() else { return };
++                while held.is_empty() {
++                    let Ok(woken) = self.moves.1.wait(held) else { return };
++                    held = woken;
++                }
++                let id = held.keys().next().copied();
++                id.and_then(|id| held.remove(&id))
++            };
++            if let Some(place) = next
++                && let Err(e) = self.run("mix.room_place", &place, 30)
++            {
++                log::warn!("a move in the room was not taken: {e}");
++            }
++        }
++    }
++
++    fn session(&self) -> Result<Value, String> {
++        let wait = Duration::from_secs(30);
++        let s = self.ask("session.inspect", json!({"detail": "summary"}), wait)?;
++        let u = self.ask("ui.inspect", json!({}), wait)?;
++        let rate = s["sample_rate"].as_f64().unwrap_or(48_000.0).max(1.0);
++        let tracks: Vec<Value> = s["tracks"]
++            .as_array()
++            .into_iter()
++            .flatten()
++            .filter(|t| {
++                let kind = t["kind"].as_str().unwrap_or("").to_ascii_lowercase();
++                !["master", "vca", "video", "folder"].iter().any(|k| kind.contains(k))
++            })
++            .map(|t| json!({"id": t["id"], "name": t["name"], "mute": t["mute"], "solo": t["solo"], "place": t["surround"]["room"]}))
++            .collect();
++        Ok(json!({
++            "name": s["name"], "format": s["main_format"], "rate": rate, "playing": u["playing"].as_bool().unwrap_or(false),
++            "at": u["position"].as_f64().unwrap_or(0.0) / rate,
++            "seconds": (s["length_samples"].as_f64().unwrap_or(0.0) / rate).max(1.0), "tracks": tracks,
++        }))
++    }
++
++    /// The whole mix as third-order ambisonics, and folded from that to UHJ stereo, in the Music folder.
++    fn print(&self) -> Result<Value, String> {
++        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).ok_or("no home folder")?;
++        let dir = std::env::var_os("ROOM_TONE_PRINTS").map_or_else(|| home.join("Music").join("Room Tone Studio"), PathBuf::from);
++        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
++        let session = self.session()?;
++        let name: String = session["name"].as_str().unwrap_or("Mix").chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
++        // Never over an earlier print.
++        let free = |n: usize| {
++            let tail = if n == 0 { String::new() } else { format!(" {}", n + 1) };
++            (dir.join(format!("{name}{tail} ambisonic.wav")), dir.join(format!("{name}{tail} UHJ.wav")))
++        };
++        let (ambisonic, uhj) = (0..1000).map(free).find(|(a, b)| !a.exists() && !b.exists()).ok_or("too many prints of that name")?;
++        self.run("file.bounce_mix", &json!({"path": ambisonic, "bit_depth": "32f", "dither": false}), 3600)?;
++        let gain_db = to_uhj(&ambisonic, &uhj).map_err(|e| e.to_string())?;
++        Ok(json!({"folder": dir, "ambisonic": ambisonic, "uhj": uhj, "turned_down_db": gain_db}))
++    }
++
++    fn serve(&self, stream: &TcpStream) -> std::io::Result<()> {
++        stream.set_read_timeout(Some(Duration::from_secs(20)))?;
++        let mut from = BufReader::new(stream.take(MAX_BODY as u64 + (64 << 10)));
++        let mut line = String::new();
++        from.read_line(&mut line)?;
++        let mut words = line.split_whitespace();
++        let (method, path) = (words.next().unwrap_or("").to_owned(), words.next().unwrap_or("").to_owned());
++        let (mut host, mut origin, mut json_body, mut length) = (String::new(), None, false, 0usize);
++        loop {
++            line.clear();
++            if from.read_line(&mut line)? == 0 || line.trim().is_empty() {
++                break;
++            }
++            let Some((k, v)) = line.split_once(':') else { continue };
++            let v = v.trim();
++            match k.to_ascii_lowercase().as_str() {
++                "host" => host = v.to_owned(),
++                "origin" => origin = Some(v.to_owned()),
++                "content-type" => json_body = v.starts_with("application/json"),
++                "content-length" => length = v.parse().unwrap_or(0),
++                _ => {}
++            }
++        }
++        // Other web pages may not reach the session, whatever address they give this computer.
++        let own = [format!("localhost:{}", self.port), format!("127.0.0.1:{}", self.port)];
++        if !own.contains(&host) || origin.is_some_and(|o| !own.iter().any(|h| o == format!("http://{h}"))) {
++            return respond(stream, 403, "application/json", br#"{"error":"not from here"}"#);
++        }
++        if method == "GET" {
++            return match path.as_str() {
++                "/" => {
++                    let script = "<script type=\"module\" src=\"/room-side.js\"></script>";
++                    respond(stream, 200, "text/html; charset=utf-8", format!("{PAGE}{script}").as_bytes())
++                }
++                "/room-side.js" => respond(stream, 200, "text/javascript; charset=utf-8", SIDE.as_bytes()),
++                "/session" => answer(stream, self.session()),
++                _ => respond(stream, 404, "application/json", br#"{"error":"nothing here"}"#),
++            };
++        }
++        if method != "POST" || !json_body || length > MAX_BODY {
++            return respond(stream, 400, "application/json", br#"{"error":"not understood"}"#);
++        }
++        let mut body = vec![0; length];
++        from.read_exact(&mut body)?;
++        let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
++        match path.as_str() {
++            "/place" => {
++                if let Ok(mut held) = self.moves.0.lock() {
++                    for p in body.as_array().into_iter().flatten() {
++                        if let Some(id) = p["track"].as_u64() {
++                            held.insert(id, json!({"track": id, "x": p["x"], "y": p["y"], "z": p["z"], "size": p["size"], "carry": p["carry"]}));
++                        }
++                    }
++                    self.moves.1.notify_one();
++                }
++                answer(stream, Ok(json!({})))
++            }
++            "/run" => {
++                let command = body["command"].as_str().unwrap_or("");
++                if ALLOWED.contains(&command) {
++                    answer(stream, self.run(command, body.get("params").unwrap_or(&json!({})), 60))
++                } else {
++                    answer(stream, Err("the room may not do that".to_owned()))
++                }
++            }
++            "/print" => answer(stream, self.print()),
++            _ => respond(stream, 404, "application/json", br#"{"error":"nothing here"}"#),
++        }
++    }
++}
++
++fn answer(stream: &TcpStream, r: Result<Value, String>) -> std::io::Result<()> {
++    match r {
++        Ok(v) => respond(stream, 200, "application/json", v.to_string().as_bytes()),
++        Err(e) => respond(stream, 502, "application/json", json!({"error": e}).to_string().as_bytes()),
++    }
++}
++
++fn respond(mut stream: &TcpStream, code: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {
++    let word = if code == 200 { "OK" } else { "Error" };
++    write!(stream, "HTTP/1.1 {code} {word}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n", body.len())?;
++    stream.write_all(body)?;
++    stream.flush()
++}
++
++// ---- ambisonics (ACN, SN3D) to UHJ stereo, the same sums as Room Tone's own print
++const HALF: usize = 511;
++
++fn bad(what: &str) -> std::io::Error {
++    std::io::Error::new(std::io::ErrorKind::InvalidData, what.to_owned())
++}
++
++/// Reads the first four channels of a 32-bit float WAV.
++fn read_first_order(path: &Path) -> std::io::Result<(u32, [Vec<f32>; 4])> {
++    let mut f = BufReader::with_capacity(1 << 20, std::fs::File::open(path)?);
++    let mut head = [0u8; 12];
++    f.read_exact(&mut head)?;
++    let (mut channels, mut rate) = (0usize, 0u32);
++    loop {
++        let mut chunk = [0u8; 8];
++        f.read_exact(&mut chunk)?;
++        let [a, b, c, d, n0, n1, n2, n3] = chunk;
++        let size = u32::from_le_bytes([n0, n1, n2, n3]);
++        match &[a, b, c, d] {
++            b"fmt " => {
++                let mut fmt = vec![0u8; size as usize];
++                f.read_exact(&mut fmt)?;
++                let half = |i: usize| fmt.get(i..i + 2).and_then(|b| <[u8; 2]>::try_from(b).ok()).map_or(0, u16::from_le_bytes);
++                channels = usize::from(half(2));
++                rate = u32::from(half(4)) | (u32::from(half(6)) << 16);
++                if half(14) != 32 {
++                    return Err(bad("the mix is not 32-bit"));
++                }
++            }
++            b"data" => break,
++            _ => {
++                f.seek(SeekFrom::Current(i64::from(size) + i64::from(size & 1)))?;
++            }
++        }
++    }
++    if channels < 4 {
++        return Err(bad("the main output is not ambisonic: set it to 3rd Order Ambisonics"));
++    }
++    let mut out: [Vec<f32>; 4] = Default::default();
++    let mut frame = vec![0u8; channels * 4];
++    // The data runs to the end of the file, or to a shorter last chunk that is then cut off mid-frame.
++    while f.read_exact(&mut frame).is_ok() {
++        for (o, b) in out.iter_mut().zip(frame.chunks_exact(4)) {
++            o.push(<[u8; 4]>::try_from(b).map_or(0.0, f32::from_le_bytes));
++        }
++    }
++    Ok((rate, out))
++}
++
++/// Turned a quarter circle in phase, without delay.
++fn turned(x: &[f32]) -> Vec<f32> {
++    let m = HALF as f32;
++    let taps: Vec<(usize, f32)> = (1..=HALF)
++        .step_by(2)
++        .map(|k| {
++            let u = std::f32::consts::PI * k as f32;
++            (k, -2.0 / u * (0.42 + 0.5 * (u / m).cos() + 0.08 * (2.0 * u / m).cos()))
++        })
++        .collect();
++    let at = |i: Option<usize>| i.and_then(|i| x.get(i)).copied().unwrap_or(0.0);
++    (0..x.len()).map(|n| taps.iter().map(|(k, g)| g * (at(n.checked_sub(*k)) - at(n.checked_add(*k)))).sum()).collect()
++}
++
++fn to_uhj(from: &Path, to: &Path) -> std::io::Result<f32> {
++    let (rate, [w, y, _, x]) = read_first_order(from)?;
++    let r = std::f32::consts::FRAC_1_SQRT_2;
++    let sum: Vec<f32> = w.iter().zip(&x).map(|(w, x)| 0.939_692_6 * r * w + 0.185_574 * x).collect();
++    let front: Vec<f32> = w.iter().zip(&x).map(|(w, x)| -0.342_020_1 * r * w + 0.509_860_4 * x).collect();
++    let diff: Vec<f32> = turned(&front).iter().zip(&y).map(|(j, y)| j + 0.655_451_6 * y).collect();
++    let peak = sum.iter().zip(&diff).fold(0f32, |p, (s, d)| p.max((s + d).abs()).max((s - d).abs()));
++    let gain = if peak > 0.89 { 0.89 / peak } else { 1.0 };
++    let bytes = u32::try_from(sum.len() * 6).map_err(|_| bad("the mix is too long for one WAV"))?;
++    let mut f = BufWriter::new(std::fs::File::create_new(to)?);
++    f.write_all(b"RIFF")?;
++    f.write_all(&(36 + bytes).to_le_bytes())?;
++    f.write_all(b"WAVEfmt ")?;
++    f.write_all(&16u32.to_le_bytes())?;
++    for v in [1u16, 2] {
++        f.write_all(&v.to_le_bytes())?;
++    }
++    f.write_all(&rate.to_le_bytes())?;
++    f.write_all(&(rate * 6).to_le_bytes())?;
++    for v in [6u16, 24] {
++        f.write_all(&v.to_le_bytes())?;
++    }
++    f.write_all(b"data")?;
++    f.write_all(&bytes.to_le_bytes())?;
++    for (s, d) in sum.iter().zip(&diff) {
++        for v in [s + d, s - d] {
++            let n = ((v * gain).clamp(-1.0, 1.0) * 8_388_607.0).round() as i32;
++            let [a, b, c, _] = n.to_le_bytes();
++            f.write_all(&[a, b, c])?;
++        }
++    }
++    f.flush()?;
++    Ok(20.0 * gain.log10())
++}
+diff --git a/crates/engine/src/cmd/surround.rs b/crates/engine/src/cmd/surround.rs
+index e871add..2055a95 100644
+--- a/crates/engine/src/cmd/surround.rs
++++ b/crates/engine/src/cmd/surround.rs
+@@ -3,7 +3,7 @@ use super::{CommandSpec, always, bad, bool_or, f32_or, has_selection, str_param,
+ 
+ use crate::{Engine, Result, cmd};
+ use serde_json::{Value, json};
+-use soundcraft_model::{ChannelFormat, Mixer, OutputPath, Route, SEND_SLOTS, Session, SurroundPan, TrackKind};
++use soundcraft_model::{ChannelFormat, Mixer, OutputPath, RoomPlace, Route, SEND_SLOTS, Session, SurroundPan, TrackKind};
+ 
+ pub fn specs() -> Vec<CommandSpec> {
+     vec![
+@@ -16,6 +16,15 @@ pub fn specs() -> Vec<CommandSpec> {
+             has_selection,
+             surround_pan
+         ),
++        cmd!(
++            "mix.room_place",
++            "Place in the Room",
++            [],
++            None,
++            "{tracks?, x: metres right, y: metres up, z: metres back (ahead is negative), size?: metres across, clear?: bool} — Room Tone: stands a track in the room of an Ambisonic mix",
++            has_selection,
++            room_place
++        ),
+         cmd!(
+             "mix.send_surround_pan",
+             "Set Send Surround Pan",
+@@ -81,6 +90,31 @@ fn surround_pan(e: &mut Engine, p: &Value) -> Result<Value> {
+     Ok(json!({"tracks": out}))
+ }
+ 
++fn room_place(e: &mut Engine, p: &Value) -> Result<Value> {
++    let tracks = tracks_required(e, "mix.room_place", p)?;
++    let clear = bool_or(p, "clear", false);
++    let s = e.session_mut();
++    let mut out = Vec::new();
++    for t in tracks {
++        let Some(tr) = s.track_mut(t) else { continue };
++        if matches!(tr.kind, TrackKind::Master | TrackKind::Vca) {
++            continue;
++        }
++        let mut sp = current(&tr.mixer);
++        let was = sp.room.unwrap_or(RoomPlace { x: 0.0, y: 0.0, z: -2.5, size: 0.35 });
++        sp.room = (!clear).then(|| RoomPlace {
++            x: f32_or(p, "x", was.x),
++            y: f32_or(p, "y", was.y),
++            z: f32_or(p, "z", was.z),
++            size: f32_or(p, "size", was.size),
++        });
++        sp.sanitize();
++        tr.mixer.surround = Some(sp);
++        out.push(json!({"track": t, "room": sp.room}));
++    }
++    Ok(json!({"tracks": out}))
++}
++
+ fn send_surround_pan(e: &mut Engine, p: &Value) -> Result<Value> {
+     let id = "mix.send_surround_pan";
+     let t = tracks_required(e, id, p)?.first().copied().ok_or_else(|| bad(id, "no track"))?;
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 79bbeb9..972e051 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -935,6 +935,8 @@ pub struct Engine {
+     dirty_at: Cell<(u64, bool)>,
+     /// Gesture key for undo coalescing (see `execute_merged`).
+     merge_key: Option<String>,
++    /// Room Tone: which carry the last place belonged to, and how many undo steps there were then.
++    room_carry: Option<(u64, usize)>,
+     /// The key every merged gesture takes while held (see `hold_merge`).
+     merge_hold: Option<String>,
+     /// Bands held soloed for listening, beside the session (see `audition`).
+@@ -1220,6 +1222,7 @@ impl Engine {
+             id_floor: u64::MAX,
+             dirty_at: Cell::new((0, false)),
+             merge_key: None,
++            room_carry: None,
+             merge_hold: None,
+             auditions: Vec::new(),
+             auditions_rev: 0,
+@@ -2707,6 +2710,19 @@ impl Engine {
+         result
+     }
+ 
++    /// Room Tone: one of the stream of places a sound passes through while it is carried or flies. The window ends a gesture
++    /// every frame, so this one is picked up again while the room says it is the same carry and nothing else changed since.
++    pub fn execute_room(&mut self, params: &Value) -> Result<Value> {
++        const KEY: &str = "room";
++        let carry = params.get("carry").and_then(Value::as_u64).unwrap_or(0);
++        if carry > 0 && self.room_carry == Some((carry, self.undo.len())) {
++            self.merge_key = Some(KEY.to_string());
++        }
++        let r = self.execute_merged("mix.room_place", params, KEY);
++        self.room_carry = Some((carry, self.undo.len()));
++        r
++    }
++
+     /// Execute as part of a continuous gesture (fader drag, knob turn, slider): consecutive calls
+     /// with the same `key` collapse into a single undo step.
+     pub fn execute_merged(&mut self, id: &str, params: &Value, key: &str) -> Result<Value> {
+diff --git a/crates/mix/src/lib.rs b/crates/mix/src/lib.rs
+index 3555f71..00cfc1b 100644
+--- a/crates/mix/src/lib.rs
++++ b/crates/mix/src/lib.rs
+@@ -2397,7 +2397,14 @@ impl MixEngine {
+                     }
+                     None => {
+                         let m = build_matrix(src_fmt, src.len(), dst_fmt, dst.len(), &spec, law);
+-                        apply_matrix_span(src, start..end, dst, &m, 1.0);
++                        if dst_fmt.is_ambisonic() && spec.surround.is_some_and(|p| p.room.is_some()) {
++                            // Moved in the room: glide there over the block.
++                            let from = strip.room_from.replace(m).unwrap_or(m);
++                            pan::apply_matrix_glide(src, start..end, dst, &from, &m);
++                        } else {
++                            strip.room_from = None;
++                            apply_matrix_span(src, start..end, dst, &m, 1.0);
++                        }
+                     }
+                 }
+                 start = end;
+diff --git a/crates/mix/src/pan.rs b/crates/mix/src/pan.rs
+index c7e9100..9b79c7a 100644
+--- a/crates/mix/src/pan.rs
++++ b/crates/mix/src/pan.rs
+@@ -1,4 +1,5 @@
+ use super::{ChannelFormat, MAX_CHANNELS, PANNED_CHANNELS, PanLaw, Speaker, SpeakerPos, SurroundPan, SurroundParams, db_to_gain, gains};
++use soundcraft_model::RoomPlace;
+ 
+ /// Per-block routing gains: `m[src][dst]` between the first [`PANNED_CHANNELS`] channels. Only Ambisonics has more,
+ /// and those are never panned: they go channel for channel or nowhere, which keeps this small enough to make per block.
+@@ -192,6 +193,63 @@ fn spread_dx(ns: usize, s: usize) -> f32 {
+     }
+ }
+ 
++/// Room Tone's placing: third-order Ambisonics (ACN, SN3D) from a place in metres, with its curve for distance. The two
++/// sides of a stereo sound stand half its size either side of the middle, square on to the listener.
++fn room_encode(r: &RoomPlace, ns: usize, s: usize, nd: usize, out: &mut [f32; PANNED_CHANNELS]) {
++    let (mut px, mut pz) = (r.x, r.z);
++    if ns == 2 {
++        let flat = (px * px + pz * pz).sqrt().max(1e-4);
++        let side = if s == 0 { -0.5 } else { 0.5 } * r.size;
++        let (rx, rz) = (-pz / flat, px / flat);
++        px += rx * side;
++        pz += rz * side;
++    }
++    let d = (px * px + r.y * r.y + pz * pz).sqrt() + 1e-6;
++    let half = r.size / 2.0;
++    let share = 2.0 * (1.0 + half) * (ns as f32).powf(-0.58);
++    let gain = share / (d + 0.35 + half);
++    let near = gain * d / (d + 0.12);
++    let (x, y, z) = (-pz / d, -px / d, r.y / d);
++    let (r3, r58, r15, r38) = (3f32.sqrt(), 0.625f32.sqrt(), 15f32.sqrt(), 0.375f32.sqrt());
++    let sh = [
++        gain,
++        near * y,
++        near * z,
++        near * x,
++        near * r3 * x * y,
++        near * r3 * y * z,
++        near * (1.5 * z * z - 0.5),
++        near * r3 * x * z,
++        near * r3 / 2.0 * (x * x - y * y),
++        near * r58 * y * (3.0 * x * x - y * y),
++        near * r15 * x * y * z,
++        near * r38 * y * (5.0 * z * z - 1.0),
++        near * 0.5 * z * (5.0 * z * z - 3.0),
++        near * r38 * x * (5.0 * z * z - 1.0),
++        near * r15 / 2.0 * z * (x * x - y * y),
++        near * r58 * x * (x * x - 3.0 * y * y),
++    ];
++    for (o, v) in out.iter_mut().zip(sh).take(nd) {
++        *o = v;
++    }
++}
++
++/// The same as [`apply_matrix_span`], gliding from one set of gains to another, so that a moved sound does not click.
++pub(crate) fn apply_matrix_glide(src: &[Vec<f32>], span: std::ops::Range<usize>, dst: &mut [Vec<f32>], from: &Matrix, to: &Matrix) {
++    let n = span.len().max(1) as f32;
++    for (row_a, (row_b, x)) in from.iter().zip(to.iter().zip(src)) {
++        for (out, (a, b)) in dst.iter_mut().zip(row_a.iter().zip(row_b.iter())) {
++            if *a == 0.0 && *b == 0.0 {
++                continue;
++            }
++            let (Some(x), Some(out)) = (x.get(span.clone()), out.get_mut(span.clone())) else { continue };
++            for (i, (o, x)) in out.iter_mut().zip(x).enumerate() {
++                *o += x * (a + (b - a) * (i as f32 + 1.0) / n);
++            }
++        }
++    }
++}
++
+ /// Routing into an ambisonic destination.
+ fn ambisonic_dest(l: &Link<'_>, src_amb: bool) -> Matrix {
+     let mut m = Matrix::SILENT;
+@@ -208,6 +266,11 @@ fn ambisonic_dest(l: &Link<'_>, src_amb: bool) -> Matrix {
+         }
+     };
+     match (ns, l.pan.surround) {
++        (1 | 2, Some(SurroundPan { room: Some(r), .. })) => {
++            for (s, row) in m.iter_mut().enumerate().take(ns) {
++                room_encode(r, ns, s, nd, row);
++            }
++        }
+         (1 | 2, Some(sp)) => {
+             for s in 0..ns {
+                 let p = surround_params(sp, spread_dx(ns, s));
+diff --git a/crates/mix/src/strip.rs b/crates/mix/src/strip.rs
+index 37df847..f11cdbe 100644
+--- a/crates/mix/src/strip.rs
++++ b/crates/mix/src/strip.rs
+@@ -396,6 +396,8 @@ pub(crate) struct Strip {
+     pub(crate) outbuf: Vec<Vec<f32>>,
+     /// The low-passes of this strip's LFE sends, when the session filters them.
+     pub(crate) lfe: super::lfe::LfeFeeds,
++    /// Room Tone: the gains the last block ended on, to glide from.
++    pub(crate) room_from: Option<super::pan::Matrix>,
+     pub(crate) failures: PluginFailures,
+     /// What the track plays while it is frozen, instead of its clips and plugins.
+     pub(crate) frozen: Option<Arc<SourceAudio>>,
+@@ -965,6 +967,7 @@ impl Strip {
+             heard: 0..0,
+             outbuf: Vec::new(),
+             lfe: super::lfe::LfeFeeds::new(),
++            room_from: None,
+             failures: PluginFailures::default(),
+             frozen: None,
+             frozen_age: SignalAge::Known(0),
+diff --git a/crates/playback/src/callback.rs b/crates/playback/src/callback.rs
+index b9dcf84..5e470ab 100644
+--- a/crates/playback/src/callback.rs
++++ b/crates/playback/src/callback.rs
+@@ -3807,8 +3807,11 @@ fn fold_gains(s: &Session) -> [(f32, f32); MAX_MAIN_CHANNELS] {
+             *o = itu_stereo_fold(*x);
+         }
+     } else {
+-        // Ambisonics: W only, at -3 dB per side.
+-        g[0] = (std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2);
++        // Ambisonics: two cardioid-like ears 55 degrees either side of ahead, so left stays left (W, Y, Z, X).
++        let (w, side, ahead) = (0.4, 0.491_5, 0.344_1);
++        g[0] = (w, w);
++        g[1] = (side, -side);
++        g[3] = (ahead, ahead);
+     }
+     g
+ }
+diff --git a/crates/ui-egui/src/control.rs b/crates/ui-egui/src/control.rs
+index 0a4ddef..4d2dbd6 100644
+--- a/crates/ui-egui/src/control.rs
++++ b/crates/ui-egui/src/control.rs
+@@ -649,6 +649,13 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
+             if id == soundcraft_engine::io::BOUNCE_STEMS_ID {
+                 return crate::bounce::start_stems(app, &params, req.reply.clone()).err().map(err);
+             }
++            // Room Tone sends a stream of small moves while a sound is carried: one undo step for each carry.
++            if id == "mix.room_place" {
++                return Some(match app.engine.execute_room(&params) {
++                    Ok(v) => ok(v),
++                    Err(e) => err(e.to_string()),
++                });
++            }
+             match app.run(id, params.clone()) {
+                 Ok(v) if id == "app.quit" => ok(quit_unasked(app, &params, v)),
+                 Ok(v) => ok(v),
+diff --git a/crates/ui-egui/src/framework.rs b/crates/ui-egui/src/framework.rs
+index 734d880..4f6036b 100644
+--- a/crates/ui-egui/src/framework.rs
++++ b/crates/ui-egui/src/framework.rs
+@@ -149,7 +149,7 @@ pub fn install_headless_linux(ctx: &egui::Context) {
+ /// Who SoundCraft is to the framework's dialogs (the update dialogs show its name and icon).
+ pub(crate) fn host() -> Arc<Host> {
+     Arc::new(
+-        Host::builder(AppInfo { id: "soundcraft", name: "SoundCraft", version: env!("CARGO_PKG_VERSION") })
++        Host::builder(AppInfo { id: "soundcraft", name: "Room Tone Studio", version: env!("CARGO_PKG_VERSION") })
+             .app_icon(craft_host::AppIconSource::new(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.soundcraft.png")))
+             .build(),
+     )
+diff --git a/crates/ui-egui/src/os_window.rs b/crates/ui-egui/src/os_window.rs
+index b96b736..80f1e8e 100644
+--- a/crates/ui-egui/src/os_window.rs
++++ b/crates/ui-egui/src/os_window.rs
+@@ -43,7 +43,7 @@ pub fn app_id() -> &'static str {
+ 
+ pub const fn name_for(identity: LaunchIdentity) -> &'static str {
+     match identity {
+-        LaunchIdentity::Stable => "SoundCraft",
++        LaunchIdentity::Stable => "Room Tone Studio",
+         LaunchIdentity::NightlyV1 => "SoundCraft Nightly",
+     }
+ }
+diff --git a/crates/ui-egui/src/panels/about.rs b/crates/ui-egui/src/panels/about.rs
+index 5eab29b..57c377d 100644
+--- a/crates/ui-egui/src/panels/about.rs
++++ b/crates/ui-egui/src/panels/about.rs
+@@ -27,13 +27,12 @@ pub(super) fn about(app: &mut SoundApp, ctx: &egui::Context) {
+                 ui.label(egui::RichText::new(channel).font(bold(22.0)));
+                 ui.label(crate::localized_format!("Version {}", crate::build_version()));
+                 if crate::os_window::identity() == crate::os_window::LaunchIdentity::NightlyV1 {
+-                    ui.label(crate::localization::text("Updated by ArtCraft Launcher."));
++                    ui.label(crate::localization::text("Updated by its launcher."));
+                     ui.hyperlink_to(crate::localization::text("Report a problem"), "https://github.com/storytold/soundcraft/issues");
+                 }
+-                ui.label(crate::localization::text("An open-source digital audio workstation from the ArtCraft team."));
++                ui.label("SoundCraft with Room Tone as its mixing room. An unofficial, changed version, based on SoundCraft by the ArtCraft team, who did not make or approve it.");
+                 ui.label(crate::localization::text("Dual-licensed MIT OR Apache-2.0. Made with Rust and egui."));
+-                ui.hyperlink_to("getartcraft.com/apps/soundcraft", "https://getartcraft.com/apps/soundcraft");
+-                ui.hyperlink_to(crate::localization::text("Join us on Discord"), "https://discord.gg/artcraft");
++                ui.hyperlink_to("The original: github.com/storytold/soundcraft", "https://github.com/storytold/soundcraft");
+             }
+         }
+     });
+diff --git a/crates/ui-egui/src/updates_ui.rs b/crates/ui-egui/src/updates_ui.rs
+index c41822a..8378591 100644
+--- a/crates/ui-egui/src/updates_ui.rs
++++ b/crates/ui-egui/src/updates_ui.rs
+@@ -37,7 +37,8 @@ impl Default for Runtime {
+     fn default() -> Self {
+         Self {
+             // The launch identity is selected before any UI state exists (main.rs `prepare_launch`).
+-            stable_services: crate::os_window::stable_services_allowed(),
++            // A changed copy: the original's releases must not replace it.
++            stable_services: false,
+             #[cfg(not(target_arch = "wasm32"))]
+             updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")),
+             #[cfg(not(target_arch = "wasm32"))]

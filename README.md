@@ -1,0 +1,70 @@
+# Room Tone Studio
+
+A recording program whose mixing desk is a room. Every track is an object: pick it up, carry it nearer or further, left, right, overhead or under your feet, and you hear it move.
+
+It joins two programs. Recording, editing, plug-ins and playback come from [SoundCraft](https://github.com/storytold/soundcraft), changed here to give each track a real place in the room. The room is Room Tone, in `room-tone/`.
+
+This is an unofficial version, based on SoundCraft by the ArtCraft team, who did not make or approve it.
+
+**It is an early test.** SoundCraft itself is unfinished. Work on copies of your sessions.
+
+## Download
+
+Take the newest build from the [Releases](../../releases) page:
+
+- **Room-Tone-Studio-Windows.zip**: Windows 10 or 11, 64-bit
+- **Room-Tone-Studio-Mac-Intel.zip**: Intel Macs, macOS 11 (Big Sur) or later
+- **Room-Tone-Studio-Mac-Apple-silicon.zip**: M1 Macs and later
+
+The builds are not signed with a paid certificate, so the first start needs a word from you:
+
+- **Windows:** unzip, open `Room Tone Studio.exe`, and if Windows warns you, choose More info, then Run anyway.
+- **Mac:** unzip, move the app to Applications, then right-click it and choose Open, then Open again. On macOS 15 or later, open it once, then allow it in System Settings, Privacy & Security.
+
+## Use
+
+1. Start Room Tone Studio. The recording window opens, and the room opens in your browser. Chrome or Edge is best.
+2. Click Enter in the room. Your tracks are standing there.
+3. Move, mute, solo, play and stop on either side. The other follows.
+4. Print in the room saves the mix twice in Music, Room Tone Studio: as UHJ stereo for release, and as 16-channel ambisonics to keep.
+
+The first time the room joins a session it sets the main output to third-order ambisonics.
+
+## In the recording window
+
+- **Window › Open the Room** (Cmd+Shift+R) opens the room in your browser again, if you closed it.
+- **Built-in plug-ins open as hardware.** You see their workings move: the leveller's lamp and photocell, the compressor's gate or clamp, the limiter's ceiling, the tape machine's reels, the plate's steel sheet, the echo chamber, the tape echo's loop, the two-deck flanger, the rotary cabinet. Beside each, *What you will hear* shows what the settings do to where the track seems to be in the room and on a UHJ stereo print.
+- **Window › Guide: How Do I…** (Cmd+Shift+H): goals that lead to a mix, step by step, every built-in plug-in in plain words with an Insert button, and what each AudioSuite process does. With *Tips on knobs*, hovering any knob or parameter name says what it does.
+- Each track's lane in the edit window looks like a track on tape, with a splice mark where each clip begins and ends.
+- **Window › Loudness, K-14 and Correlation**: the loudness readings, with a K-14 meter and a correlation meter read from what you hear (the UHJ fold of the Ambisonics mix).
+- The room's channel strips, desk drive, bus tape, master section and master tape go to SoundCraft's own plug-ins in insert slots 8 to 10 of each track (and of the master), so the Mac's sound follows them. Leave those three slots to the room.
+
+## Console only
+
+In the room, **Console** (or K) shows just the mixing board, with the whole multitrack running on a reel of tape above it. Each lane has M (mute), S (solo) and G (gang). Shift-click a fader to gang it: moving any ganged fader moves them all together. Drag the tape to move through the song.
+
+## Mix in a headset (Quest)
+
+1. With Room Tone Studio open, a **Headset** box in the corner of the room shows an address such as `https://192.168.1.20:8443` and a six-digit code. The Mac and the headset must be on the same Wi-Fi.
+2. Open that address in the Quest's browser. The certificate is made on your Mac, so the browser warns once: choose Advanced, then Proceed.
+3. Type the code. The headset is remembered after that.
+4. The tracks come over one by one, and the headset plays the room itself, with everything the room can do. Moves, mutes and solos you make there go back to the Mac. When you edit a track on the Mac, only that track is sent again.
+
+Only paired headsets can reach the room. To forget them all, delete `paired-headsets.txt` in `~/Library/Application Support/Room Tone Studio`.
+
+## What does not work yet
+
+- On the Mac, position, distance and size reach the sound, and so do the strips, the desk's drive and tape, and the master section (as SoundCraft's plug-ins). Crosstalk does not yet. Materials, shapes, turning, effects, particles, copies, walls and rooms do not yet.
+- A sound that flies is followed as it plays, but a print hears it standing still.
+- Live sound is a plain stereo pair. UHJ is made when printing.
+- Changes on the Mac reach the headset when the song is stopped, a few seconds after the edit.
+
+## Build it yourself
+
+On a Mac: install Apple's command line tools (`xcode-select --install`) and Rust (https://rustup.rs), then run `bash scripts/build-on-mac.sh`. It leaves the app in `dist`.
+
+Step by step: `scripts/prepare.sh` fetches SoundCraft at a fixed version and applies `patches/`. Then, in `build/soundcraft`: `cargo build --release --locked -p soundcraft`. The recipe in `.github/workflows/build.yml` makes all three downloads. `app/room-tone.html` is built from `room-tone/` with `npm install` and `node build.mjs`.
+
+## License
+
+AGPL-3.0-or-later for the whole, because Room Tone is built on [openDAW](https://github.com/andremichelle/openDAW). SoundCraft's own parts stay MIT or Apache-2.0. See `NOTICE.md`.
