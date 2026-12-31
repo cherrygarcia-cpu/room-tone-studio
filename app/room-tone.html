@@ -50309,6 +50309,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     "hw:busunit": { t: "Mix bus", does: "Everything sent to this bus prints through its own tape machine, then its glue turns the members down together when they pile up.", how: "A little Tape for warmth on drums and bass; Glue so the parts move as one.", daw: "A bus or group with tape saturation and a bus compressor.", tape: "Bouncing the drums to their own tracks through a hot tape machine.", room: "Glue listens to all its members but sends one gain back to each, so each keeps its own place.", words: ["Bus", "Tape", "Saturation"] },
     "hw:tapedrive": { t: "Tape drive", does: "How hard the bus is pushed into tape: rounder fronts, a little warmth, a small lift in the deep bass. Quiet passes almost untouched.", words: ["Tape", "Saturation"] },
     "hw:glue": { t: "Glue", does: "A gentle leveller on the whole bus, so its members move together.", words: ["Compression"] },
+    "hw:stageall": { t: "Set every track to 0 VU", does: "Gain staging for the whole desk: listens to how loud each track runs while the song plays, then trims each strip so its loud parts arrive at 0 VU (-18 dBFS).", how: "Play the song for a few seconds, ideally a loud part, then press it.", daw: "Setting every channel's input trim before mixing.", tape: "Lining every channel up to the calibration tone before a session.", room: "Gain staging changes no one's place: distance still sets how loud each sound is in the room; this only makes every strip's plug-ins work where they are built to.", words: ["Gain staging", "VU"] },
     "hw:sort": { t: "Sort every track into a bus", does: "Sends each track to the bus its name suggests: drums, bass, vocals, effects, the rest to music." },
     "hw:master": { t: "Master section", does: "One leveller, compressor or limiter on the whole mix, both sides at once, then the tape on the whole mix.", daw: "Master bus processing.", words: ["Mastering"] },
     "hw:masteramount": { t: "Amount", does: "How much the master dynamics work." },
@@ -52066,6 +52067,32 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
         sort.style.cssText = "font-size:10px;padding:3px 4px";
         this.el.firstChild.append(sort);
       }
+      const stage = el("button", "hwbtn", "Set every track to 0 VU");
+      stage.type = "button";
+      stage.dataset.tip = "hw:stageall";
+      stage.style.cssText = "font-size:10px;padding:3px 4px;margin-top:4px";
+      stage.onclick = () => {
+        const heard = Object.entries(this.levels ?? {}).filter(([, v]) => v.n > 40);
+        if (!heard.length) {
+          app.say?.("Play the song for a few seconds first, so every strip can hear how loud its track is.");
+          return;
+        }
+        start2();
+        let n = 0;
+        for (const [id, v] of heard) {
+          const o = sc.objects.find((q) => q.id === id);
+          if (!o) {
+            continue;
+          }
+          o.strip ??= newStrip();
+          o.strip.trim = Math.max(-24, Math.min(24, o.strip.trim - v.avg));
+          v.avg = 0;
+          n++;
+        }
+        ch();
+        app.say?.(`${n} tracks trimmed so their loud parts meet their strips at 0 VU (-18 dBFS): every plug-in after works where its knobs say.`);
+      };
+      this.el.firstChild?.append(stage);
       const M2 = sc.desk.master, mu = el("div", "unit u-master");
       mu.dataset.tip = "hw:master";
       mu.append(el("h4", "", "Master section"));
@@ -52244,6 +52271,18 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
         this.drawHear(o, s2, meter);
       } else if (this.mode === "desk") {
         const sc = app.scene, voices = app.sound?.state?.voices ?? {};
+        if (playing) {
+          this.levels ??= {};
+          for (const o of sc.objects) {
+            const m2 = voices[o.id]?.at(-1);
+            if (!m2 || !(m2[0] > -40)) {
+              continue;
+            }
+            const L2 = this.levels[o.id] ??= { avg: m2[0], n: 0 };
+            L2.n++;
+            L2.avg += (Math.max(L2.avg, m2[0]) - L2.avg) * (m2[0] > L2.avg ? 0.05 : 2e-3);
+          }
+        }
         for (const u of this.busUnits ?? []) {
           this.drawReels(u, playing);
           const members2 = sc.objects.filter((o) => o.strip?.bus === u.bus.name), gr = members2.reduce((m2, o) => Math.max(m2, voices[o.id]?.at(-1)?.[5] ?? 0), 0);

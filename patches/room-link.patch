@@ -1510,6 +1510,96 @@ index 094c0a4..602c6c2 100644
  }
  
  /// The bounce `file.bounce_mix` runs for `p`, not rendered yet.
+diff --git a/crates/engine/src/cmd/mix.rs b/crates/engine/src/cmd/mix.rs
+index e242e40..928026f 100644
+--- a/crates/engine/src/cmd/mix.rs
++++ b/crates/engine/src/cmd/mix.rs
+@@ -97,6 +97,15 @@ pub fn specs() -> Vec<CommandSpec> {
+                 toggle_tracks(e, p, &tracks, set, |tr| tr.mixer.phase_invert)
+             }
+         ),
++        cmd!(
++            "mix.gain_stage",
++            "Set Gain Staging",
++            [],
++            None,
++            "{tracks?, target?: dBFS RMS for the loud parts (default -18, which reads 0 VU), unity?: bool (faders to 0 dB too)} — measures each audio track's own clips and sets its input trim so its loud parts arrive at the target and its peaks stay under -6 dBFS. Returns what it measured and set, per track.",
++            has_tracks,
++            gain_stage
++        ),
+         cmd!("mix.trim", "Input Trim", [], None, "{tracks?, db} — not for Master, VCA or video tracks", has_selection, |e, p| {
+             let tracks = tracks_with_input_trim(e, "mix.trim", p)?;
+             let db = (p.get("db").and_then(Value::as_f64).filter(|v| v.is_finite()).ok_or_else(|| bad("mix.trim", "`db` (number) required"))? as f32)
+@@ -3357,3 +3366,69 @@ pub use route_to_track::{output_routes_to_track, route_to_track_destinations, ro
+ 
+ #[cfg(test)]
+ mod tests;
++
++/// The level a track's loud parts should arrive at: -18 dBFS RMS reads 0 VU, the level every plug-in here is built for.
++pub const STAGE_TARGET_DB: f32 = -18.0;
++
++/// Measures `track`'s clips: (peak dBFS, the loudest 400 ms RMS dBFS), or None if it is silent or has no audio.
++pub fn track_levels(s: &soundcraft_model::Session, track: TrackId) -> Option<(f32, f32)> {
++    let end = s.content_end();
++    if end <= 0 {
++        return None;
++    }
++    let sr = s.sample_rate.hz().max(1) as usize;
++    let out = soundcraft_mix::render_clips(s, track, soundcraft_time::Range::new(0, end));
++    let n = out.iter().map(Vec::len).min().unwrap_or(0);
++    if n == 0 {
++        return None;
++    }
++    let win = (sr * 2 / 5).max(1);
++    let (mut peak, mut loud) = (0.0f32, 0.0f32);
++    let mut start = 0;
++    while start < n {
++        let stop = (start + win).min(n);
++        let mut e = 0.0f64;
++        for ch in &out {
++            for v in ch.get(start..stop).unwrap_or_default() {
++                let a = v.abs();
++                if a.is_finite() {
++                    peak = peak.max(a);
++                    e += f64::from(*v) * f64::from(*v);
++                }
++            }
++        }
++        let rms = (e / ((stop - start) * out.len()).max(1) as f64).sqrt() as f32;
++        loud = loud.max(rms);
++        start = stop;
++    }
++    (peak > 1e-6).then(|| (20.0 * peak.log10(), 20.0 * loud.max(1e-9).log10()))
++}
++
++fn gain_stage(e: &mut Engine, p: &Value) -> Result<Value> {
++    let target = p.get("target").and_then(Value::as_f64).map_or(STAGE_TARGET_DB, |v| v as f32).clamp(-30.0, -6.0);
++    let unity = p.get("unity").and_then(Value::as_bool).unwrap_or(false);
++    let tracks: Vec<TrackId> = if p.get("tracks").is_some() {
++        tracks_with_input_trim(e, "mix.gain_stage", p)?
++    } else {
++        e.session().tracks.iter().filter(|t| t.kind == TrackKind::Audio).map(|t| t.id).collect()
++    };
++    let mut report = Vec::new();
++    for t in tracks {
++        let Some((peak, loud)) = track_levels(e.session(), t) else {
++            let name = e.session().track(t).map(|x| x.name.clone()).unwrap_or_default();
++            report.push(json!({"track": t.0, "name": name, "silent": true}));
++            continue;
++        };
++        // loud parts at the target, but never peaks past -6 dBFS: the headroom the next stages need
++        let trim = (target - loud).min(-6.0 - peak).clamp(-24.0, 24.0);
++        let s = e.session_mut();
++        if let Some(tr) = s.track_mut(t) {
++            tr.mixer.trim_db = (trim * 10.0).round() / 10.0;
++            if unity {
++                tr.mixer.volume_db = 0.0;
++            }
++            report.push(json!({"track": t.0, "name": tr.name, "peak_db": peak, "loud_db": loud, "trim_db": tr.mixer.trim_db, "now_loud_db": loud + tr.mixer.trim_db, "now_peak_db": peak + tr.mixer.trim_db}));
++        }
++    }
++    Ok(json!({"target_db": target, "tracks": report}))
++}
 diff --git a/crates/engine/src/cmd/track.rs b/crates/engine/src/cmd/track.rs
 index 96d740f..e044ea3 100644
 --- a/crates/engine/src/cmd/track.rs
@@ -1803,10 +1893,10 @@ index 99eae3e..02c036a 100644
  
 diff --git a/crates/ui-egui/examples/hardware_shots.rs b/crates/ui-egui/examples/hardware_shots.rs
 new file mode 100644
-index 0000000..6bfbe61
+index 0000000..852d2ff
 --- /dev/null
 +++ b/crates/ui-egui/examples/hardware_shots.rs
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,155 @@
 +//! Pictures of every built-in plug-in drawn as hardware, one PNG each, rendered offscreen.
 +//!
 +//! `cargo run -p soundcraft-ui-egui --example hardware_shots -- OUT_DIR`
@@ -1914,6 +2004,21 @@ index 0000000..6bfbe61
 +    }
 +    shoot(&mut harness, format!("{dir}/master-limiter.png"));
 +    harness.state_mut().ui.plugin_windows.clear();
++    {
++        let app = harness.state_mut();
++        match app.engine.execute("mix.gain_stage", &serde_json::json!({})) {
++            Ok(v) => println!("gain staging: {v}"),
++            Err(e) => println!("gain staging failed: {e}"),
++        }
++        let _ = app.engine.execute("edit.undo", &serde_json::json!({}));
++        let _ = app.run("mix.gain_stage", serde_json::json!({}));
++    }
++    soundcraft_ui_egui::guide::STAGING_OPEN.store(true, Ordering::Relaxed);
++    for _ in 0..20 {
++        step(&mut harness);
++    }
++    shoot(&mut harness, format!("{dir}/gain-staging.png"));
++    soundcraft_ui_egui::guide::STAGING_OPEN.store(false, Ordering::Relaxed);
 +    soundcraft_ui_egui::guide::OPEN.store(true, Ordering::Relaxed);
 +    for _ in 0..20 {
 +        step(&mut harness);
@@ -2317,10 +2422,10 @@ index d5e53e9..a52561e 100644
 +}
 diff --git a/crates/ui-egui/src/guide.rs b/crates/ui-egui/src/guide.rs
 new file mode 100644
-index 0000000..38b3a6b
+index 0000000..ca5ef11
 --- /dev/null
 +++ b/crates/ui-egui/src/guide.rs
-@@ -0,0 +1,373 @@
+@@ -0,0 +1,500 @@
 +//! The guide: what every built-in plug-in and AudioSuite process is for, in plain words, what each common knob does, and
 +//! "How do I…" goals that lead to a mix. Window > Guide (Cmd+Shift+H) opens it; Tips in it switches the longer hover tips on
 +//! the knobs and parameter names on or off. The words are our own.
@@ -2338,6 +2443,9 @@ index 0000000..38b3a6b
 +pub static TIPS: AtomicBool = AtomicBool::new(true);
 +/// Set while a plug-in on the master is drawn: its knobs then explain themselves for mastering.
 +pub static MASTERING: AtomicBool = AtomicBool::new(false);
++/// Whether the Gain Staging window is open, and whether new tracks are staged by themselves.
++pub static STAGING_OPEN: AtomicBool = AtomicBool::new(false);
++pub static AUTO_STAGE: AtomicBool = AtomicBool::new(true);
 +
 +/// A built-in plug-in in plain words: its name for people, what it is for, and where to start.
 +pub struct Unit {
@@ -2371,7 +2479,7 @@ index 0000000..38b3a6b
 +    u("pedal_fuzz", "Fuzz", "Guitar and bass", "A starved transistor: square, lopsided, sputtering.", "Fuzz high, then roll your guitar's volume back to clean it up. Bias up for gated, broken sounds."),
 +    u("guitar_amp", "Guitar amp", "Guitar and bass", "Valve preamp stages, the passive tone stack, a sagging power stage, and a cabinet with a microphone.", "Channel Crunch, Gain 5, all tone knobs at 5, then set Mid first: it moves where Bass and Treble act."),
 +    u("bass_amp", "Bass amp", "Guitar and bass", "Lows stay clean below the crossover, the rest is driven, then EQ, a cabinet and a blend with the clean DI.", "Blend 50 to 70 %, Drive 2 to 4, crossover around 200 Hz: solid bottom with growl on top."),
-+    u("captured_amp", "Captured amp", "Guitar and bass", "Plays a recording of a real amp or pedal (a .nam file), as a small neural network.", "Load a capture, play, and set Input so it reacts the way the real amp does to how hard you play."),
++    u("captured_amp", "Captured amp", "Guitar and bass", "Plays a recording of a real amp or pedal (a .nam file), as a small neural network.", "Free captures of thousands of real amps and pedals are shared at tone3000.com: download a .nam file, load it here, and set Input so it reacts to how hard you play the way the real amp does. Put a cabinet after an amp capture unless it says it includes one."),
 +    u("lofi", "Lo-fi", "Colour", "Fewer bits and a lower sample rate, for crunchy, old-sampler sound.", "Mix it in under the clean sound rather than all the way."),
 +    u("rectifier", "Rectifier", "Colour", "Folds the wave over, adding a harsh octave-up buzz.", "Use small amounts in parallel."),
 +    u("subharmonic", "Sub bass", "Colour", "Makes new notes an octave below, for weight under a kick or bass.", "Keep it below 60 to 100 Hz and check it on small speakers."),
@@ -2503,6 +2611,7 @@ index 0000000..38b3a6b
 +}
 +
 +const GOALS: &[Goal] = &[
++    Goal { goal: "Set up gain staging", steps: &["Window › Gain Staging, then Set every track to the sweet spot: each track's loud parts arrive at 0 VU (-18 dBFS) with peaks under -6 dBFS.", "Every plug-in here is built for that level, so their knobs then do what they say.", "New tracks are staged by themselves as soon as they have audio."], run: Some(("Open Gain Staging", "window.gain_staging")) },
 +    Goal { goal: "Start a mix", steps: &["Open the Mix window (Cmd+=).", "Set every fader to 0 and pull down what is too loud, starting from the drums and the voice.", "Put a high pass on every track that is not bass or kick (Seven-band EQ, Low Cut at 80 Hz)."], run: Some(("Open the Mix window", "window.mix")) },
 +    Goal { goal: "Make a voice sit in front", steps: &["Insert the Compressor and press Leveller: hold 3 to 6 dB.", "Insert the De-esser if the s sounds jump out.", "A little lift around 3 kHz on the EQ for presence; send it to a plate reverb with 30 ms pre-delay."], run: None },
 +    Goal { goal: "Make drums punch", steps: &["Compressor, FET: slow-ish attack (5 to 10 ms) lets the hit through, fast release.", "Tape and drive with a little bias on the drum bus.", "Gate the toms so they only sound when hit."], run: None },
@@ -2694,6 +2803,129 @@ index 0000000..38b3a6b
 +        app.show_plugin_window((track, slot), true);
 +    }
 +}
++
++// ---- gain staging -----------------------------------------------------------------------------------------------------------
++
++/// What the last Set Gain Staging did, kept to show in the window.
++#[derive(Clone, Default)]
++struct Staged {
++    rows: Vec<(String, f32, f32, f32, f32)>,
++    known: std::collections::HashSet<u64>,
++    started: bool,
++}
++
++/// New tracks, recorded or imported while the app runs, are staged as soon as they have audio, once each.
++pub fn auto_stage(app: &mut SoundApp, ctx: &egui::Context) {
++    let id = egui::Id::unique("gain_staging_state");
++    let mut st: Staged = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
++    let tracks: Vec<(u64, bool)> = app.engine.session().tracks.iter().filter(|t| t.kind == soundcraft_model::TrackKind::Audio).map(|t| (t.id.0, !t.clips().is_empty())).collect();
++    if !st.started {
++        // what was there when the session opened is left as its maker set it
++        st.known = tracks.iter().map(|(t, _)| *t).collect();
++        st.started = true;
++    } else if AUTO_STAGE.load(Ordering::Relaxed) && !app.is_playing() {
++        let fresh: Vec<u64> = tracks.iter().filter(|(t, has)| *has && !st.known.contains(t)).map(|(t, _)| *t).collect();
++        if !fresh.is_empty() {
++            if let Ok(v) = app.run("mix.gain_stage", json!({"tracks": fresh})) {
++                remember(&mut st, &v);
++                let n = fresh.len();
++                app.ui.say(crate::localized_format!("Set the gain staging of {n} new track(s): loud parts at 0 VU (-18 dBFS), peaks under -6 dBFS. Window › Gain Staging shows why.", n = n));
++            }
++            st.known.extend(fresh);
++        }
++        // tracks that are still empty wait until they have audio
++    }
++    ctx.data_mut(|d| d.insert_temp(id, st));
++}
++
++fn remember(st: &mut Staged, v: &serde_json::Value) {
++    st.rows = v["tracks"]
++        .as_array()
++        .into_iter()
++        .flatten()
++        .filter(|r| r["trim_db"].is_number())
++        .map(|r| {
++            let f = |k: &str| r[k].as_f64().unwrap_or(0.0) as f32;
++            (r["name"].as_str().unwrap_or("").to_owned(), f("loud_db"), f("trim_db"), f("now_loud_db"), f("now_peak_db"))
++        })
++        .collect();
++}
++
++/// The Gain Staging window: what it is, why, and every track's levels before and after.
++pub fn staging_window(app: &mut SoundApp, ctx: &egui::Context) {
++    auto_stage(app, ctx);
++    let mut open = STAGING_OPEN.load(Ordering::Relaxed);
++    if !open {
++        return;
++    }
++    let t = Tokens::current();
++    let id = egui::Id::unique("gain_staging_state");
++    let mut st: Staged = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
++    let mut run: Option<bool> = None;
++    egui::Window::new(RichText::new(text("Gain staging")).font(bold(13.0)))
++        .id(egui::Id::unique("Gain staging"))
++        .open(&mut open)
++        .default_size(vec2(560.0, 520.0))
++        .show(ctx, |ui| {
++            egui::ScrollArea::vertical().show(ui, |ui| {
++                ui.label(RichText::new(text("Every stage a sound passes through (the track's trim, each plug-in, the fader, the buses, the master) is built to work best at one level: about -18 dBFS on average, which reads 0 on a VU meter, with peaks well under full scale. Set each track there at its very first stage and every plug-in after it behaves the way its knobs say: compressors catch at the threshold you expect, saturation warms instead of breaking up, and the master still has room for the peaks.")).font(regular(12.0)));
++                ui.add_space(4.0);
++                for (head, body) in [
++                    ("Too low", "Plug-ins barely react, you turn everything up later, and noise rises with it."),
++                    ("Too hot", "Compressors clamp too hard, saturation turns harsh, and the master runs out of headroom: the limiter has to work far too hard."),
++                    ("Just right", "Loud parts around -18 dBFS RMS (0 VU), peaks under -6 dBFS. Faders then start near 0 dB, where they have the finest control."),
++                ] {
++                    ui.horizontal_wrapped(|ui| {
++                        ui.label(RichText::new(text(head)).font(bold(12.0)));
++                        ui.label(RichText::new(text(body)).font(regular(12.0)).color(t.text_dim));
++                    });
++                }
++                ui.add_space(6.0);
++                ui.horizontal(|ui| {
++                    if ui.button(text("Set every track to the sweet spot")).clicked() {
++                        run = Some(false);
++                    }
++                    if ui.button(text("…and put every fader at 0 dB")).on_hover_text(text("Starts the mix from a clean, known place: every track at the same level, faders where they have the finest control")).clicked() {
++                        run = Some(true);
++                    }
++                });
++                let mut auto = AUTO_STAGE.load(Ordering::Relaxed);
++                if ui.checkbox(&mut auto, text("Stage new tracks by themselves as soon as they have audio")).changed() {
++                    AUTO_STAGE.store(auto, Ordering::Relaxed);
++                }
++                ui.label(RichText::new(text("It changes only each track's input trim (the first stage), never the audio. Undo takes it back.")).font(regular(11.0)).color(t.text_dim));
++                ui.separator();
++                if st.rows.is_empty() {
++                    ui.label(RichText::new(text("Press the button to measure every audio track and set it.")).font(regular(11.5)).color(t.text_dim));
++                } else {
++                    egui::Grid::new("staging_rows").num_columns(5).striped(true).show(ui, |ui| {
++                        for h in ["Track", "Loud parts were", "Trim set", "Loud parts now", "Peaks now"] {
++                            ui.label(RichText::new(text(h)).font(bold(11.0)));
++                        }
++                        ui.end_row();
++                        for (name, loud, trim, now, peak) in &st.rows {
++                            ui.label(name);
++                            ui.label(format!("{loud:.1} dBFS"));
++                            ui.label(format!("{trim:+.1} dB"));
++                            ui.label(format!("{now:.1} dBFS ({:+.1} VU)", now + 18.0));
++                            let ok = *peak <= -6.0;
++                            ui.label(RichText::new(format!("{peak:.1} dBFS {}", if ok { text("✓") } else { text("hot") })).color(if ok { t.text } else { t.accent }));
++                            ui.end_row();
++                        }
++                    });
++                    ui.label(RichText::new(text("A track that could not reach 0 VU without its peaks passing -6 dBFS is very spiky (drums often are): it is set by its peaks instead, and a compressor will even it out.")).font(regular(11.0)).color(t.text_dim));
++                }
++            });
++        });
++    if let Some(unity) = run
++        && let Ok(v) = app.run("mix.gain_stage", json!({"unity": unity}))
++    {
++        remember(&mut st, &v);
++        app.ui.say(text("Gain staging set: every audio track's loud parts now arrive at 0 VU.").to_owned());
++    }
++    ctx.data_mut(|d| d.insert_temp(id, st));
++    STAGING_OPEN.store(open, Ordering::Relaxed);
++}
 diff --git a/crates/ui-egui/src/knob.rs b/crates/ui-egui/src/knob.rs
 index 98f22e6..b4ce615 100644
 --- a/crates/ui-egui/src/knob.rs
@@ -2720,27 +2952,29 @@ index 67a028c..96dde20 100644
  mod freeze;
  pub mod icons;
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
-index d6cb6d9..b2dfaa5 100644
+index d6cb6d9..f665326 100644
 --- a/crates/ui-egui/src/menus.rs
 +++ b/crates/ui-egui/src/menus.rs
-@@ -89,7 +89,9 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
+@@ -89,7 +89,10 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
      ("window.config_update", "Update Active Configuration", "Window > Configurations > Update Active Configuration", None),
      ("window.config_auto_update", "Auto-Update Active Configuration", "Window > Configurations > Auto-Update Active Configuration", None),
      ("window.renderer", "Renderer", "Window > Renderer", None),
 -    ("window.loudness", "Loudness", "", None),
 +    ("window.loudness", "Loudness", "Window > Loudness, K-14 and Correlation", None),
 +    ("window.room", "Open the Room", "Window > Open the Room", Some("Cmd+Shift+R")),
++    ("window.gain_staging", "Gain Staging", "Window > Gain Staging", None),
 +    ("window.guide", "Guide", "Window > Guide: How Do I…", Some("Cmd+Shift+H")),
      ("meters.loudness", "Read Loudness", "", None),
      ("meters.loudness_reset", "Reset Loudness", "", None),
      ("window.ui_customization", "UI Customization", "Window > UI Customization", None),
-@@ -333,6 +335,10 @@ pub fn tree() -> Vec<MenuNode> {
+@@ -333,6 +336,11 @@ pub fn tree() -> Vec<MenuNode> {
      insert_path(&mut roots, "Window > Plugin Manager");
      insert_path(&mut roots, "Window > Plugin Browser");
      insert_path(&mut roots, "Window > Tuner");
 +    // Room Tone Studio: the room in the browser again, and the meters that say how a UHJ print will hold up.
 +    insert_path(&mut roots, "Window > Open the Room");
 +    insert_path(&mut roots, "Window > Guide: How Do I…");
++    insert_path(&mut roots, "Window > Gain Staging");
 +    insert_path(&mut roots, "Window > Loudness, K-14 and Correlation");
      // Not in the observed catalog either; Pro Tools lists it right under Identify Sync Point.
      if let Some(clip) = roots.iter_mut().find(|n| n.path == "Clip") {
@@ -2758,7 +2992,7 @@ index b6a9dcf..2be3130 100644
  mod history;
  pub(crate) mod keyboard_shortcuts;
 diff --git a/crates/ui-egui/src/panels/extra_windows.rs b/crates/ui-egui/src/panels/extra_windows.rs
-index 416156a..a3b79d5 100644
+index 416156a..926cbf2 100644
 --- a/crates/ui-egui/src/panels/extra_windows.rs
 +++ b/crates/ui-egui/src/panels/extra_windows.rs
 @@ -53,6 +53,25 @@ impl ExtraState {
@@ -2787,11 +3021,17 @@ index 416156a..a3b79d5 100644
  pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
      let flag = |v: &mut bool| {
          *v = p.get("value").and_then(Value::as_bool).unwrap_or(!*v);
-@@ -61,6 +80,13 @@ pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
+@@ -61,6 +80,19 @@ pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
      Some(match id {
          "window.renderer" => flag(&mut app.extra.show_renderer),
          "window.loudness" => flag(&mut app.extra.show_loudness),
 +        "window.room" => open_room(),
++        "window.gain_staging" => {
++            let now = !crate::guide::STAGING_OPEN.load(std::sync::atomic::Ordering::Relaxed);
++            let v = p.get("value").and_then(Value::as_bool).unwrap_or(now);
++            crate::guide::STAGING_OPEN.store(v, std::sync::atomic::Ordering::Relaxed);
++            json!({"value": v})
++        }
 +        "window.guide" => {
 +            let now = !crate::guide::OPEN.load(std::sync::atomic::Ordering::Relaxed);
 +            let v = p.get("value").and_then(Value::as_bool).unwrap_or(now);
@@ -2801,15 +3041,16 @@ index 416156a..a3b79d5 100644
          "meters.loudness" => loudness_json(app.player.as_ref().map(soundcraft_playback::Player::loudness)),
          "meters.loudness_reset" => {
              reset_loudness(app);
-@@ -75,6 +101,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -75,6 +107,8 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
      auto_update(app, ctx);
      renderer(app, ctx);
      loudness(app, ctx);
 +    crate::guide::show(app, ctx);
++    crate::guide::staging_window(app, ctx);
      if !super::look_window::show(app, ctx) {
          apply_customization(app, ctx);
      }
-@@ -190,6 +217,8 @@ fn loudness_json(l: Option<Loudness>) -> Value {
+@@ -190,6 +224,8 @@ fn loudness_json(l: Option<Loudness>) -> Value {
          "max_momentary_lufs": measured(v.max_momentary_lufs),
          "true_peak_db": measured(v.true_peak_db),
          "measured_secs": v.measured_secs,
@@ -2818,7 +3059,7 @@ index 416156a..a3b79d5 100644
      })
  }
  
-@@ -212,6 +241,47 @@ fn reset_loudness(app: &mut SoundApp) {
+@@ -212,6 +248,47 @@ fn reset_loudness(app: &mut SoundApp) {
      app.meter_snapshot.loudness = Loudness::default();
  }
  
@@ -2866,7 +3107,7 @@ index 416156a..a3b79d5 100644
  /// The quietest level the Loudness window's bars show; full scale is 0.
  const LOUDNESS_BAR_FLOOR_DB: f32 = -60.0;
  
-@@ -231,7 +301,7 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -231,7 +308,7 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
      let shown = egui::Window::new(egui::RichText::new(crate::localization::text("Loudness")).font(bold(13.0)))
          .id(egui::Id::unique("Loudness"))
          .open(&mut open)
@@ -2875,7 +3116,7 @@ index 416156a..a3b79d5 100644
          .resizable(false)
          .show(ctx, |ui| {
              let value = |db: f32, unit: &str| measured(db).map_or_else(|| format!("– {unit}"), |v| format!("{v:.1} {unit}"));
-@@ -261,6 +331,8 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -261,6 +338,8 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
                      ui.end_row();
                  }
              });
