@@ -13,6 +13,7 @@ import {PROPS} from "./field.js"
 import {layer, unlayer} from "./recipes.js"
 import {double, twins} from "./tricks.js"
 import {split} from "./swarm.js"
+import {GEAR, TONES, fresh, toneChain} from "./amprig.js"
 
 const THINGS = {wall: "Walls and boards", steer: "Steering the sound", built: "Built shapes to play into", room: "Rooms to stand it in", air: "Elements in the air"}
 
@@ -73,7 +74,15 @@ export function addTree(app, changed) {
                 {name: "Its moves", say: "Circling, swinging, drifting, or a path you draw.", on: !!(o.motion && o.motion !== "Still"), put: panel("sound", () => {app.tab = "Flight"})},
                 {name: "The forces on it", say: "A spring, a door, heat: what pushes it about.", on: (o.spring ?? 0) > .02 || (o.door ?? 0) > .02, put: panel("sound", () => {app.tab = "Forces"})}]],
         ]
+        const openRig = () => {if (app.rack) {app.rack.closed = false; app.rack.mode = null} if (document.body.classList.contains("console")) {app.consoleRack = "rig"; document.body.classList.add("rackopen")} else {app.rigOpen = true}}
+        const have = t => (o.rig?.chain ?? []).some(u => u.type === t)
+        const gear = [
+            ["Pedals", Object.entries(GEAR).filter(([, G]) => G.kind === "pedal").map(([t, G]) => ({name: G.name, say: G.what, on: have(t), put: () => {if (!have(t)) {app.mark(); o.rig = {chain: [...(o.rig?.chain ?? []).filter(u => GEAR[u.type]?.kind === "pedal"), fresh(t), ...(o.rig?.chain ?? []).filter(u => GEAR[u.type]?.kind !== "pedal")]}; done(o, `${G.name} on ${o.name}, before any amp.`)} openRig()}}))],
+            ["Amps", Object.entries(GEAR).filter(([, G]) => G.kind === "amp").map(([t, G]) => ({name: G.name, say: G.what, on: have(t), put: () => {if (!have(t)) {app.mark(); o.rig = {chain: [...(o.rig?.chain ?? []), fresh(t)]}; done(o, `${G.name} on ${o.name}.`)} openRig()}}))],
+            ["Starting tones", TONES.map(t => ({name: t.name, say: t.why, on: false, put: () => {app.mark(); o.rig = {chain: toneChain(t)}; done(o, `${t.name} on ${o.name}.`); openRig()}}))],
+        ]
         return [
+            ["Amps and pedals", gear],
             ["Standard effects", std],
             ["Effects by hand", Object.entries(byHand)],
             ["Things in the room", Object.entries(things)],

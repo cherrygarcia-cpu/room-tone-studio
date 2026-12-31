@@ -4,6 +4,7 @@
 // (ACN order, SN3D weights) around the listener. Walls and cliffs are mirror images; the tail is an eight-line network.
 import {BiquadCoeff, BiquadMono, AudioBuffer as Bus, SimpleLimiter} from "@opendaw/lib-dsp"
 import {Preamp, Bus as Tape, newDesk} from "./console.js"
+import {Rig} from "./amprig.js"
 import {Strip, BusGlue, Dynamics, flat} from "./strip.js"
 import {chart, route, wallsOf} from "./routes.js"
 import {Lens, SIZE, BANDS} from "./lens.js"
@@ -308,7 +309,9 @@ class Field extends AudioWorkletProcessor {
         // then the channel strip: filters, EQ, dynamics, and out to its mix bus
         const S = o.strip, bus = S?.bus ? this.busNow?.[S.bus] : null
         if (S && (bus || !flat(S) || v.strip)) {const st = v.strip ??= new Strip(sr), power = st.process(x, chans, N, S, bus); if (bus && !(v.lead > .02 && v.company)) {this.glues.get(S.bus)?.hear(power, st.peak)}}
-        if (o.amp) {
+        // the sound's own amps and pedals, in their order, before it meets the room
+        if (o.rig?.chain?.length) {(v.rig ??= new Rig(sr)).process(x, chans, N, o.rig)} else if (v.rig) {v.rig = null}
+        if (o.amp && !o.rig?.chain?.some(u => u.on !== false && (u.type === "guitar_amp" || u.type === "bass_amp"))) {
             const pre = 1 + o.drive * o.drive * 26, post = 1.15 / Math.pow(pre, .55)
             for (let c = 0; c < chans; c++) {const b = x[c]; for (let i = 0; i < N; i++) {const s = b[i] * pre + .06 * o.drive; b[i] = (s / (1 + Math.abs(s)) * 1.25) * post}}
         }

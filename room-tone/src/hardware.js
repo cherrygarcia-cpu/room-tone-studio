@@ -6,6 +6,7 @@
 // height and behind, so an EQ or a compressor moves a sound in the room in ways it never could between two speakers.
 import {newStrip, newBus, newMaster, KINDS, RATIOS, BUSES, REF} from "./strip.js"
 import {reading} from "./guide.js"
+import {rigUnits} from "./rigview.js"
 
 const SR = 48000, TAU = Math.PI * 2
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v))
@@ -180,8 +181,8 @@ export class Rack {
     }
     build(mode, o) {
         this.el.replaceChildren(); this.units = []
-        const shut = el("button", "shut", "×"); shut.type = "button"; shut.setAttribute("aria-label", "Close the rack"); shut.onclick = () => {this.closed = true; this.show(null)}
-        if (mode === "strip") {o.strip ??= newStrip(); this.stripUnits(o)} else {this.deskUnits()}
+        const shut = el("button", "shut", "×"); shut.type = "button"; shut.setAttribute("aria-label", "Close the rack"); shut.onclick = () => {this.closed = true; if (mode === "rig") {this.app.rigOpen = false; if (this.app.consoleRack === "rig") {this.app.consoleRack = null; document.body.classList.remove("rackopen")}} this.show(null)}
+        if (mode === "rig") {rigUnits(this, o)} else if (mode === "strip") {o.strip ??= newStrip(); this.stripUnits(o)} else {this.deskUnits()}
         this.el.append(shut)
     }
     refresh() {for (const u of this.units) {u.show?.()}}

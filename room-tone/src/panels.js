@@ -110,7 +110,7 @@ const panelOf = (app, mode) => {
         } else if (tab === "Body") {
             rows.push({t: "choice", label: "Made of", get: () => o.material, set: v => {o.material = v}, opts: names(MATERIALS, false).map(({v}) => ({v, name: v}))}, own("body", "How much it rings"),
                 {t: "choice", label: "Surface", get: () => o.texture, set: v => {o.texture = v}, opts: names(TEXTURES, false)}, own("rough", "How rough"),
-                {t: "toggle", label: "Play it through an amplifier", say: "its size is the cabinet's size", get: () => o.amp, set: v => {o.amp = v}})
+                {t: "toggle", label: "Play it through an amplifier", say: "its size is the cabinet's size", get: () => o.amp, set: v => {o.amp = v}}, {t: "buttons", opts: [{name: o.rig?.chain?.length ? `Amps and pedals (${o.rig.chain.length})` : "Amps and pedals…", do: () => {app.rigOpen = true; app.rack && (app.rack.closed = false); app.say?.("The amps and pedals are in the rack below: add a pedal or an amp, or start from a tone.")}}]})
             if (o.amp) {rows.push(own("drive", "Pushed"), slide("ampsize", "Cabinet", .06, 40, () => meanSize(o), v => scaleTo(o, v), metres, {log: 1, ends: ["matchbox radio", "house"]}))}
         } else if (tab === "Effects") {
             rows.push(...effectRows(app, o))

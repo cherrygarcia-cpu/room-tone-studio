@@ -1080,11 +1080,11 @@ class App {
     rackNow() {
         const R = this.rack; if (!R) {return}
         const ask = document.body.classList.contains("console") ? this.consoleRack : null
-        const pane = !$("pane").hidden, want = ask ? (ask === "strip" && !this.selected ? null : ask) : !pane || this.tracksOpen || this.waves?.on || this.xr?.session ? null : this.mode === "sound" && this.tab === "Strip" && this.selected ? "strip" : this.mode === "desk" ? "desk" : null
-        const key = want + (want === "strip" ? this.selectedId : "")
+        const pane = !$("pane").hidden, want = ask ? ((ask === "strip" || ask === "rig") && !this.selected ? null : ask) : this.rigOpen && this.selected && !this.xr?.session ? "rig" : !pane || this.tracksOpen || this.waves?.on || this.xr?.session ? null : this.mode === "sound" && this.tab === "Strip" && this.selected ? "strip" : this.mode === "desk" ? "desk" : null
+        const key = want + (want === "strip" || want === "rig" ? this.selectedId : "")
         if (key !== R.want) {R.want = key; R.closed = false; R.mode = null}
-        if (want === "strip" && R.for && R.for !== this.selected) {R.mode = null} if (want === "desk" && R.scene !== this.scene) {R.scene = this.scene; R.mode = null}
-        if (R.closed || !want) {R.show(null)} else {R.show(want, want === "strip" ? this.selected : null)}
+        if ((want === "strip" || want === "rig") && R.for && R.for !== this.selected) {R.mode = null} if (want === "desk" && R.scene !== this.scene) {R.scene = this.scene; R.mode = null}
+        if (R.closed || !want) {R.show(null)} else {R.show(want, want === "strip" || want === "rig" ? this.selected : null)}
     }
     rackPose(o) {return {...o, ...objectPose(this.seen(o), this.now())}}
     drawHud(t) {

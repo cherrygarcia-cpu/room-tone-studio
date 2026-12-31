@@ -11,6 +11,7 @@ import {PROPS, inside, propPose} from "./field.js"
 import {twins, double} from "./tricks.js"
 import {split} from "./swarm.js"
 import {addTree} from "./paladd.js"
+import {GEAR} from "./amprig.js"
 import {icon} from "./icons.js"
 
 const KEY = "roomtone.palette"
@@ -56,6 +57,7 @@ export function installPalette(app) {
         if (o.swarm && !out.some(p => p.name === "Particles")) {out.push({kind: "Part", name: "Specks", what: "it is split into a cloud of specks", off: () => split(o, false), go: open("particles")})}
         if (o.motion && o.motion !== "Still" && !out.some(p => /Rotary|Auto pan|Panning/.test(p.name))) {out.push({kind: "Part", name: `Moves: ${o.motion.toLowerCase()}`, what: "the way it travels", off: () => {o.motion = "Still"}, go: open("sound", () => {app.tab = "Flight"})})}
         if (o.amp && !out.some(p => p.name === "Distortion")) {out.push({kind: "Part", name: "An amplifier", what: "it plays through a small amp", off: () => {o.amp = false}, go: open("sound", () => {app.tab = "Body"})})}
+        for (const u of o.rig?.chain ?? []) {const G = GEAR[u.type]; if (G) {out.push({kind: "Part", name: G.name + (u.on === false ? " (off)" : ""), what: "in its amps and pedals", off: () => {o.rig = {chain: o.rig.chain.filter(q => q !== u)}}, go: () => {if (document.body.classList.contains("console")) {app.consoleRack = "rig"; document.body.classList.add("rackopen")} else {app.rigOpen = true} if (app.rack) {app.rack.closed = false; app.rack.mode = null}}})}}
         if (o.troupe) {out.push({kind: "Part", name: o.troupe.kind ?? "A troupe", what: "copies of it placed round the room", off: () => {o.troupe = null}, go: open("sound", () => {app.tab = "Many"})})}
         // the things in the room that work on it: those it carries with it, those it stands in, those kept for it alone
         const t = app.now?.() ?? 0

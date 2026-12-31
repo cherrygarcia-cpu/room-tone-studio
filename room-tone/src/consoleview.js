@@ -137,6 +137,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
     tool("Solos off", "Nothing soloed", () => app.quiet?.("solo", true))
     const gangBtn = tool("Gang all", "Gang every fader, so moving one moves them all. Press again to let them go. Shift-click one fader to gang just it.", () => {const any = objs().some(o => o.ganged); app.mark?.(); objs().forEach(o => {o.ganged = !any}); app.touch?.(true); app.say?.(any ? "No faders are ganged." : "Every fader is ganged: moving one moves them all.")})
     const stripBtn = tool("Strip", "The chosen track's channel strip: input, filters, EQ, dynamics, and where it goes", () => {app.consoleRack = app.consoleRack === "strip" ? null : "strip"; if (app.consoleRack && !app.selected && objs()[0]) {app.select(objs()[0].id, true)} rackShown()})
+    const rigBtn = tool("Amps and pedals", "The chosen track's amps and pedals: the same gear as the desktop app's, in the order you chain them", () => {app.consoleRack = app.consoleRack === "rig" ? null : "rig"; if (app.consoleRack && !app.selected && objs()[0]) {app.select(objs()[0].id, true)} rackShown()})
     const busBtn = tool("Buses and master", "The buses' tape, the master section, K-14 and correlation", () => {app.consoleRack = app.consoleRack === "desk" ? null : "desk"; rackShown()})
     tool("Set every track to 0 VU", "Play a few seconds first. Trims every strip so its loud parts meet it at -18 dBFS.", () => app.rack?.stageAll())
     tool("Sort into buses", "Every track out through the bus that suits it", () => app.rack?.sortAll())
@@ -148,7 +149,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
     const rackShown = () => {document.body.classList.toggle("rackopen", !!app.consoleRack); if (app.consoleRack) {document.body.classList.remove("paneopen")}}
     const paintTools = () => {
         rec.ariaPressed = String(!!app.armed); const any = objs().some(o => o.ganged); gangBtn.textContent = any ? "Let go of the gang" : "Gang all"
-        stripBtn.ariaPressed = String(app.consoleRack === "strip"); busBtn.ariaPressed = String(app.consoleRack === "desk")
+        stripBtn.ariaPressed = String(app.consoleRack === "strip"); rigBtn.ariaPressed = String(app.consoleRack === "rig"); busBtn.ariaPressed = String(app.consoleRack === "desk")
         const m = {room: "Room: on", backdrop: "Room: backdrop", dark: "Room: dark"}[app.deck?.mode ?? "room"]; roomTool.textContent = m; roomBtn.textContent = m
         tapeTool.textContent = tapeHidden ? "Bring the tape back" : "Put the tape away"
         boardTool.ariaPressed = String(boardOnly)
