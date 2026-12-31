@@ -14,17 +14,63 @@ const SVG = `<svg id="doorface" viewBox="0 0 600 720" xmlns="${NS}" role="img" a
 <radialGradient id="dforb" cx="40%" cy="35%" r="65%"><stop offset="0" stop-color="#fff8d8"/><stop offset=".35" stop-color="#ffd23c" stop-opacity=".85"/><stop offset=".8" stop-color="#ff8a2a" stop-opacity=".35"/><stop offset="1" stop-color="#ff8a2a" stop-opacity=".1"/></radialGradient>
 <radialGradient id="dfglow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffd23c" stop-opacity=".45"/><stop offset="1" stop-color="#ffd23c" stop-opacity="0"/></radialGradient>
 <radialGradient id="dfmouth" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#5a1616"/><stop offset="1" stop-color="#1c0606"/></radialGradient>
+<linearGradient id="dfhair" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6e4628"/><stop offset=".55" stop-color="#4a2e19"/><stop offset="1" stop-color="#2e1c0f"/></linearGradient>
+<linearGradient id="dftooth" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9dcc0"/><stop offset=".35" stop-color="#fbf6ea"/><stop offset="1" stop-color="#d9ccb2"/></linearGradient>
+<radialGradient id="dftongue" cx="50%" cy="35%" r="70%"><stop offset="0" stop-color="#e2737a"/><stop offset=".6" stop-color="#b8434a"/><stop offset="1" stop-color="#7c2430"/></radialGradient>
+<radialGradient id="dfsocket" cx="50%" cy="50%" r="50%"><stop offset=".45" stop-color="#6b3422" stop-opacity=".42"/><stop offset="1" stop-color="#6b3422" stop-opacity="0"/></radialGradient>
+<radialGradient id="dfshade" cx="46%" cy="40%" r="60%"><stop offset=".62" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#4a1c0c" stop-opacity=".45"/></radialGradient>
+<filter id="dfpores" x="0" y="0" width="100%" height="100%">
+  <feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="4" result="fine"/>
+  <feDiffuseLighting in="fine" surfaceScale="1.1" lighting-color="#fff4ea" result="lit"><feDistantLight azimuth="230" elevation="62"/></feDiffuseLighting>
+  <feTurbulence type="fractalNoise" baseFrequency=".025" numOctaves="3" seed="9" result="blot"/>
+  <feColorMatrix in="blot" type="matrix" values="0 0 0 0 .8  0 0 0 0 .35  0 0 0 0 .3  1 0 0 0 -.42" result="red"/>
+  <feBlend in="SourceGraphic" in2="lit" mode="multiply" result="pored"/>
+  <feComposite in="red" in2="SourceGraphic" operator="in" result="redin"/>
+  <feBlend in="redin" in2="pored" mode="multiply" result="skin"/>
+  <feComposite in="skin" in2="SourceGraphic" operator="in"/>
+</filter>
+<filter id="dfenamel" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".35 2.2" numOctaves="2" seed="11" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 .55  0 0 0 0 .48  0 0 0 0 .36  0 0 0 .5 -.12" result="streak"/><feComposite in="streak" in2="SourceGraphic" operator="in" result="s"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="s"/></feMerge></filter>
+<filter id="dfpapillae" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="1" seed="3" result="n"/><feDiffuseLighting in="n" surfaceScale="1.4" lighting-color="#ffd8dc" result="l"><feDistantLight azimuth="250" elevation="55"/></feDiffuseLighting><feBlend in="SourceGraphic" in2="l" mode="multiply" result="b"/><feComposite in="b" in2="SourceGraphic" operator="in"/></filter>
+<filter id="dfsoft"><feGaussianBlur stdDeviation="4"/></filter>
+<radialGradient id="dfgold" cx="45%" cy="40%" r="65%"><stop offset="0" stop-color="#ffe9a0"/><stop offset=".45" stop-color="#ffb627"/><stop offset="1" stop-color="#e07a12"/></radialGradient>
+<clipPath id="dfsignclip"><path d="M-58 0 a58 58 0 1 0 116 0 a58 58 0 1 0 -116 0 M-29.0 -29.0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 M-29.0 29.0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 M-58.0 0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 M0.0 0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 M-29.0 0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 " clip-rule="evenodd"/></clipPath>
+<clipPath id="dfbackclip"><path d="M300 226 C200 226 140 280 136 380 C130 470 116 540 110 610 C106 650 96 690 100 720 L180 720 C176 690 190 660 196 630 L404 630 C410 660 424 690 420 720 L500 720 C504 690 494 650 490 610 C484 540 470 470 464 380 C460 280 400 226 300 226 Z"/></clipPath><clipPath id="dflockclip"><path d="M184 318 C156 372 150 452 158 520 C164 580 150 640 158 700 L198 704 C204 650 214 600 206 540 C198 476 196 400 212 330 Z"/><path d="M416 318 C444 372 450 452 442 520 C436 580 450 640 442 700 L402 704 C396 650 386 600 394 540 C402 476 404 400 388 330 Z"/></clipPath>
+<clipPath id="dfcap"><path d="M168 404 C152 278 222 238 300 238 C378 238 448 278 432 404 C420 352 398 318 362 304 C336 296 314 292 300 304 C286 292 264 296 238 304 C202 318 180 352 168 404 Z"/></clipPath>
+<clipPath id="dfhead"><ellipse cx="300" cy="432" rx="128" ry="160"/></clipPath>
+<clipPath id="dfmouthclip"><ellipse cx="300" cy="540" rx="32" ry="40"/></clipPath>
 <clipPath id="dfeyeL"><ellipse cx="244" cy="418" rx="31" ry="17"/></clipPath>
 <clipPath id="dfeyeR"><ellipse cx="356" cy="418" rx="31" ry="17"/></clipPath>
 </defs>
 <g id="dfstrings" stroke="#cfc6b0" stroke-width="2" opacity=".75" fill="none"><path id="dfsl"/><path id="dfsr"/></g>
+<path d="M300 226 C200 226 140 280 136 380 C130 470 116 540 110 610 C106 650 96 690 100 720 L180 720 C176 690 190 660 196 630 L404 630 C410 660 424 690 420 720 L500 720 C504 690 494 650 490 610 C484 540 470 470 464 380 C460 280 400 226 300 226 Z" fill="url(#dfhair)"/>
+<g fill="none" stroke-linecap="round" id="dfback" clip-path="url(#dfbackclip)"></g>
 <path d="M40 720 C60 628 168 592 246 582 L354 582 C432 592 540 628 560 720 Z" fill="#2c3a42"/>
 <path d="M246 582 L300 642 L354 582" fill="none" stroke="#1b252b" stroke-width="6"/>
 <path d="M252 540 L252 600 Q300 630 348 600 L348 540 Z" fill="#b97a55"/>
 ${ear("dfearl", 1)}${ear("dfearr", -1)}
 <g id="dfclips" fill="#c8a24a" stroke="#5b4416" stroke-width="2"><rect id="dfcl" x="-9" y="-13" width="18" height="26" rx="3"/><rect id="dfcr" x="-9" y="-13" width="18" height="26" rx="3"/></g>
-<ellipse cx="300" cy="432" rx="128" ry="160" fill="url(#dfskin)" stroke="#8a5236" stroke-width="2.5"/>
-<path d="M174 392 C164 286 226 262 300 262 C374 262 436 286 426 392 C410 328 372 304 300 304 C228 304 190 328 174 392 Z" fill="#2a1a10"/>
+<ellipse cx="300" cy="432" rx="128" ry="160" fill="url(#dfskin)" filter="url(#dfpores)"/>
+<g clip-path="url(#dfhead)">
+  <ellipse cx="300" cy="432" rx="128" ry="160" fill="url(#dfshade)"/>
+  <!-- eye sockets, the shadow under the brow bone, and the soft bags under each eye -->
+  <ellipse cx="244" cy="414" rx="46" ry="30" fill="url(#dfsocket)"/><ellipse cx="356" cy="414" rx="46" ry="30" fill="url(#dfsocket)"/>
+  <path d="M206 400 Q244 384 282 400" stroke="#7a3d26" stroke-width="7" fill="none" opacity=".22" filter="url(#dfsoft)"/><path d="M318 400 Q356 384 394 400" stroke="#7a3d26" stroke-width="7" fill="none" opacity=".22" filter="url(#dfsoft)"/>
+  <path d="M218 440 Q244 452 270 440" stroke="#7a3d26" stroke-width="5" fill="none" opacity=".22" filter="url(#dfsoft)"/><path d="M330 440 Q356 452 382 440" stroke="#7a3d26" stroke-width="5" fill="none" opacity=".22" filter="url(#dfsoft)"/>
+  <path d="M222 446 Q244 456 266 446" stroke="#8a4f34" stroke-width="1.2" fill="none" opacity=".45"/><path d="M334 446 Q356 456 378 446" stroke="#8a4f34" stroke-width="1.2" fill="none" opacity=".45"/>
+  <!-- the light down the nose and on the forehead, the shadow beside the nose -->
+  <path d="M302 400 C304 440 310 464 314 480" stroke="#fff0dc" stroke-width="8" fill="none" opacity=".25" filter="url(#dfsoft)"/>
+  <ellipse cx="300" cy="350" rx="50" ry="20" fill="#fff0dc" opacity=".14" filter="url(#dfsoft)"/>
+  <path d="M286 430 C282 456 276 474 274 486" stroke="#7a3d26" stroke-width="6" fill="none" opacity=".16" filter="url(#dfsoft)"/>
+  <!-- the folds from the nose to the open mouth, and under the lower lip -->
+  <path d="M266 492 C254 512 252 530 258 548" stroke="#8a4f34" stroke-width="2" fill="none" opacity=".4"/><path d="M334 492 C346 512 348 530 342 548" stroke="#8a4f34" stroke-width="2" fill="none" opacity=".4"/>
+  <ellipse cx="300" cy="596" rx="26" ry="8" fill="#7a3d26" opacity=".2" filter="url(#dfsoft)"/>
+</g>
+<ellipse cx="300" cy="432" rx="128" ry="160" fill="none" stroke="#8a5236" stroke-width="2.5"/>
+<path d="M168 404 C152 278 222 238 300 238 C378 238 448 278 432 404 C420 352 398 318 362 304 C336 296 314 292 300 304 C286 292 264 296 238 304 C202 318 180 352 168 404 Z" fill="url(#dfhair)"/>
+<g fill="none" stroke-linecap="round" id="dfstrands" clip-path="url(#dfcap)"></g><g fill="none" stroke-linecap="round" id="dffringe"></g>
+<path d="M196 290 C226 250 270 240 300 240 C330 240 374 250 404 290" stroke="#b07e52" stroke-width="3" fill="none" opacity=".5"/>
+<path d="M184 318 C156 372 150 452 158 520 C164 580 150 640 158 700 L198 704 C204 650 214 600 206 540 C198 476 196 400 212 330 Z" fill="url(#dfhair)"/><path d="M416 318 C444 372 450 452 442 520 C436 580 450 640 442 700 L402 704 C396 650 386 600 394 540 C402 476 404 400 388 330 Z" fill="url(#dfhair)"/>
+<g fill="none" stroke-linecap="round" id="dflocks" clip-path="url(#dflockclip)"></g>
 <path id="dfbl" d="M206 384 Q240 360 276 378" fill="none" stroke="#2a1a10" stroke-width="7" stroke-linecap="round"/>
 <path id="dfbr" d="M324 378 Q360 360 394 384" fill="none" stroke="#2a1a10" stroke-width="7" stroke-linecap="round"/>
 <ellipse cx="244" cy="418" rx="31" ry="17" fill="#fbf6ea" stroke="#5a3424" stroke-width="2.5"/>
@@ -32,18 +78,33 @@ ${ear("dfearl", 1)}${ear("dfearr", -1)}
 <ellipse cx="356" cy="418" rx="31" ry="17" fill="#fbf6ea" stroke="#5a3424" stroke-width="2.5"/>
 <g clip-path="url(#dfeyeR)"><g id="dferiris"><circle cx="356" cy="418" r="15" fill="#4b6d7a"/><circle cx="356" cy="418" r="7" fill="#111"/><circle cx="352" cy="414" r="2.6" fill="#fff" opacity=".9"/></g><path d="M332 428 q8-4 14 0 M372 426 q6-5 12-1" stroke="#d98a80" stroke-width="1.2" fill="none"/></g>
 <path d="M212 412 Q244 396 276 412" fill="none" stroke="#5a3424" stroke-width="3.5"/><path d="M324 412 Q356 396 388 412" fill="none" stroke="#5a3424" stroke-width="3.5"/>
+<ellipse cx="216" cy="420" rx="4" ry="3" fill="#d98880"/><ellipse cx="384" cy="420" rx="4" ry="3" fill="#d98880"/>
+<path d="M214 404 Q244 388 276 402" stroke="#7a4430" stroke-width="1.6" fill="none" opacity=".6"/><path d="M324 402 Q356 388 386 404" stroke="#7a4430" stroke-width="1.6" fill="none" opacity=".6"/>
+<path d="M216 426 Q244 440 272 426" stroke="#7a4430" stroke-width="1.6" fill="none" opacity=".7"/><path d="M328 426 Q356 440 384 426" stroke="#7a4430" stroke-width="1.6" fill="none" opacity=".7"/>
+<g stroke="#2a160c" stroke-width="1.1" stroke-linecap="round" opacity=".7" id="dflashes"></g>
 <path d="M300 424 C296 452 288 474 284 486 C292 494 308 494 316 486" fill="none" stroke="#8a5236" stroke-width="3" stroke-linecap="round"/>
 <ellipse cx="222" cy="478" rx="22" ry="12" fill="#e0806a" opacity=".35"/><ellipse cx="378" cy="478" rx="22" ry="12" fill="#e0806a" opacity=".35"/>
 <ellipse cx="300" cy="540" rx="34" ry="42" fill="url(#dfmouth)" stroke="#6a2a1c" stroke-width="3"/>
-<path d="M272 516 Q300 506 328 516 L326 524 Q300 516 274 524 Z" fill="#f6efe0"/>
-<ellipse cx="300" cy="566" rx="20" ry="11" fill="#b8434a"/>
+<g clip-path="url(#dfmouthclip)">
+  <path d="M266 512 Q300 498 334 512 L334 522 Q300 510 266 522 Z" fill="#c05a5e"/>
+  <g id="dfteeth" filter="url(#dfenamel)"></g>
+  <ellipse cx="300" cy="534" rx="30" ry="9" fill="#000" opacity=".35" filter="url(#dfsoft)"/>
+  <path d="M276 574 Q300 548 324 574 Q326 586 300 590 Q274 586 276 574 Z" fill="url(#dftongue)" filter="url(#dfpapillae)"/>
+  <path d="M300 558 Q299 572 300 586" stroke="#7c2430" stroke-width="1.6" fill="none" opacity=".6"/>
+  <ellipse cx="292" cy="566" rx="7" ry="3" fill="#ffd0d4" opacity=".4"/>
+  <path d="M270 580 Q300 592 330 580 L330 600 L270 600 Z" fill="#c05a5e"/>
+</g>
+<ellipse cx="300" cy="540" rx="34" ry="42" fill="none" stroke="#a04a3a" stroke-width="4" opacity=".7"/>
+<path d="M272 504 Q300 494 328 504" stroke="#ffd8c8" stroke-width="1.5" fill="none" opacity=".4"/>
 <g id="dfsphere">
   <circle r="120" fill="url(#dfglow)"/>
   <g fill="none" stroke="#ffd23c" stroke-width="2"><circle id="dfring1" r="70"/><circle id="dfring2" r="70"/></g>
-  <circle r="58" fill="url(#dforb)" stroke="#fff3c4" stroke-width="2"/>
-  <g fill="none" stroke="#7a3d10" stroke-width="1.4" opacity=".55"><ellipse rx="58" ry="18"/><ellipse cy="-20" rx="51" ry="14"/><ellipse cy="20" rx="51" ry="14"/><ellipse id="dfm1" rx="40" ry="58"/><ellipse id="dfm2" rx="20" ry="58"/><ellipse id="dfm3" rx="5" ry="58"/></g>
-  <g fill="#fff8e0" opacity=".35"><ellipse cx="-22" rx="20" ry="11"/><ellipse cx="22" rx="20" ry="11"/><ellipse cy="-22" rx="10" ry="18"/><ellipse cy="22" rx="10" ry="18"/></g>
-  <ellipse cx="-18" cy="-24" rx="15" ry="8" fill="#fff" opacity=".55" transform="rotate(-30 -18 -24)"/>
+  <g id="dfsign">
+    <circle r="58" fill="#2a1830" opacity=".55"/>
+    <path d="M-58 0 a58 58 0 1 0 116 0 a58 58 0 1 0 -116 0 M-29.0 -29.0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 M-29.0 29.0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 M-58.0 0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 M0.0 0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 M-29.0 0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 " fill="url(#dfgold)" fill-rule="evenodd"/>
+    <g clip-path="url(#dfsignclip)" opacity=".75"><circle cx="-20" cy="-26" r="9" fill="#fff6c8" filter="url(#dfsoft)"/><circle cx="24" cy="18" r="12" fill="#ffe27a" filter="url(#dfsoft)"/><circle cx="-30" cy="22" r="6" fill="#fff6c8" filter="url(#dfsoft)"/><circle cx="16" cy="-34" r="5" fill="#fff" filter="url(#dfsoft)"/></g>
+    <path d="M-58 0 a58 58 0 1 0 116 0 a58 58 0 1 0 -116 0 M-29.0 -29.0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 M-29.0 29.0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 M-58.0 0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 M0.0 0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 M-29.0 0 a29.0 29.0 0 1 0 58.0 0 a29.0 29.0 0 1 0 -58.0 0 " fill="none" stroke="#fff1b8" stroke-width=".8" opacity=".55"/>
+  </g>
   <g id="dfmotes" fill="#fff2b0"></g>
 </g>
 </svg>`
@@ -53,7 +114,25 @@ export function drawDoor() {
     const box = document.createElement("div"); box.innerHTML = SVG; const svg = box.firstElementChild
     if (old) {old.replaceWith(svg)} else {door.prepend(svg)}
     const $ = id => svg.getElementById ? svg.getElementById(id) : svg.querySelector("#" + id)
-    const sphere = $("dfsphere"), motes = $("dfmotes"), m = [$("dfm1"), $("dfm2"), $("dfm3")], rings = [$("dfring1"), $("dfring2")]
+    {   // hair strands over the cap, lashes, and teeth one by one
+        const tones = ["#7a4e2a", "#5c3a1f", "#8a5a32", "#4a2f1a", "#9a6a40", "#3a2414", "#b07e52"]; let h = ""
+        const wave = (x0, y0, x1, y1, amp, w, c, o) => {let d = `M${x0.toFixed(1)} ${y0.toFixed(1)}`; const n = 6; for (let k = 1; k <= n; k++) {const u = k / n, x = x0 + (x1 - x0) * u + Math.sin(u * 7 + x0) * amp, y = y0 + (y1 - y0) * u, px = x0 + (x1 - x0) * (u - .5 / n) - Math.sin(u * 7 + x0) * amp * .6, py = y0 + (y1 - y0) * (u - .5 / n); d += ` Q${px.toFixed(1)} ${py.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`} return `<path d="${d}" stroke="${c}" stroke-width="${w.toFixed(2)}" opacity="${o.toFixed(2)}"/>`}
+        let b = ""; for (let i = 0; i < 140; i++) {const x0 = 140 + rnd() * 320, side = x0 < 300 ? -1 : 1; b += wave(x0, 240 + rnd() * 80, x0 + side * (10 + rnd() * 40), 640 + rnd() * 80, 4 + rnd() * 8, 1.2 + rnd() * 2.4, tones[(rnd() * tones.length) | 0], .4 + rnd() * .5)}
+        $("dfback").innerHTML = b; b = ""
+        for (let i = 0; i < 90; i++) {const left = i % 2 === 0, x0 = left ? 176 + rnd() * 34 : 390 + rnd() * 34, x1 = left ? 150 + rnd() * 54 : 396 + rnd() * 54; b += wave(x0, 318 + rnd() * 20, x1, 690 + rnd() * 16, 3 + rnd() * 6, 1.1 + rnd() * 2.2, tones[(rnd() * tones.length) | 0], .5 + rnd() * .5)}
+        $("dflocks").innerHTML = b
+        for (let i = 0; i < 120; i++) {const u = rnd(), a = Math.PI * (1.05 + u * .9), r = 118 + rnd() * 18, x0 = 300 + Math.cos(a) * r * .2, y0 = 262 + rnd() * 10, x1 = 300 + Math.cos(a) * r, y1 = 432 + Math.sin(a) * r * 1.18 + 40 + rnd() * 30, mx = (x0 + x1) / 2 + Math.cos(a) * 26, my = Math.min(y0, y1) + 8; h += `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} Q${mx.toFixed(1)} ${my.toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="${tones[(rnd() * tones.length) | 0]}" stroke-width="${(1 + rnd() * 1.8).toFixed(2)}" opacity="${(.45 + rnd() * .45).toFixed(2)}"/>`}
+        $("dfstrands").innerHTML = h; h = ""
+        for (let i = 0; i < 30; i++) {const side = i % 2 ? 1 : -1, x0 = 300 + side * rnd() * 8, y0 = 246 + rnd() * 10; h += `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} q${(side * (30 + rnd() * 30)).toFixed(1)} ${(30 + rnd() * 20).toFixed(1)} ${(side * (70 + rnd() * 50)).toFixed(1)} ${(66 + rnd() * 30).toFixed(1)}" stroke="${tones[(rnd() * tones.length) | 0]}" stroke-width="${(1 + rnd() * 1.4).toFixed(2)}" opacity=".8"/>`}
+        $("dffringe").innerHTML = h
+        let l = ""; for (const [cx, f] of [[244, -1], [356, 1]]) {for (let i = 0; i < 13; i++) {const u = i / 12, x = cx - 31 + u * 62, y = 418 - Math.sin(u * Math.PI) * 17 - 1; l += `<path d="M${x.toFixed(1)} ${y.toFixed(1)} l${((u - .5) * 5).toFixed(1)} -5"/>`}}
+        $("dflashes").innerHTML = l
+        let t = ""; const W = 9
+        for (let i = -3; i <= 3; i++) {const x = 300 + i * W - W / 2 + .5, top = 512 + Math.abs(i) * 1.6, w = W - 1, h2 = 13 - Math.abs(i) * 1.1; t += `<path d="M${x.toFixed(1)} ${top.toFixed(1)} h${w} v${(h2 - 2).toFixed(1)} q0 2 -2 2.6 h${(-w + 4).toFixed(1)} q-2 -.6 -2 -2.6 Z" fill="url(#dftooth)" stroke="#b8a888" stroke-width=".6"/>`}
+        for (let i = -2; i <= 2; i++) {const x = 300 + i * 8.6 - 4.3 + .5, bot = 584 - Math.abs(i) * 1.4, w = 7.6, h2 = 8 - Math.abs(i) * .8; t += `<path d="M${x.toFixed(1)} ${bot.toFixed(1)} h${w} v${(-h2 + 1.5).toFixed(1)} q0 -1.5 -1.6 -2 h${(-w + 3.2).toFixed(1)} q-1.6 .5 -1.6 2 Z" fill="url(#dftooth)" stroke="#b8a888" stroke-width=".6"/>`}
+        $("dfteeth").innerHTML = t
+    }
+    const sphere = $("dfsphere"), motes = $("dfmotes"), sign = $("dfsign"), rings = [$("dfring1"), $("dfring2")]
     for (let i = 0; i < 14; i++) {const c = document.createElementNS(NS, "circle"); c.setAttribute("r", (1 + rnd() * 1.8).toFixed(1)); motes.append(c)}
     const ears = [{g: $("dfearl"), base: [182, 470], root: [186, 412], side: -1}, {g: $("dfearr"), base: [418, 470], root: [414, 412], side: 1}]
     const strings = [$("dfsl"), $("dfsr")], irises = [{g: $("dfeliris"), c: [244, 418]}, {g: $("dferiris"), c: [356, 418]}], clips = [$("dfcl"), $("dfcr")]
@@ -65,7 +144,7 @@ export function drawDoor() {
         // the sphere wanders above his head
         const x = 300 + Math.sin(t * .42) * 96 + Math.sin(t * 1.1) * 14, y = 140 + Math.sin(t * .73 + 1) * 40 + Math.cos(t * .31) * 12
         sphere.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`)
-        const ph = t * .9; m.forEach((e, i) => e.setAttribute("rx", (Math.abs(Math.cos(ph + i * Math.PI / 3)) * 58).toFixed(1)))
+        sign.setAttribute("transform", `rotate(${(t * 9 % 360).toFixed(1)}) scale(${(1 + .03 * Math.sin(t * 1.7)).toFixed(3)})`)
         rings.forEach((r, i) => {const u = ((t / 3.2) + i / 2) % 1; r.setAttribute("r", (62 + u * 90).toFixed(1)); r.setAttribute("opacity", ((1 - u) * .55).toFixed(2))})
         ;[...motes.children].forEach((c, i) => {const a = t * (.6 + i * .07) + i * 2.1, r = 72 + (i % 5) * 9; c.setAttribute("cx", (Math.cos(a) * r).toFixed(1)); c.setAttribute("cy", (Math.sin(a) * r * .45).toFixed(1)); c.setAttribute("opacity", (.35 + .5 * Math.abs(Math.sin(a * 1.7))).toFixed(2))})
         // the strings pull each ear tip toward the sphere: the ears stretch and lean as it goes
