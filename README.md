@@ -1,8 +1,8 @@
-# Room Tone Studio
+# EARLIFTER
 
 A recording program whose mixing desk is a room. Every track is an object: pick it up, carry it nearer or further, left, right, overhead or under your feet, and you hear it move.
 
-It joins two programs. Recording, editing, plug-ins and playback come from [SoundCraft](https://github.com/storytold/soundcraft), changed here to give each track a real place in the room. The room is Room Tone, in `room-tone/`.
+It joins two programs. Recording, editing, plug-ins and playback come from [SoundCraft](https://github.com/storytold/soundcraft), changed here to give each track a real place in the room. The room is the EARLIFTER room, in `room-tone/`.
 
 This is an unofficial version, based on SoundCraft by the ArtCraft team, who did not make or approve it.
 
@@ -12,21 +12,21 @@ This is an unofficial version, based on SoundCraft by the ArtCraft team, who did
 
 Take the newest build from the [Releases](../../releases) page:
 
-- **Room-Tone-Studio-Windows.zip**: Windows 10 or 11, 64-bit
-- **Room-Tone-Studio-Mac-Intel.zip**: Intel Macs, macOS 11 (Big Sur) or later
-- **Room-Tone-Studio-Mac-Apple-silicon.zip**: M1 Macs and later
+- **EARLIFTER-Windows.zip**: Windows 10 or 11, 64-bit
+- **EARLIFTER-Mac-Intel.zip**: Intel Macs, macOS 11 (Big Sur) or later
+- **EARLIFTER-Mac-Apple-silicon.zip**: M1 Macs and later
 
 The builds are not signed with a paid certificate, so the first start needs a word from you:
 
-- **Windows:** unzip, open `Room Tone Studio.exe`, and if Windows warns you, choose More info, then Run anyway.
+- **Windows:** unzip, open `EARLIFTER.exe`, and if Windows warns you, choose More info, then Run anyway.
 - **Mac:** unzip, move the app to Applications, then right-click it and choose Open, then Open again. On macOS 15 or later, open it once, then allow it in System Settings, Privacy & Security.
 
 ## Use
 
-1. Start Room Tone Studio. The recording window opens, and the room opens in your browser. Chrome or Edge is best.
+1. Start EARLIFTER. The recording window opens, and the room opens in your browser. Chrome or Edge is best.
 2. Click Enter in the room. Your tracks are standing there.
 3. Move, mute, solo, play and stop on either side. The other follows.
-4. Print in the room saves the mix twice in Music, Room Tone Studio: as UHJ stereo for release, and as 16-channel ambisonics to keep.
+4. Print in the room saves the mix twice in Music, EARLIFTER: as UHJ stereo for release, and as 16-channel ambisonics to keep.
 
 The first time the room joins a session it sets the main output to third-order ambisonics.
 
@@ -41,7 +41,7 @@ The first time the room joins a session it sets the main output to third-order a
 - **On the master,** every plug-in shows Mastering readouts in place of the room picture: loudness over the whole song and the last 3 seconds, true peak, punch (peak to loudness), gain reduction, K-14 and mono safety, each with its target, a good/fix mark and what to do. Its knobs explain themselves with mastering numbers.
 - Each track's lane in the edit window looks like a track on tape, with a splice mark where each clip begins and ends.
 - **Multitracks in .mogg** open like any audio (File › Import › Audio, or the file browser): each part becomes its own track, named from the song list (.dta) beside it — drums, bass, guitar, vocals, keys and the backing — or in stereo pairs with no list. Scrambled ones are refused.
-- **Takes from the room:** a take recorded with the microphone in the room lands in Room Tone Studio as a new track, at the place it was recorded. The files are kept in `room-takes` in Room Tone Studio's settings folder.
+- **Takes from the room:** a take recorded with the microphone in the room lands in EARLIFTER as a new track, at the place it was recorded. The files are kept in `room-takes` in EARLIFTER's settings folder.
 - **Window › Loudness, K-14 and Correlation**: the loudness readings, with a K-14 meter and a correlation meter read from what you hear (the UHJ fold of the Ambisonics mix).
 - **The Mix window is a console.** Every strip has a CONSOLE section: EQ and filters (insert H, its curve drawn on the strip), dynamics (insert I: leveller, FET or VCA, with an amber bar for how far it is turning the sound down) and tape (insert J: drag sideways to push it). Click a part to open it as hardware; an empty part fills itself with a flat EQ, a gentle leveller or lightly pushed tape. The master's section adds K-14 and correlation. The DESK bar over the strips has *Strip on every track*, *Tape on buses and master*, *Set every track to 0 VU* (the Gain Staging window opens to show what moved) and *Console only*. Shift-click a fader to gang it; moving any ganged fader moves them all, in one Undo step. Strips have brushed-metal faceplates, ridged fader caps and walnut end cheeks. View › Mix Window › *Console Strip* and *Tape Reel* turn the section and the reel on and off.
 - The room's channel strips, desk drive, bus tape, master section and master tape go to SoundCraft's own plug-ins in insert slots 8 to 10 of each track (and of the master), so the Mac's sound follows them. Leave those three slots to the room.
@@ -58,12 +58,12 @@ In the room, **Console** (or K) shows just the mixing board, with the whole mult
 
 ## Mix in a headset (Quest)
 
-1. With Room Tone Studio open, a **Headset** box in the corner of the room shows an address such as `https://192.168.1.20:8443` and a six-digit code. The Mac and the headset must be on the same Wi-Fi.
+1. With EARLIFTER open, a **Headset** box in the corner of the room shows an address such as `https://192.168.1.20:8443` and a six-digit code. The Mac and the headset must be on the same Wi-Fi.
 2. Open that address in the Quest's browser. The certificate is made on your Mac, so the browser warns once: choose Advanced, then Proceed.
 3. Type the code. The headset is remembered after that.
 4. The tracks come over one by one, and the headset plays the room itself, with everything the room can do. Moves, mutes and solos you make there go back to the Mac. When you edit a track on the Mac, only that track is sent again.
 
-Only paired headsets can reach the room. To forget them all, delete `paired-headsets.txt` in `~/Library/Application Support/Room Tone Studio`.
+Only paired headsets can reach the room. To forget them all, delete `paired-headsets.txt` in `~/Library/Application Support/EARLIFTER`.
 
 ## The room
 
@@ -109,10 +109,10 @@ The room starts as clean open ground, and the mix is always held still in the ci
 - **In the headset:** circle an open hand in front of you to walk where you are looking: clockwise forward, the other way back, faster as you circle faster (near the tape machine the same circling rolls the tape instead). With controllers, hold both triggers and push a stick to travel, whatever the stick would otherwise move.
 - **Turning to what you choose:** choosing a sound you cannot see (from the list or the tracks) turns you to look at it, outside Console only. The note that says so has **Look back** and **Stop turning me**; Session › *Turn to face a sound I choose* switches it back on. Your own arrows or mouse look take over at once.
 - **Click to steer:** click a sound and the keys steer it; click the sky or the ground and they walk you again. Session › *Click a sound to steer it* turns this off.
-- **Renaming:** double-click a track's name in the list, in Tracks, or on the tape in Console only (or use Rename on the console row, or the Name box in Particles and Setups › Effects). Enter keeps it, Esc does not, Undo takes it back. Linked to Room Tone Studio, the track is renamed there too. (The room is now called **EARLIFTER**. Its opening page is a listener, mouth open, with long rocker hair, whose eyes follow the ambisonic figure (a circle holding five circles) as it drifts above his head; two strings from it hold his long ears up and lean them after it. The orb sounds as the page opens, floating round your head where the figure floats round his, encoded as UHJ (wear headphones); where the browser holds sound back, it starts at the first click or key and fades as you go in. A still of it is the page's preview picture and icon.)
+- **Renaming:** double-click a track's name in the list, in Tracks, or on the tape in Console only (or use Rename on the console row, or the Name box in Particles and Setups › Effects). Enter keeps it, Esc does not, Undo takes it back. Linked to EARLIFTER, the track is renamed there too. (The whole thing is now called **EARLIFTER**, the app included: on first start it moves its settings and paired headsets over from the old Room Tone Studio folders. New prints go to Music › EARLIFTER; earlier ones stay in Music › Room Tone Studio. Its opening page is a listener, mouth open, with long rocker hair, whose eyes follow the ambisonic figure (a circle holding five circles) as it drifts above his head; two strings from it hold his long ears up and lean them after it. The orb sounds as the page opens, floating round your head where the figure floats round his, encoded as UHJ (wear headphones); where the browser holds sound back, it starts at the first click or key and fades as you go in. A still of it is the page's preview picture and icon.)
 - **Esc** lets go of the chosen sound, so the keys walk you again (with a sound chosen and Steer on, W A S D move the sound).
 - **Drawing:** the view goes above the floor; W A S D slide over it, the arrows turn and tilt it. **Done drawing** (or Esc) stops and takes you back to the view you were in.
-- **Loop:** drag along the ruler in Tracks to loop a part (half a second or longer); double-click the ruler to loop the whole song again; Undo takes a new loop back. A room linked to Room Tone Studio starts with the loop off.
+- **Loop:** drag along the ruler in Tracks to loop a part (half a second or longer); double-click the ruler to loop the whole song again; Undo takes a new loop back. A room linked to EARLIFTER starts with the loop off.
 
 ## What does not work yet
 
@@ -129,4 +129,4 @@ Step by step: `scripts/prepare.sh` fetches SoundCraft at a fixed version and app
 
 ## License
 
-AGPL-3.0-or-later for the whole, because Room Tone is built on [openDAW](https://github.com/andremichelle/openDAW). SoundCraft's own parts stay MIT or Apache-2.0. See `NOTICE.md`.
+AGPL-3.0-or-later for the whole, because the EARLIFTER room is built on [openDAW](https://github.com/andremichelle/openDAW). SoundCraft's own parts stay MIT or Apache-2.0. See `NOTICE.md`.

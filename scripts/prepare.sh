@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetches SoundCraft and its shared library at fixed versions into build/, and turns them into Room Tone Studio.
+# Fetches SoundCraft and its shared library at fixed versions into build/, and turns them into EARLIFTER.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 get() { # folder, repository, commit

@@ -10,7 +10,7 @@ const same = (a, b) => a && b && ["x", "y", "z", "size"].every(k => Math.abs(a[k
 let first = true, lost = false, hands = 0, rate = 48000, carry = Date.now(), moved = 0, grabbed = true
 for (const k of ["pointerdown", "keydown"]) {addEventListener(k, e => {grabbed ||= !e.repeat}, true)}
 const play = app.play.bind(app), seek = app.seek.bind(app)
-// the tour of effects plays in the room alone: Room Tone Studio's transport is left where it is meanwhile
+// the tour of effects plays in the room alone: EARLIFTER's transport is left where it is meanwhile
 app.playHere = play
 const settle = async () => {
     const s = await get(); if (s.error) {throw new Error(s.error)} if (s.master != null) {master = s.master}
@@ -93,7 +93,7 @@ const stripSync = () => {
                     if (!w && h) {await post("/run", {command: "mix.insert_remove", params: {track: id, slot}})}
                     else if (w && (!h || h.plugin !== w.plugin)) {if (h) {await post("/run", {command: "mix.insert_remove", params: {track: id, slot}})} await post("/run", {command: "mix.insert", params: {track: id, slot, plugin: w.plugin, params: w.params}})}
                     else if (w && JSON.stringify(w.params) !== JSON.stringify(h.params)) {await post("/run", {command: "mix.insert_params", params: {track: id, slot, params: w.params}})}
-                } catch (e) {if (!k.stripSaid) {k.stripSaid = true; app.say("The strip could not reach Room Tone Studio: " + e.message)}}
+                } catch (e) {if (!k.stripSaid) {k.stripSaid = true; app.say("The strip could not reach EARLIFTER: " + e.message)}}
             }
             k.strip = want; k.stripKey = key; k.stripBusy = false
         })()
@@ -114,7 +114,7 @@ const loadExtras = async () => {
     extras = true; extrasKey = JSON.stringify(collect())
 }
 setInterval(() => {if (extras !== true) {return} const now = collect(), key = JSON.stringify(now); if (key !== extrasKey) {extrasKey = key; post(extrasAt(), now).catch(() => {})}}, 1000)
-const loop = async () => {try {await settle(); if (!extras && known.size) {extras = "loading"; await loadExtras()} if (lost) {lost = false; app.say("Room Tone Studio is back.")}} catch (e) {if (!lost) {lost = true; app.say("Room Tone Studio is not answering. " + e.message)}} setTimeout(loop, 400)}
+const loop = async () => {try {await settle(); if (!extras && known.size) {extras = "loading"; await loadExtras()} if (lost) {lost = false; app.say("EARLIFTER is back.")}} catch (e) {if (!lost) {lost = true; app.say("EARLIFTER is not answering. " + e.message)}} setTimeout(loop, 400)}
 // ---- the headset's own copy of every track
 // A 16-bit WAV, one plane per channel (one for a track whose two sides are the same).
 const planesOf = buf => {
@@ -152,7 +152,7 @@ else {
     const show = async () => {try {const l = await fetch("/link").then(r => r.json()); tag.innerHTML = l.url ? `<b>Headset</b><br>In the Quest browser open <b>${l.url}</b>, accept the certificate once, then enter <b style="letter-spacing:.15em">${l.code}</b>.${l.paired ? `<br><span style="opacity:.7">${l.paired} paired.</span>` : ""}` : `<b>Headset</b><br>${l.error}`} catch (e) {tag.textContent = ""}}
     document.body.append(tag); show(); setInterval(show, 15000); tag.onclick = () => {tag.style.display = "none"}
 } app.select(app.scene.objects[0]?.id); app.say("Joined to your session. Move a sound here and you hear it move.")
-// Pulling the tape with Scrub sound on: Room Tone Studio plays at the speed it is pulled (backwards in short pieces)
+// Pulling the tape with Scrub sound on: EARLIFTER plays at the speed it is pulled (backwards in short pieces)
 let pulled = null, shuttling = false
 const shuttle = speed => post("/run", {command: "transport.shuttle", params: {speed}}).catch(() => {})
 app.seek = t => {
@@ -165,18 +165,18 @@ app.seek = t => {
     post("/run", {command: "transport.locate", params: {at: Math.round(t * rate)}}).catch(() => {})
 }
 app.onScrub = on => {if (!on && shuttling) {shuttling = false; pulled = null; shuttle(0).then(() => post("/run", {command: "transport.locate", params: {at: Math.round(app.now() * rate)}})).catch(() => {})} else if (!on) {pulled = null}}
-// A track renamed in the room is renamed in Room Tone Studio too (a moment after the last key, so typing sends one rename)
-app.onRename = o => {for (const [id, k] of known) {if (k.o.id === o.id) {k.renamed = Date.now(); clearTimeout(k.renameSoon); k.renameSoon = setTimeout(() => {k.renamed = Date.now(); post("/run", {command: "track.rename", params: {track: id, name: o.name}}).catch(e => app.say("Room Tone Studio kept the old name: " + e.message))}, 600)}}}
-// A take sung or played into the microphone in the room goes into Room Tone Studio as a new track, where it was recorded
+// A track renamed in the room is renamed in EARLIFTER too (a moment after the last key, so typing sends one rename)
+app.onRename = o => {for (const [id, k] of known) {if (k.o.id === o.id) {k.renamed = Date.now(); clearTimeout(k.renameSoon); k.renameSoon = setTimeout(() => {k.renamed = Date.now(); post("/run", {command: "track.rename", params: {track: id, name: o.name}}).catch(e => app.say("EARLIFTER kept the old name: " + e.message))}, 600)}}}
+// A take sung or played into the microphone in the room goes into EARLIFTER as a new track, where it was recorded
 const wavOf = (plane, sr) => {const n = plane.length, b = new ArrayBuffer(44 + n * 4), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)))
     w(0, "RIFF"); v.setUint32(4, 36 + n * 4, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 3, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 32, true); w(36, "data"); v.setUint32(40, n * 4, true)
     new Float32Array(b, 44).set(plane); return b}
 app.onTake = async (o, plane, sr, at) => {
     try {
         const r = await fetch(`/take?name=${encodeURIComponent(o.name || "Voice")}&at=${at.toFixed(3)}&ext=wav`, {method: "POST", headers: {"content-type": "audio/wav"}, body: wavOf(plane, Math.round(sr))}), j = await r.json(); if (!r.ok || j.error) {throw new Error(j.error ?? r.status)}
-        // the track Room Tone Studio made stands in the room in its place; the room's own copy goes
-        app.scene.objects = app.scene.objects.filter(q => q !== o); app.touch(true); app.say("The take is in Room Tone Studio, on a new track.")
-    } catch (e) {app.say("The take stays in the room: Room Tone Studio did not take it. " + e.message)}
+        // the track EARLIFTER made stands in the room in its place; the room's own copy goes
+        app.scene.objects = app.scene.objects.filter(q => q !== o); app.touch(true); app.say("The take is in EARLIFTER, on a new track.")
+    } catch (e) {app.say("The take stays in the room: EARLIFTER did not take it. " + e.message)}
 }
 app.play = (on = !app.isPlaying) => {hands = performance.now(); play(on); post("/run", {command: on ? "transport.play" : "transport.stop", params: {}}).catch(e => app.say(e.message))}
 globalThis.roomLink = {known, print: () => post("/print", {})}

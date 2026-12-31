@@ -1,4 +1,4 @@
-# Room Tone
+# The EARLIFTER room
 
 A spatial mixing studio for the headset and the browser. Built on [openDAW](https://github.com/andremichelle/openDAW) 0.0.192.
 

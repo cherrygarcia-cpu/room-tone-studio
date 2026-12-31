@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Room Tone Studio on this Mac and leaves the app in dist/. Needs Apple's command line tools and Rust.
+# Builds EARLIFTER on this Mac and leaves the app in dist/. Needs Apple's command line tools and Rust.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ "$(uname -s)" = Darwin ]] || { echo "This one is for Macs."; exit 1; }
@@ -11,5 +11,5 @@ export MACOSX_DEPLOYMENT_TARGET=11.0 CARGO_PROFILE_RELEASE_LTO=off
 [[ -f build/.ready ]] || { rm -rf build; bash scripts/prepare.sh; touch build/.ready; }
 echo "Building. On an older Mac this can take hours. Keep it plugged in and awake; if it stops, run this again and it carries on."
 (cd build/soundcraft && caffeinate -i cargo build --release --locked -p soundcraft --target "$target")
-mkdir -p dist; bash scripts/mac-app.sh "$target" "Room-Tone-Studio-this-Mac"
-echo "Done: dist/Room Tone Studio.app"; open dist
+mkdir -p dist; bash scripts/mac-app.sh "$target" "EARLIFTER-this-Mac"
+echo "Done: dist/EARLIFTER.app"; open dist

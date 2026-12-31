@@ -23,6 +23,47 @@ index d0d6f2c..d24ef2c 100644
  
  [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))'.dependencies]
  winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"] }
+diff --git a/apps/soundcraft/build.rs b/apps/soundcraft/build.rs
+index 50306af..bbda6ad 100644
+--- a/apps/soundcraft/build.rs
++++ b/apps/soundcraft/build.rs
+@@ -55,11 +55,11 @@ fn main() {
+     }
+     let mut res = winresource::WindowsResource::new();
+     res.set_icon(build_channel::windows_icon_path(nightly))
+-        .set("ProductName", if nightly { "Room Tone Studio Nightly" } else { "Room Tone Studio" })
+-        .set("FileDescription", if nightly { "SoundCraft Nightly digital audio workstation" } else { "Room Tone Studio, based on SoundCraft" })
+-        .set("CompanyName", "Room Tone Studio (unofficial)")
++        .set("ProductName", if nightly { "EARLIFTER Nightly" } else { "EARLIFTER" })
++        .set("FileDescription", if nightly { "SoundCraft Nightly digital audio workstation" } else { "EARLIFTER, based on SoundCraft" })
++        .set("CompanyName", "EARLIFTER (unofficial)")
+         .set("LegalCopyright", "Copyright (c) the SoundCraft authors. MIT OR Apache-2.0.")
+-        .set("OriginalFilename", "Room Tone Studio.exe")
++        .set("OriginalFilename", "EARLIFTER.exe")
+         .set("InternalName", "soundcraft");
+     if nightly {
+         // The Launcher verifies the PE ProductVersion against the exact feed identity, not FileVersion.
+diff --git a/apps/soundcraft/src/config.rs b/apps/soundcraft/src/config.rs
+index 6455ca9..71757e0 100644
+--- a/apps/soundcraft/src/config.rs
++++ b/apps/soundcraft/src/config.rs
+@@ -29,7 +29,15 @@ fn config_dir_with(platform: Platform, env: impl Fn(&str) -> Option<OsString>, e
+     let own = env("SOUNDCRAFT_CONFIG_DIR").is_none();
+     let dir = soundcraft_automation::profile::config_dir_with(platform, env, exe_dir)?;
+     let shared = own && dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("soundcraft"));
+-    Some(if shared { dir.with_file_name("Room Tone Studio") } else { dir })
++    Some(if shared { renamed(dir.with_file_name("Room Tone Studio"), dir.with_file_name("EARLIFTER")) } else { dir })
++}
++
++/// The folder under its new name, carrying over what the old name held the first time (the app was Room Tone Studio).
++pub(crate) fn renamed(old: PathBuf, new: PathBuf) -> PathBuf {
++    if !new.exists() && old.is_dir() && std::fs::rename(&old, &new).is_err() {
++        return old;
++    }
++    new
+ }
+ 
+ /// What a start works with: the settings, a note for the status line, and whether this run may save settings.
 diff --git a/apps/soundcraft/src/main.rs b/apps/soundcraft/src/main.rs
 index fd1afe8..8666c46 100644
 --- a/apps/soundcraft/src/main.rs
@@ -44,7 +85,7 @@ index fd1afe8..8666c46 100644
  mod switch;
  #[cfg(all(unix, not(target_os = "macos")))]
 diff --git a/apps/soundcraft/src/room.rs b/apps/soundcraft/src/room.rs
-index f69c27f..a34d609 100644
+index f69c27f..6e7d67b 100644
 --- a/apps/soundcraft/src/room.rs
 +++ b/apps/soundcraft/src/room.rs
 @@ -1,22 +1,36 @@
@@ -159,7 +200,7 @@ index f69c27f..a34d609 100644
                  });
              }
          })
-@@ -69,6 +120,205 @@ fn open_browser(port: u16) {
+@@ -69,6 +120,206 @@ fn open_browser(port: u16) {
      }
  }
  
@@ -169,13 +210,14 @@ index f69c27f..a34d609 100644
 +        return PathBuf::from(d).join("room-tone");
 +    }
 +    let home = std::env::var_os(if cfg!(windows) { "APPDATA" } else { "HOME" }).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-+    if cfg!(target_os = "macos") {
-+        home.join("Library/Application Support/Room Tone Studio")
++    let (old, new) = if cfg!(target_os = "macos") {
++        (home.join("Library/Application Support/Room Tone Studio"), home.join("Library/Application Support/EARLIFTER"))
 +    } else if cfg!(windows) {
-+        home.join("Room Tone Studio")
++        (home.join("Room Tone Studio"), home.join("EARLIFTER"))
 +    } else {
-+        home.join(".config/room-tone-studio")
-+    }
++        (home.join(".config/room-tone-studio"), home.join(".config/earlifter"))
++    };
++    crate::config::renamed(old, new)
 +}
 +
 +/// A number from the system's own randomness (each hasher is keyed afresh from it).
@@ -216,7 +258,7 @@ index f69c27f..a34d609 100644
 +        .ok_or("no openssl on this computer to make the headset's certificate")?;
 +    let ip = lan_address().map_or_else(|| "127.0.0.1".to_owned(), |ip| ip.to_string());
 +    let conf = dir.join("headset-cert.cnf");
-+    std::fs::write(&conf, format!("[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Room Tone Studio\n[ext]\nsubjectAltName=IP:{ip},DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n")).map_err(|e| e.to_string())?;
++    std::fs::write(&conf, format!("[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=EARLIFTER\n[ext]\nsubjectAltName=IP:{ip},DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n")).map_err(|e| e.to_string())?;
 +    let (pem_key, pem_cert) = (dir.join("headset-key.pem"), dir.join("headset-cert.pem"));
 +    let run = |args: &[&std::ffi::OsStr]| -> Result<(), String> {
 +        let out = std::process::Command::new(openssl).args(args).output().map_err(|e| e.to_string())?;
@@ -353,7 +395,7 @@ index f69c27f..a34d609 100644
 +    out.flush()
 +}
 +
-+const PAIR_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Room Tone Studio</title>
++const PAIR_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EARLIFTER</title>
 +<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#15171c;color:#eee;font:18px system-ui,sans-serif}main{max-width:26em;padding:2em;text-align:center}
 +h1{font-weight:600;font-size:1.6em;margin:0 0 .4em}p{color:#bbb;line-height:1.5}input{font:600 2em ui-monospace,monospace;letter-spacing:.3em;width:7em;text-align:center;padding:.3em;border-radius:.3em;border:1px solid #555;background:#0d0e12;color:#fff}
 +button{font:inherit;margin-top:1em;padding:.6em 2em;border-radius:.4em;border:0;background:#c8372d;color:#fff}#say{min-height:1.5em;color:#ffb3a8}</style>
@@ -365,7 +407,7 @@ index f69c27f..a34d609 100644
  impl Room {
      fn ask(&self, method: &str, params: Value, wait: Duration) -> Result<Value, String> {
          let (request, reply) = ControlRequest::new(method, params);
-@@ -106,6 +356,138 @@ impl Room {
+@@ -106,6 +357,138 @@ impl Room {
          }
      }
  
@@ -504,7 +546,7 @@ index f69c27f..a34d609 100644
      fn session(&self) -> Result<Value, String> {
          let wait = Duration::from_secs(30);
          let s = self.ask("session.inspect", json!({"detail": "summary"}), wait)?;
-@@ -121,20 +503,83 @@ impl Room {
+@@ -121,20 +504,83 @@ impl Room {
              })
              .map(|t| json!({"id": t["id"], "name": t["name"], "mute": t["mute"], "solo": t["solo"], "place": t["surround"]["room"]}))
              .collect();
@@ -581,7 +623,8 @@ index f69c27f..a34d609 100644
      /// The whole mix as third-order ambisonics, and folded from that to UHJ stereo, in the Music folder.
      fn print(&self) -> Result<Value, String> {
          let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).ok_or("no home folder")?;
-         let dir = std::env::var_os("ROOM_TONE_PRINTS").map_or_else(|| home.join("Music").join("Room Tone Studio"), PathBuf::from);
+-        let dir = std::env::var_os("ROOM_TONE_PRINTS").map_or_else(|| home.join("Music").join("Room Tone Studio"), PathBuf::from);
++        let dir = std::env::var_os("ROOM_TONE_PRINTS").map_or_else(|| home.join("Music").join("EARLIFTER"), PathBuf::from);
          std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
          let session = self.session()?;
 -        let name: String = session["name"].as_str().unwrap_or("Mix").chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
@@ -590,7 +633,7 @@ index f69c27f..a34d609 100644
          // Never over an earlier print.
          let free = |n: usize| {
              let tail = if n == 0 { String::new() } else { format!(" {}", n + 1) };
-@@ -146,52 +591,63 @@ impl Room {
+@@ -146,52 +592,63 @@ impl Room {
          Ok(json!({"folder": dir, "ambisonic": ambisonic, "uhj": uhj, "turned_down_db": gain_db}))
      }
  
@@ -691,7 +734,7 @@ index f69c27f..a34d609 100644
              "/place" => {
                  if let Ok(mut held) = self.moves.0.lock() {
                      for p in body.as_array().into_iter().flatten() {
-@@ -201,34 +657,72 @@ impl Room {
+@@ -201,34 +658,72 @@ impl Room {
                      }
                      self.moves.1.notify_one();
                  }
@@ -2892,6 +2935,19 @@ index d5e53e9..9e12388 100644
 +        painter.hline(x..=x + 6.0 + h * 10.0, y, Stroke::new(0.6, Color32::from_rgba_unmultiplied(20, 10, 4, 40)));
 +    }
 +}
+diff --git a/crates/ui-egui/src/framework.rs b/crates/ui-egui/src/framework.rs
+index 4f6036b..c898b63 100644
+--- a/crates/ui-egui/src/framework.rs
++++ b/crates/ui-egui/src/framework.rs
+@@ -149,7 +149,7 @@ pub fn install_headless_linux(ctx: &egui::Context) {
+ /// Who SoundCraft is to the framework's dialogs (the update dialogs show its name and icon).
+ pub(crate) fn host() -> Arc<Host> {
+     Arc::new(
+-        Host::builder(AppInfo { id: "soundcraft", name: "Room Tone Studio", version: env!("CARGO_PKG_VERSION") })
++        Host::builder(AppInfo { id: "soundcraft", name: "EARLIFTER", version: env!("CARGO_PKG_VERSION") })
+             .app_icon(craft_host::AppIconSource::new(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.soundcraft.png")))
+             .build(),
+     )
 diff --git a/crates/ui-egui/src/guide.rs b/crates/ui-egui/src/guide.rs
 new file mode 100644
 index 0000000..fd8dffb
@@ -4656,6 +4712,19 @@ index 0000000..1eb27ba
 +        ui.ctx().request_repaint();
 +    }
 +}
+diff --git a/crates/ui-egui/src/os_window.rs b/crates/ui-egui/src/os_window.rs
+index 80f1e8e..3b81c21 100644
+--- a/crates/ui-egui/src/os_window.rs
++++ b/crates/ui-egui/src/os_window.rs
+@@ -43,7 +43,7 @@ pub fn app_id() -> &'static str {
+ 
+ pub const fn name_for(identity: LaunchIdentity) -> &'static str {
+     match identity {
+-        LaunchIdentity::Stable => "Room Tone Studio",
++        LaunchIdentity::Stable => "EARLIFTER",
+         LaunchIdentity::NightlyV1 => "SoundCraft Nightly",
+     }
+ }
 diff --git a/crates/ui-egui/src/panels.rs b/crates/ui-egui/src/panels.rs
 index b6a9dcf..3c71c64 100644
 --- a/crates/ui-egui/src/panels.rs
@@ -4668,15 +4737,28 @@ index b6a9dcf..3c71c64 100644
  mod history;
  pub(crate) mod keyboard_shortcuts;
  pub(crate) mod list_focus;
+diff --git a/crates/ui-egui/src/panels/about.rs b/crates/ui-egui/src/panels/about.rs
+index 57c377d..3bb3afb 100644
+--- a/crates/ui-egui/src/panels/about.rs
++++ b/crates/ui-egui/src/panels/about.rs
+@@ -30,7 +30,7 @@ pub(super) fn about(app: &mut SoundApp, ctx: &egui::Context) {
+                     ui.label(crate::localization::text("Updated by its launcher."));
+                     ui.hyperlink_to(crate::localization::text("Report a problem"), "https://github.com/storytold/soundcraft/issues");
+                 }
+-                ui.label("SoundCraft with Room Tone as its mixing room. An unofficial, changed version, based on SoundCraft by the ArtCraft team, who did not make or approve it.");
++                ui.label("EARLIFTER: SoundCraft with the EARLIFTER room as its mixing room. An unofficial, changed version, based on SoundCraft by the ArtCraft team, who did not make or approve it.");
+                 ui.label(crate::localization::text("Dual-licensed MIT OR Apache-2.0. Made with Rust and egui."));
+                 ui.hyperlink_to("The original: github.com/storytold/soundcraft", "https://github.com/storytold/soundcraft");
+             }
 diff --git a/crates/ui-egui/src/panels/extra_windows.rs b/crates/ui-egui/src/panels/extra_windows.rs
-index 416156a..92586f8 100644
+index 416156a..2f8ee12 100644
 --- a/crates/ui-egui/src/panels/extra_windows.rs
 +++ b/crates/ui-egui/src/panels/extra_windows.rs
 @@ -53,6 +53,25 @@ impl ExtraState {
  
  /// UI commands handled here (`window.renderer`, `window.loudness`, `meters.loudness`,
  /// `meters.loudness_reset`, `window.config_auto_update`); `window.ui_customization` is `look_window`'s.
-+/// Where Room Tone Studio's room is served, once it is: Window > Open the Room opens it in the browser again.
++/// Where EARLIFTER's room is served, once it is: Window > Open the Room opens it in the browser again.
 +pub static ROOM_URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 +
 +/// Opens the room in the system's browser, or says why it cannot.

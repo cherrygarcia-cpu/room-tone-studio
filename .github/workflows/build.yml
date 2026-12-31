@@ -41,10 +41,10 @@ jobs:
       - name: Pack
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force "dist/Room Tone Studio" | Out-Null
-          Copy-Item build/soundcraft/target/x86_64-pc-windows-msvc/release/soundcraft.exe "dist/Room Tone Studio/Room Tone Studio.exe"
-          Copy-Item build/soundcraft/NOTICE, build/soundcraft/ATTRIBUTION.md, build/soundcraft/LICENSE-MIT, build/soundcraft/LICENSE-APACHE, LICENSE, NOTICE.md "dist/Room Tone Studio/"
-          Compress-Archive "dist/Room Tone Studio" dist/Room-Tone-Studio-Windows.zip
+          New-Item -ItemType Directory -Force "dist/EARLIFTER" | Out-Null
+          Copy-Item build/soundcraft/target/x86_64-pc-windows-msvc/release/soundcraft.exe "dist/EARLIFTER/EARLIFTER.exe"
+          Copy-Item build/soundcraft/NOTICE, build/soundcraft/ATTRIBUTION.md, build/soundcraft/LICENSE-MIT, build/soundcraft/LICENSE-APACHE, LICENSE, NOTICE.md "dist/EARLIFTER/"
+          Compress-Archive "dist/EARLIFTER" dist/EARLIFTER-Windows.zip
       - uses: actions/upload-artifact@v4
         with: {name: windows, path: dist/*.zip, if-no-files-found: error}
   mac:
@@ -74,17 +74,17 @@ jobs:
           rustup target add ${{ matrix.target }}
           cargo build --release --locked -p soundcraft --target ${{ matrix.target }}
       - name: Pack
-        run: mkdir -p dist && bash scripts/mac-app.sh ${{ matrix.target }} Room-Tone-Studio-${{ matrix.name }}
+        run: mkdir -p dist && bash scripts/mac-app.sh ${{ matrix.target }} EARLIFTER-${{ matrix.name }}
       - name: Make the .dmg
         run: |
           stage="$RUNNER_TEMP/dmg"; rm -rf "$stage"; mkdir -p "$stage"
-          cp -R "dist/Room Tone Studio.app" "$stage/"
+          cp -R "dist/EARLIFTER.app" "$stage/"
           ln -s /Applications "$stage/Applications"
-          hdiutil create -volname "Room Tone Studio" -srcfolder "$stage" -ov -format UDZO "dist/Room-Tone-Studio-${{ matrix.name }}.dmg"
+          hdiutil create -volname "EARLIFTER" -srcfolder "$stage" -ov -format UDZO "dist/EARLIFTER-${{ matrix.name }}.dmg"
       - name: Start it once
         run: |
           export ROOM_TONE_NO_BROWSER=1 SOUNDCRAFT_CONFIG_DIR="$RUNNER_TEMP/settings"
-          "dist/Room Tone Studio.app/Contents/MacOS/Room Tone Studio" --demo --no-audio > start.log 2>&1 &
+          "dist/EARLIFTER.app/Contents/MacOS/EARLIFTER" --demo --no-audio > start.log 2>&1 &
           for i in $(seq 30); do sleep 2; if curl -sf http://localhost:8140/session > session.json; then break; fi; done
           tail -20 start.log; head -c 600 session.json || true; grep -q '"tracks"' session.json && echo "::notice::${{ matrix.name }}: the app started and the room answered" || echo "::warning::${{ matrix.name }}: the room did not answer on this machine"
           # the headset door: pairing page over https, the code, then one track sent as a WAV
@@ -99,7 +99,7 @@ jobs:
             stem=$(python3 -c "import json;print(json.load(open('stems.json'))['stems'][0]['url'])" 2>/dev/null || true)
             if [ -n "$stem" ]; then curl -sk -b jar.txt -H "Origin: $door" "$door$stem" -o stem.wav; head -c 4 stem.wav | grep -q RIFF && echo "::notice::${{ matrix.name }}: a track reached the headset side as a WAV ($(wc -c < stem.wav) bytes)" || echo "::warning::${{ matrix.name }}: the stem was not a WAV"; else echo "::warning::${{ matrix.name }}: no stems came back"; fi
           else echo "::warning::${{ matrix.name }}: the headset door did not open"; fi
-          pkill -f "Room Tone Studio" || true
+          pkill -f "EARLIFTER" || true
       - uses: actions/upload-artifact@v4
         with: {name: "${{ matrix.name }}", path: "dist/*.zip\ndist/*.dmg", if-no-files-found: error}
   release:
