@@ -667,7 +667,7 @@ index f69c27f..ffcd610 100644
  
  // ---- ambisonics (ACN, SN3D) to UHJ stereo, the same sums as Room Tone's own print
 diff --git a/crates/engine/src/cmd.rs b/crates/engine/src/cmd.rs
-index ad52593..eb1821e 100644
+index ad52593..2a2dd2b 100644
 --- a/crates/engine/src/cmd.rs
 +++ b/crates/engine/src/cmd.rs
 @@ -55,6 +55,8 @@ mod setup_more;
@@ -679,6 +679,15 @@ index ad52593..eb1821e 100644
  mod tab;
  pub(crate) mod track;
  pub(crate) mod track_more;
+@@ -132,7 +134,7 @@ pub(crate) use mix::{LinkedMoves, current_value};
+ pub use mix::{output_routes_to_track, route_to_track_destinations, route_to_track_refusal};
+ pub use strip_silence::strip_silence_scan;
+ pub use tab::tab_stop_ahead;
+-pub use track::{can_create_track, can_merge_to_stereo, duplicate_group_name, group_show_only_available, group_show_only_changes, groups_suspended};
++pub use track::{can_create_track, can_merge_to_stereo, duplicate_group_name, group_show_only_available, group_show_only_changes, groups_suspended, take_name, take_stars};
+ 
+ pub type Run = fn(&mut Engine, &Value) -> Result<Value>;
+ /// `Err(reason)` = disabled.
 diff --git a/crates/engine/src/cmd/file.rs b/crates/engine/src/cmd/file.rs
 index 094c0a4..602c6c2 100644
 --- a/crates/engine/src/cmd/file.rs
@@ -698,6 +707,49 @@ index 094c0a4..602c6c2 100644
  }
  
  /// The bounce `file.bounce_mix` runs for `p`, not rendered yet.
+diff --git a/crates/engine/src/cmd/track.rs b/crates/engine/src/cmd/track.rs
+index 96d740f..e044ea3 100644
+--- a/crates/engine/src/cmd/track.rs
++++ b/crates/engine/src/cmd/track.rs
+@@ -300,6 +300,24 @@ pub fn specs() -> Vec<CommandSpec> {
+             }
+             Ok(json!({"vca": vca}))
+         }),
++        cmd!(
++            "track.playlist_rate",
++            "Rate Take",
++            [],
++            None,
++            "{track, index, stars: 0..5} (marks a take with stars after its name; 0 takes them off)",
++            has_tracks,
++            |e, p| {
++                let t = track_param(e, "track.playlist_rate", p, "track")?.ok_or_else(|| bad("track.playlist_rate", "`track` required"))?;
++                let idx = p.get("index").and_then(Value::as_u64).ok_or_else(|| bad("track.playlist_rate", "`index` required"))? as usize;
++                let stars = p.get("stars").and_then(Value::as_u64).unwrap_or(0).min(5) as usize;
++                let tr = e.session_mut().track_mut(t).ok_or_else(|| bad("track.playlist_rate", "no track"))?;
++                let pl = tr.playlists.get_mut(idx).ok_or_else(|| bad("track.playlist_rate", "no such take"))?;
++                let bare = take_name(&pl.name).to_string();
++                pl.name = if stars == 0 { bare } else { format!("{bare} {}", "★".repeat(stars)) };
++                Ok(json!({"name": pl.name, "stars": stars}))
++            }
++        ),
+         cmd!(
+             "track.playlist_promote",
+             "Promote to Main Playlist",
+@@ -3646,3 +3664,13 @@ mod route_tests {
+         assert_eq!(input(&e, a), before, "a malformed `cascade` changes nothing");
+     }
+ }
++
++/// A take's name without the stars [`track.playlist_rate`] put after it.
++pub fn take_name(name: &str) -> &str {
++    name.trim_end_matches(['★', ' '])
++}
++
++/// How many stars a take's name carries.
++pub fn take_stars(name: &str) -> usize {
++    name.chars().rev().take_while(|c| *c == '★' || *c == ' ').filter(|c| *c == '★').count()
++}
 diff --git a/crates/engine/src/io.rs b/crates/engine/src/io.rs
 index f7b6972..927fb0b 100644
 --- a/crates/engine/src/io.rs
@@ -948,10 +1000,10 @@ index 99eae3e..02c036a 100644
  
 diff --git a/crates/ui-egui/examples/hardware_shots.rs b/crates/ui-egui/examples/hardware_shots.rs
 new file mode 100644
-index 0000000..f865d4c
+index 0000000..aebd98c
 --- /dev/null
 +++ b/crates/ui-egui/examples/hardware_shots.rs
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,136 @@
 +//! Pictures of every built-in plug-in drawn as hardware, one PNG each, rendered offscreen.
 +//!
 +//! `cargo run -p soundcraft-ui-egui --example hardware_shots -- OUT_DIR`
@@ -1024,6 +1076,37 @@ index 0000000..f865d4c
 +        Err(e) => eprintln!("render failed: {e}"),
 +    };
 +    shoot(&mut harness, format!("{dir}/edit-window.png"));
++    // takes: two more passes on the bass, shown as lanes, one rated, part of the first used
++    {
++        let app = harness.state_mut();
++        let bass = app.engine.session().tracks.iter().find(|t| t.name == "Bass").map(|t| t.id);
++        if let Some(b) = bass {
++            let e = &mut app.engine;
++            let _ = e.execute("track.playlist_duplicate", &serde_json::json!({"tracks": [b.0]}));
++            let _ = e.execute("track.playlist_new", &serde_json::json!({"tracks": [b.0]}));
++            let _ = e.execute("track.playlist_select", &serde_json::json!({"track": b.0, "index": 0}));
++            let _ = e.execute("track.playlist_rate", &serde_json::json!({"track": b.0, "index": 1, "stars": 4}));
++            let _ = e.execute("track.view", &serde_json::json!({"tracks": [b.0], "view": "playlists"}));
++        }
++    }
++    for _ in 0..20 {
++        step(&mut harness);
++    }
++    shoot(&mut harness, format!("{dir}/takes.png"));
++    // the limiter on the master, with its mastering readouts
++    {
++        let app = harness.state_mut();
++        let _ = app.engine.execute("track.view", &serde_json::json!({"tracks": [], "view": "waveform"}));
++        if let Some(m) = app.engine.session().tracks.iter().find(|t| t.kind == soundcraft_model::TrackKind::Master).map(|t| t.id) {
++            let _ = app.engine.execute("mix.insert", &serde_json::json!({"track": m.0, "slot": 0, "plugin": "maximizer", "params": {"threshold": -4, "ceiling": -1}}));
++            app.ui.plugin_windows = vec![(m, 0)];
++        }
++    }
++    for _ in 0..30 {
++        step(&mut harness);
++    }
++    shoot(&mut harness, format!("{dir}/master-limiter.png"));
++    harness.state_mut().ui.plugin_windows.clear();
 +    soundcraft_ui_egui::guide::OPEN.store(true, Ordering::Relaxed);
 +    for _ in 0..20 {
 +        step(&mut harness);
@@ -1057,11 +1140,67 @@ index 0000000..f865d4c
 +        }
 +    }
 +}
+diff --git a/crates/ui-egui/src/edit_window/drag.rs b/crates/ui-egui/src/edit_window/drag.rs
+index 815c45a..ed7916b 100644
+--- a/crates/ui-egui/src/edit_window/drag.rs
++++ b/crates/ui-egui/src/edit_window/drag.rs
+@@ -399,7 +399,7 @@ fn finish_drag(app: &mut SoundApp, s: &Session, tl: Rect, p: Option<Pos2>) {
+         Some(Gesture::Comp { track, playlist, anchor, to: Some(to), .. }) if to != anchor => {
+             let (start, end) = (anchor.min(to), anchor.max(to));
+             let _ = app.run("edit.select", json!({"tracks": [track.0], "start": start, "end": end, "exact": true}));
+-            let _ = app.run("track.playlist_promote", json!({"track": track.0, "playlist": playlist, "start": start, "end": end}));
++            super::tracks::use_take(app, track, playlist, (start, end));
+         }
+         Some(Gesture::Block(drag)) => super::folder_block::release(app, &drag),
+         Some(Gesture::Fade { clip, fade_in, to, .. }) => {
+diff --git a/crates/ui-egui/src/edit_window/header.rs b/crates/ui-egui/src/edit_window/header.rs
+index 90a590f..f626c1d 100644
+--- a/crates/ui-egui/src/edit_window/header.rs
++++ b/crates/ui-egui/src/edit_window/header.rs
+@@ -397,9 +397,29 @@ fn view_selector(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect, ins
+     let view_min_h = if is_master { 37.0 } else { 58.0 };
+     // A basic folder has no clips and no audio path yet: no view to pick.
+     if h >= view_min_h && track.kind != TrackKind::BasicFolder {
++        // a Takes key beside the view: shows how many takes the track has, and opens or closes their lanes
++        let takes = track.playlists.len();
++        let showing = track.view == "playlists";
++        let shrink = if !is_master && takes > 0 { 40.0 } else { 0.0 };
++        if shrink > 0.0 {
++            let r = at(17.0 + 105.0 - shrink + 2.0, view_y, shrink - 2.0, 17.0);
++            let resp = ui.interact(r, ui.scope_id().with(("takes", id.0)), Sense::click());
++            let fill = if showing { t.accent } else { shade(t.panel_bg2, if resp.hovered() { -0.15 } else { -0.3 }) };
++            ui.painter().rect_filled(r, 2.0, fill);
++            let label = if takes > 1 { crate::localized_format!("Takes {n}", n = takes) } else { crate::localization::text("Takes").to_owned() };
++            ui.painter().text(r.center(), Align2::CENTER_CENTER, &label, regular(9.5), if showing { t.text_on(t.accent) } else { t.text });
++            show_focus(ui.painter(), r, &resp);
++            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, showing, crate::localized_format!("{label}: show the takes of {track} as lanes", label = label, track = track.name)));
++            let clicked = resp.clicked();
++            resp.on_hover_text(crate::localization::text("Show or hide this track's takes, one lane each, under what plays"));
++            if clicked {
++                let view = if showing { "waveform" } else { "playlists" };
++                let _ = app.run("track.view", json!({"tracks": [id.0], "view": view}));
++            }
++        }
+         let vresp = header_selector(
+             ui,
+-            at(17.0 + inset, view_y, 105.0 - inset, 17.0),
++            at(17.0 + inset, view_y, 105.0 - inset - shrink, 17.0),
+             ui.scope_id().with(("view", id.0)),
+             crate::localization::text(&view_label(track, &track.view)),
+             t.text,
 diff --git a/crates/ui-egui/src/edit_window/tracks.rs b/crates/ui-egui/src/edit_window/tracks.rs
-index d5e53e9..a899112 100644
+index d5e53e9..a52561e 100644
 --- a/crates/ui-egui/src/edit_window/tracks.rs
 +++ b/crates/ui-egui/src/edit_window/tracks.rs
-@@ -384,6 +384,7 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
+@@ -10,6 +10,7 @@ use super::track_markers::{marker_lane, marker_lane_height};
+ use super::{
+     Align2, AutoParam, Clip, Gesture, Pos2, Range, Rect, Sense, Session, SoundApp, Stroke, Tokens, Tool, Track, TrackHeight, TrackId, TrackKind, Ui,
+     json, ops, pos2, regular, rgb, vec2,
++    bold,
+ };
+ use soundcraft_model::TrackPlugins;
+ 
+@@ -384,6 +385,7 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
      ui.painter().vline(tl.min.x - 0.5, row.y_range(), Stroke::new(1.0, t.border));
      let painter = ui.painter().with_clip_rect(bounds);
      painter.rect_filled(lane, 0.0, lane_bg);
@@ -1069,7 +1208,7 @@ index d5e53e9..a899112 100644
      let s = app.engine.session_arc();
      // Shown grid lines go over the clips; otherwise the bar lines stay behind them.
      if !s.edit.grid_lines {
-@@ -449,6 +450,9 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
+@@ -449,6 +451,9 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
      draw_live_take(app, &painter, &s, track, tl, lane);
      draw_live_midi_take(app, &painter, &s, track, tl, lane);
      crate::video_track::draw_lane(app, &painter, &s, &drawn, tl, lane);
@@ -1079,7 +1218,248 @@ index d5e53e9..a899112 100644
      // A clip drag draws the clips it carries where the drop will leave them, waveform included,
      // see-through over everything the lane drew for the clips as they are now, video thumbnails
      // too. A video clip's preview is its body only.
-@@ -982,3 +986,48 @@ pub(crate) fn track_context_menu_among(app: &mut SoundApp, ui: &mut Ui, id: Trac
+@@ -575,6 +580,38 @@ fn draw_selection_veil(painter: &egui::Painter, t: &Tokens, lane: Rect, (x0, x1)
+ }
+ 
+ /// Alternate playlists as lanes under the main one; dragging across one, or clicking a clip, promotes that part (comping).
++/// The colour of take `i`: each take keeps its own, and so do the pieces of it that play.
++fn take_color(i: usize) -> egui::Color32 {
++    const C: [[u8; 3]; 8] = [[232, 168, 76], [110, 180, 226], [196, 120, 214], [120, 206, 140], [236, 112, 96], [226, 210, 104], [120, 150, 236], [230, 140, 180]];
++    let [r, g, b] = C[i % C.len()];
++    egui::Color32::from_rgb(r, g, b)
++}
++
++/// Which take a playing clip came from: one whose clip plays the same file, lined up the same way, over the same time.
++fn source_take(track: &Track, c: &Clip) -> Option<usize> {
++    let soundcraft_model::ClipContent::Audio { source, offset } = &c.content else { return None };
++    let align = c.start - *offset;
++    track.playlists.iter().enumerate().filter(|(i, _)| *i != track.active_playlist).find_map(|(i, pl)| {
++        pl.clips
++            .iter()
++            .any(|t| matches!(&t.content, soundcraft_model::ClipContent::Audio { source: s2, offset: o2 } if s2 == source && t.start - *o2 == align) && t.range().overlaps(&c.range()))
++            .then_some(i)
++    })
++}
++
++/// Puts `range` of take `i` into what plays, with a short crossfade laid at each join.
++pub(super) fn use_take(app: &mut SoundApp, track: TrackId, i: usize, (start, end): (i64, i64)) {
++    if app.run("track.playlist_promote", json!({"track": track.0, "playlist": i, "start": start, "end": end})).is_ok() {
++        // ten milliseconds either side of each join, at 48 kHz
++        for at in [start, end] {
++            let _ = app.run("edit.fades_create", json!({"tracks": [track.0], "start": (at - 480).max(0), "end": at + 480}));
++        }
++    }
++}
++
++/// The takes under a track, newest on top: each lane a strip of tape with its number in grease pencil, Listen, Use all,
++/// stars and delete at its head, and the pieces of it already playing lit in its colour. Clicking a take selects; dragging
++/// across one, or Use, puts it into what plays.
+ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, main_h: f32, tl: Rect) {
+     let t = Tokens::current();
+     let s = app.engine.session_arc();
+@@ -584,23 +621,85 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
+         Some(Gesture::Comp { track: from, playlist, to: Some(_), .. }) if from == track.id => Some(playlist),
+         _ => None,
+     };
+-    for (i, pl) in track.playlists.iter().enumerate() {
+-        if i == track.active_playlist {
+-            continue;
++    let listen_id = egui::Id::unique(("take_listen", track.id.0));
++    let listening: Option<usize> = ui.data(|d| d.get_temp(listen_id));
++    // what plays: labelled, and each piece marked with the colour of the take it came from
++    let main = Rect::from_min_max(pos2(tl.min.x, row.min.y), pos2(tl.max.x, row.min.y + main_h));
++    {
++        let p = ui.painter().with_clip_rect(main.intersect(ui.clip_rect()));
++        for c in track.clips() {
++            if let Some(i) = source_take(track, c) {
++                let r = clip_rect(&s, tl, main, c);
++                p.rect_filled(Rect::from_min_max(pos2(r.left(), main.top() + 1.0), pos2(r.right(), main.top() + 5.0)), 0.0, take_color(i));
++            }
+         }
++        let tag = if listening.is_some() { crate::localization::text("LISTENING: BACK RETURNS TO THE TAKE THAT PLAYED") } else { crate::localization::text("PLAYS") };
++        let g = p.layout_no_wrap(tag.to_owned(), bold(10.0), egui::Color32::from_gray(20));
++        let r = Rect::from_min_size(pos2(main.left() + 4.0, main.top() + 7.0), g.size() + vec2(10.0, 4.0));
++        p.rect_filled(r, 3.0, if listening.is_some() { take_color(track.active_playlist) } else { egui::Color32::from_rgb(232, 222, 196) });
++        p.galley(r.min + vec2(5.0, 2.0), g, egui::Color32::from_gray(20));
++    }
++    let hover_t = ui.input(|i| i.pointer.hover_pos());
++    let mut order: Vec<usize> = (0..track.playlists.len()).filter(|i| *i != track.active_playlist).collect();
++    order.reverse();
++    let mut act: Option<(&'static str, usize)> = None;
++    for i in order {
++        let pl = &track.playlists[i];
+         let lane = Rect::from_min_max(pos2(tl.min.x, y), pos2(tl.max.x, y + LANE_H));
+         let head = Rect::from_min_max(pos2(row.min.x + 12.0, y), pos2(tl.min.x, y + LANE_H));
+         ui.painter().rect_filled(lane, 0.0, t.playlist_lane);
++        paint_tape(&ui.painter().with_clip_rect(lane.intersect(ui.clip_rect())), lane, t.playlist_lane);
+         // A file dragged in from outside and released on an alternate lane lands on its track's active playlist.
+         app.file_drops.alternate_lane(track, lane);
+-        ui.painter().text(pos2(head.min.x + 4.0, head.center().y), Align2::LEFT_CENTER, &pl.name, regular(10.5), t.text_dim);
++        // the take's head: its number, then Listen, Use all, stars and delete
++        let number = i + 1;
++        let ink = take_color(i);
++        ui.painter().rect_filled(Rect::from_min_max(head.min, pos2(head.min.x + 3.0, head.max.y)), 0.0, ink);
++        let name = soundcraft_engine::cmd::take_name(&pl.name);
++        ui.painter().text(pos2(head.min.x + 8.0, head.max.y - 3.0), Align2::LEFT_BOTTOM, format!("{} {number}", crate::localization::text("Take")), bold(11.0), ink);
++        ui.painter().text(pos2(head.min.x + 8.0, head.max.y - 16.0), Align2::LEFT_BOTTOM, name, regular(9.0), t.text_dim);
++        let lefts = [18.0, 34.0, 52.0];
++        let key = |k: usize, _w: f32| {
++            let right = head.max.x - 4.0 - lefts[..k].iter().sum::<f32>();
++            Rect::from_min_max(pos2(right - lefts[k] + 3.0, head.min.y + 3.0), pos2(right, head.min.y + 18.0))
++        };
++        let small = |ui: &mut Ui, r: Rect, label: &str, on: bool, salt: &str, tip: &str| {
++            let resp = ui.interact(r, ui.scope_id().with((salt, track.id.0, i)), Sense::click());
++            ui.painter().rect_filled(r, 3.0, if on { ink } else { crate::widgets::shade(t.playlist_lane, if resp.hovered() { 0.25 } else { 0.12 }) });
++            ui.painter().text(r.center(), Align2::CENTER_CENTER, label, bold(9.5), if on { egui::Color32::from_gray(20) } else { t.text });
++            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{tip}, {}", crate::localized_format!("Take {n}", n = number))));
++            let clicked = resp.clicked();
++            resp.on_hover_text(tip);
++            clicked
++        };
++        if small(ui, key(0, 18.0), "×", false, "take_del", crate::localization::text("Delete this take")) {
++            act = Some(("delete", i));
++        }
++        if small(ui, key(1, 34.0), crate::localization::text("Use"), false, "take_use", crate::localization::text("Put the selection from this take, or all of it, into what plays")) {
++            act = Some(("use", i));
++        }
++        let on = listening == Some(i);
++        if small(ui, key(2, 52.0), if on { crate::localization::text("■ Back") } else { crate::localization::text("▶ Listen") }, on, "take_listen", crate::localization::text("Hear this take in place of what plays; press again to go back")) {
++            act = Some(("listen", i));
++        }
++        // stars, under the buttons
++        let stars = soundcraft_engine::cmd::take_stars(&pl.name);
++        for k in 0..5 {
++            let r = Rect::from_min_size(pos2(head.max.x - 4.0 - (5 - k) as f32 * 12.0, head.max.y - 15.0), vec2(11.0, 12.0));
++            let resp = ui.interact(r, ui.scope_id().with(("take_star", track.id.0, i, k)), Sense::click());
++            ui.painter().text(r.center(), Align2::CENTER_CENTER, if k < stars { "★" } else { "☆" }, regular(11.0), if k < stars { ink } else { t.text_dim });
++            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::localized_format!("{n} stars for take {t}", n = k + 1, t = number)));
++            if resp.clicked() {
++                let to = if stars == k + 1 { 0 } else { k + 1 };
++                let _ = app.run("track.playlist_rate", json!({"track": track.id.0, "index": i, "stars": to}));
++            }
++        }
+         let painter = ui.painter().with_clip_rect(lane.intersect(ui.clip_rect()));
+         app.edit_layout.marker_lines.draw(&painter, lane);
+         let sorted = pl.clips.is_sorted_by_key(|c| c.start);
+         let view = Range::new(sample_at(&s, tl, tl.min.x), sample_at(&s, tl, tl.max.x));
+         let cut_of = clip_cuts(&pl.clips);
+-        // The selection shows on every lane of a selected track: clicking inside it here promotes
+-        // that range of this take. During a drag, the other takes are greyed out.
++        // The selection shows on every lane of a selected track. During a drag, the other takes are greyed out.
+         let other = source.is_some_and(|from| from != i);
+         let span = selection_span(app, &s, track, tl, lane).filter(|_| !other);
+         if let Some(span) = span {
+@@ -623,12 +722,23 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
+             draw_clip(&clip_lane, c, cut_of(c), other);
+             super::clips::describe_settled_clip(&clip_lane, ui, clip_list, Some(&pl.name), c);
+         }
++        // the parts of this take that already play, lit in its colour
++        for c in track.clips() {
++            if source_take(track, c) == Some(i) {
++                let r = clip_rect(&s, tl, lane, c);
++                painter.rect_stroke(r.shrink(1.0), 2.0, Stroke::new(2.0, ink), egui::StrokeKind::Inside);
++            }
++        }
++        let cuts: Vec<f32> = pl.clips.iter().flat_map(|c| { let r = clip_rect(&s, tl, lane, c); [r.left(), r.right()] }).collect();
++        paint_tape_over(&painter, lane, &cuts);
++        // the take number in grease pencil, big, at the start of the visible tape
++        painter.text(pos2(lane.left() + 8.0, lane.center().y), Align2::LEFT_CENTER, format!("{number}"), egui::FontId::new((LANE_H * 0.7).max(12.0), egui::FontFamily::Proportional), egui::Color32::from_rgba_unmultiplied(243, 234, 214, 70));
+         if let Some(span) = span {
+             draw_selection_edge(&painter, &t, lane, span);
+         }
+         let resp = ui.interact(lane, ui.scope_id().with(("pl_lane", track.id.0, i)), Sense::click_and_drag());
+         resp.widget_info(|| {
+-            let name = crate::localized_format!("{playlist}, alternate playlist of {track}", playlist = pl.name, track = track.name);
++            let name = crate::localized_format!("Take {n}, {playlist}, of {track}", n = number, playlist = pl.name, track = track.name);
+             egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name)
+         });
+         if resp.has_focus() {
+@@ -637,6 +747,16 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
+         if drags && resp.hovered() {
+             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+         }
++        // hovering a clip of the take: a ghost on what plays shows what Use would change
++        if resp.hovered()
++            && let Some(p) = hover_t
++            && let Some(c) = pl.clips.iter().find(|c| clip_rect(&s, tl, lane, c).contains(pos2(p.x, lane.center().y)))
++        {
++            let r = clip_rect(&s, tl, main, c);
++            let ghost = ui.painter().with_clip_rect(main.intersect(ui.clip_rect()));
++            ghost.rect_filled(r, 2.0, ink.gamma_multiply(0.18));
++            ghost.rect_stroke(r, 2.0, Stroke::new(1.5, ink), egui::StrokeKind::Inside);
++        }
+         if drags
+             && resp.drag_started_by(egui::PointerButton::Primary)
+             && let Some(p) = ui.input(|i| i.pointer.press_origin())
+@@ -646,20 +766,18 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
+             app.gesture = Some(Gesture::Comp { track: track.id, main, playlist: i, clips, from_x: Some(p.x), from, anchor, to: None });
+         }
+         if resp.clicked() {
++            // A click selects the take's clip there (or keeps the selection it is in): Use puts it into what plays.
+             let sel = s.edit.selection;
+-            // Pressed from the keyboard, the lane acts at the edit selection.
+             let at = resp.interact_pointer_pos().map_or(sel.start, |p| sample_at(&s, tl, p.x));
+-            let (start, end) = if !sel.is_empty() && sel.contains(at) {
+-                (sel.start, sel.end)
+-            } else {
+-                // With no clip there, the command changes nothing and says so.
+-                pl.clips.iter().find(|c| c.range().contains(at)).map_or((at, at.saturating_add(1)), |c| (c.start, c.end()))
+-            };
+-            let _ = app.run("track.playlist_promote", json!({"track": track.id.0, "playlist": i, "start": start, "end": end}));
++            if sel.is_empty() || !sel.contains(at) {
++                if let Some(c) = pl.clips.iter().find(|c| c.range().contains(at)) {
++                    let _ = app.run("edit.select", json!({"tracks": [track.id.0], "start": c.start, "end": c.end()}));
++                }
++            }
+         }
+-        let mut hints = vec![crate::localization::text("Click a take (or the selection) to promote it to the main playlist")];
++        let mut hints = vec![crate::localization::text("Click a take to select it, then press Use to put it into what plays")];
+         if drags {
+-            hints.insert(0, crate::localization::text("Drag across a take to use that part in the main playlist"));
++            hints.insert(0, crate::localization::text("Drag across a take to use that part in what plays"));
+         }
+         resp.ctx.accesskit_node_builder(resp.id, |node| node.set_description(hints.join(". ")));
+         resp.on_hover_ui(|ui| {
+@@ -669,6 +787,38 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
+         });
+         y += LANE_H;
+     }
++    match act {
++        Some(("delete", i)) => {
++            let _ = app.run("track.playlist_delete_unused", json!({"playlists": [{"track": track.id.0, "index": i}]}));
++        }
++        Some(("use", i)) => {
++            let sel = s.edit.selection;
++            let pl = &track.playlists[i];
++            let range = if !sel.is_empty() && s.edit.selected_tracks.contains(&track.id) {
++                Some((sel.start, sel.end))
++            } else {
++                let a = pl.clips.iter().map(|c| c.start).min();
++                let b = pl.clips.iter().map(|c| c.end()).max();
++                a.zip(b)
++            };
++            if let Some(r) = range {
++                use_take(app, track.id, i, r);
++            }
++        }
++        Some(("listen", i)) => {
++            // `listening` holds the take that played before: Back goes to it, Listen on another take moves on
++            if listening == Some(i) {
++                let _ = app.run("track.playlist_select", json!({"track": track.id.0, "index": i}));
++                ui.data_mut(|d| d.remove::<usize>(listen_id));
++            } else {
++                let back = listening.unwrap_or(track.active_playlist);
++                if app.run("track.playlist_select", json!({"track": track.id.0, "index": i})).is_ok() {
++                    ui.data_mut(|d| d.insert_temp(listen_id, back));
++                }
++            }
++        }
++        _ => {}
++    }
+ }
+ 
+ /// The name of `track`'s view `v`.
+@@ -982,3 +1132,48 @@ pub(crate) fn track_context_menu_among(app: &mut SoundApp, ui: &mut Ui, id: Trac
          }
      });
  }
@@ -1130,10 +1510,10 @@ index d5e53e9..a899112 100644
 +}
 diff --git a/crates/ui-egui/src/guide.rs b/crates/ui-egui/src/guide.rs
 new file mode 100644
-index 0000000..5c316c4
+index 0000000..a6d1357
 --- /dev/null
 +++ b/crates/ui-egui/src/guide.rs
-@@ -0,0 +1,266 @@
+@@ -0,0 +1,294 @@
 +//! The guide: what every built-in plug-in and AudioSuite process is for, in plain words, what each common knob does, and
 +//! "How do I…" goals that lead to a mix. Window > Guide (Cmd+Shift+H) opens it; Tips in it switches the longer hover tips on
 +//! the knobs and parameter names on or off. The words are our own.
@@ -1149,6 +1529,8 @@ index 0000000..5c316c4
 +/// Whether the guide is open, and whether knobs and parameter names explain themselves on hover.
 +pub static OPEN: AtomicBool = AtomicBool::new(false);
 +pub static TIPS: AtomicBool = AtomicBool::new(true);
++/// Set while a plug-in on the master is drawn: its knobs then explain themselves for mastering.
++pub static MASTERING: AtomicBool = AtomicBool::new(false);
 +
 +/// A built-in plug-in in plain words: its name for people, what it is for, and where to start.
 +pub struct Unit {
@@ -1254,6 +1636,29 @@ index 0000000..5c316c4
 +    })
 +}
 +
++/// What a knob does on the master, with the numbers to aim for.
++pub fn master_tip(id: &str) -> Option<&'static str> {
++    Some(match id {
++        "ceiling" => "On a master: -1.0 dB for streaming and anything that will be made into MP3 or AAC (the conversion adds peaks); -0.3 dB only for a CD. Watch True peak in the readouts: it must stay under this.",
++        "threshold" => "On a master, lower it (or push Input) until Gain reduction reads 1 to 3 dB on the loudest bars and nothing at all in the quiet parts. Past 4 to 6 dB the drums lose their snap and the low end starts to distort.",
++        "release" | "comp_release" => "On a master: 50 to 200 ms for a limiter, 100 to 300 ms for a compressor. Too fast and the bass distorts and the mix pumps; too slow and it stays turned down after each hit and the mix sounds smaller.",
++        "attack" | "comp_attack" => "On a master: 10 to 30 ms, so the front of each drum hit gets through before it acts. Faster than 5 ms flattens the punch of the whole mix.",
++        "ratio" | "comp_ratio" => "On a master: 1.5 to 2. Higher ratios are for single tracks; on a whole mix they make it breathe in and out.",
++        "knee" => "On a master, a soft knee (6 to 10 dB) so it eases in and is not heard working.",
++        "makeup" | "comp_makeup" => "Turn up by about what the needle takes off, so you compare at the same loudness. Louder always sounds better at first: check it level-matched before you keep it.",
++        "mix" => "On a master, 100 % for a limiter. For a compressor, 30 to 60 % mixes the squeezed mix under the open one: weight without losing the punch.",
++        "drive" => "On a master, very little: 1 to 4 dB of drive adds glue and warmth. If you can hear distortion, it is far too much.",
++        "bias" => "Adds even harmonics, which read as warmth. Small amounts on a master; listen for the low end getting thicker, not fuzzy.",
++        "tone" => "Keeps the top of the saturation smooth. Pull it down if the cymbals start to sound brittle.",
++        "output" | "output_gain" => "The level out. On a master, set the limiter's ceiling for the peak and use this only to level-match when you compare.",
++        "input_gain" => "The level in. On a master, the mix should arrive with its peaks around -6 dB and no clipping before anything is added.",
++        "low_shelf_gain" | "low_gain" => "On a master, moves of 0.5 to 2 dB only. A lift adds weight, but every dB of bass uses up headroom the limiter then has to take back.",
++        "high_shelf_gain" | "high_gain" => "On a master, 0.5 to 2 dB of air at 10 to 12 kHz opens the mix; more makes the s sounds hiss on small speakers.",
++        "hpf_freq" | "low_cut" => "On a master, a very low cut (20 to 30 Hz) clears rumble nobody hears but the limiter reacts to.",
++        _ => return None,
++    })
++}
++
 +/// A unit by its id.
 +pub fn unit(id: &str) -> Option<&'static Unit> {
 +    UNITS.iter().find(|u| u.id == id)
@@ -1261,7 +1666,8 @@ index 0000000..5c316c4
 +
 +/// The hover text for a knob or parameter: its name, and with Tips on, what it does.
 +pub fn hover(name: &str, id: &str) -> String {
-+    match param_tip(id) {
++    let tip = if MASTERING.load(Ordering::Relaxed) { master_tip(id).or_else(|| param_tip(id)) } else { param_tip(id) };
++    match tip {
 +        Some(tip) if TIPS.load(Ordering::Relaxed) => format!("{name}\n{}", text(tip)),
 +        _ => name.to_owned(),
 +    }
@@ -1280,6 +1686,8 @@ index 0000000..5c316c4
 +    Goal { goal: "Make drums punch", steps: &["Compressor, FET: slow-ish attack (5 to 10 ms) lets the hit through, fast release.", "Tape and drive with a little bias on the drum bus.", "Gate the toms so they only sound when hit."], run: None },
 +    Goal { goal: "Stop two parts fighting", steps: &["Solo them together and find the range where they clash.", "Cut that range a little on the one that matters less.", "In the room, move one higher or further round: that separates them without EQ."], run: Some(("Open the room", "window.room")) },
 +    Goal { goal: "Add space without mud", steps: &["Put the reverb on its own track and send to it, so many tracks share one space.", "Low cut the reverb at 200 to 300 Hz.", "Use pre-delay to keep the dry sound in front."], run: None },
++    Goal { goal: "Comp the best take", steps: &["Press Takes on the track header: each take gets its own lane under what plays, newest on top.", "Press Listen on a take to hear it in place of what plays; Back returns.", "Rate the good ones with stars as you go.", "Drag across the best part of a take, or click it and press Use: it goes into what plays, with a short crossfade at each join. The parts in use are lit in that take's colour."], run: None },
++    Goal { goal: "Master the mix", steps: &["Put the plug-ins on the master track, in this order: EQ (broad moves of 1 to 2 dB), Compressor (ratio 1.5 to 2, 1 to 2 dB of gain reduction, attack 10 to 30 ms), Tape and drive (a touch), Peak limiter last (ceiling -1 dB).", "Every plug-in on the master shows Mastering readouts instead of the room picture: loudness, true peak, how squashed it is, mono safety, each with its target.", "Aim for about -14 LUFS integrated for streaming, true peak under -1 dB, a peak-to-loudness ratio of 8 or more, and correlation above 0.", "Compare level-matched: louder always sounds better at first."], run: None },
 +    Goal { goal: "Make it louder at the end", steps: &["Peak limiter on the master: ceiling -1 dB.", "Push until it holds 2 to 3 dB on the loudest hits.", "Watch K-14: around 0 is loud and still breathing."], run: Some(("Open Loudness, K-14 and correlation", "window.loudness")) },
 +    Goal { goal: "Check the mix holds up in mono", steps: &["Open the Loudness window and watch the correlation meter while it plays.", "Below -0.3, something cancels in mono: in a UHJ print that is usually a sound behind you; bring it round to the sides."], run: Some(("Open Loudness, K-14 and correlation", "window.loudness")) },
 +    Goal { goal: "Fix a level on one part of a clip", steps: &["Select the part.", "AudioSuite › Other › Gain, or Normalize to bring its peak to a set level."], run: None },
@@ -1592,10 +2000,10 @@ index 416156a..a3b79d5 100644
          });
 diff --git a/crates/ui-egui/src/panels/hardware.rs b/crates/ui-egui/src/panels/hardware.rs
 new file mode 100644
-index 0000000..ac9fc18
+index 0000000..ebd528e
 --- /dev/null
 +++ b/crates/ui-egui/src/panels/hardware.rs
-@@ -0,0 +1,833 @@
+@@ -0,0 +1,941 @@
 +//! Built-in plug-ins drawn as the hardware they stand for, with their workings in view: the leveller's lamp lighting its
 +//! photocell, the plate's steel sheet rippling, the tape loop running past its heads, the rotary cabinet's horn and drum.
 +//! Every unit is an original design of the kind of machine it is, not a copy of any maker's.
@@ -1768,6 +2176,8 @@ index 0000000..ac9fc18
 +        level_db: if peak > 1e-6 { 20.0 * peak.log10() } else { -90.0 },
 +        gr: md.gr.max(0.0),
 +    };
++    let on_master = app.engine.session().track(at.tid).is_some_and(|t| t.kind == soundcraft_model::TrackKind::Master);
++    let loud = app.meter_snapshot.loudness;
 +    let place: Place = app.engine.session().track(at.tid).and_then(|t| t.mixer.surround.as_ref()?.room).map(|r| [r.x, r.y, r.z, r.size]);
 +    let value = |id: &str| params.get(id).copied().or_else(|| info.param(id).map(|p| p.default)).unwrap_or(0.0);
 +    let lk = look(u, at.plugin, &value);
@@ -1799,7 +2209,11 @@ index 0000000..ac9fc18
 +        if u == Unit::Compressor {
 +            characters(&mut panel, ui, face, &value);
 +        }
-+        room_column(ui, hear, u, at.plugin, &value, live, place);
++        if on_master {
++            master_column(ui, hear, u, live, &loud);
++        } else {
++            room_column(ui, hear, u, at.plugin, &value, live, place);
++        }
 +    });
 +    ui.ctx().request_repaint_after_secs(1.0 / 30.0);
 +}
@@ -2429,8 +2843,110 @@ index 0000000..ac9fc18
 +        y0 += h + 6.0;
 +    }
 +}
++
++// ---- on the master: the readouts a master is judged by, each with its target ---------------------------------------------
++
++/// One reading: its name, the value as words, whether it is where it should be, and what to do about it.
++struct Reading {
++    name: &'static str,
++    value: String,
++    good: Option<bool>,
++    target: &'static str,
++    advice: &'static str,
++}
++
++fn master_readings(u: Unit, live: Live, l: &soundcraft_mix::Loudness) -> Vec<Reading> {
++    let m = |v: f32| v > -120.0;
++    let mut out = Vec::new();
++    let i = l.integrated_lufs;
++    out.push(Reading {
++        name: "Loudness, whole song",
++        value: if m(i) { format!("{i:.1} LUFS") } else { "–".into() },
++        good: m(i).then(|| (-16.0..=-9.0).contains(&i)),
++        target: "about -14 LUFS for streaming",
++        advice: if !m(i) { "Integrated loudness is measured over everything played since the last reset: play the song through once." } else if i > -9.0 { "Very loud: streaming services will turn it down to about -14 anyway, and all that squeezing will still be heard. Back the limiter off." } else if i < -16.0 { "Quieter than most releases. Services turn it up to match; if you want it louder yourself, push the limiter a little." } else { "In the range streaming services expect. They will match it to about -14 LUFS either way." },
++    });
++    let st = l.short_term_lufs;
++    out.push(Reading {
++        name: "Loudness, last 3 seconds",
++        value: if m(st) { format!("{st:.1} LUFS") } else { "–".into() },
++        good: None,
++        target: "the loudest part a few dB above the whole song",
++        advice: "Watch it in the chorus: it shows how loud the song gets at its loudest. A chorus 2 to 4 LUFS above the verse keeps the song's shape.",
++    });
++    let tp = l.true_peak_db;
++    out.push(Reading {
++        name: "True peak",
++        value: if m(tp) { format!("{tp:.1} dBTP") } else { "–".into() },
++        good: m(tp).then(|| tp <= -1.0),
++        target: "under -1.0 dBTP",
++        advice: if m(tp) && tp > -1.0 { "Too close to full scale: an MP3 or AAC of it will clip. Bring the limiter's ceiling down to -1.0 dB." } else { "Room for the conversions to streaming formats. Good." },
++    });
++    let plr = if m(tp) && m(i) { tp - i } else { f32::NAN };
++    out.push(Reading {
++        name: "Punch (peak to loudness)",
++        value: if plr.is_finite() { format!("{plr:.1} dB") } else { "–".into() },
++        good: plr.is_finite().then(|| plr >= 8.0),
++        target: "8 dB or more",
++        advice: if plr.is_finite() && plr < 7.0 { "Squashed: the drums have lost their peaks. Less gain reduction on the limiter, or a slower attack on the compressor." } else if plr.is_finite() && plr > 14.0 { "Very open and dynamic: lovely for acoustic music; pop usually sits nearer 8 to 10." } else { "How far the hits stand out above the average. Healthy." },
++    });
++    let gr = live.gr;
++    out.push(Reading {
++        name: "Gain reduction now",
++        value: format!("{gr:.1} dB"),
++        good: Some(gr <= 4.0),
++        target: match u { Unit::Limiter => "1 to 3 dB on the loudest bars", _ => "1 to 2 dB on a master" },
++        advice: if gr > 6.0 { "Working far too hard: it will pump and distort. Lower the input or raise the threshold." } else if gr > 4.0 { "On the edge: listen to the kick and the bass for blurring." } else { "Gentle enough to hold the mix together without being heard." },
++    });
++    let k = l.k14_db;
++    out.push(Reading {
++        name: "K-14",
++        value: if m(k) { format!("{k:+.1}") } else { "–".into() },
++        good: m(k).then(|| k <= 4.0),
++        target: "loud parts around 0, never past +4",
++        advice: "An average meter where 0 is 14 dB under full scale. Mixing with the loud parts near 0 leaves room for the peaks.",
++    });
++    let c = l.correlation;
++    out.push(Reading {
++        name: "Mono safety (correlation)",
++        value: format!("{c:+.2}"),
++        good: Some(c >= 0.0),
++        target: "above 0, and never below -0.3",
++        advice: if c < -0.3 { "Parts cancel when played in mono (phones, club systems). On a UHJ print, sounds behind you pull this down: bring them round to the sides." } else { "Holds up in mono. In a UHJ print, what is round and behind you lives in the width this shows." },
++    });
++    out
++}
++
++fn master_column(ui: &Ui, mut r: Rect, u: Unit, live: Live, l: &soundcraft_mix::Loudness) {
++    r.max.y -= 6.0;
++    let p = ui.painter();
++    let ink = rgb(0x2a2118);
++    p.rect_filled(r, 7.0, rgb(0xe4dbc5));
++    p.text(pos2(r.center().x, r.top() + 14.0), Align2::CENTER_CENTER, text("MASTERING READOUTS"), bold(11.5), ink);
++    p.text(pos2(r.center().x, r.top() + 28.0), Align2::CENTER_CENTER, text("hover a line for what to do"), regular(9.0), rgb(0x6a5a46));
++    let mut y = r.top() + 36.0;
++    let rows = master_readings(u, live, l);
++    let h = (r.bottom() - y - 6.0) / rows.len() as f32;
++    for (n, row) in rows.iter().enumerate() {
++        let line = Rect::from_min_size(pos2(r.left() + 8.0, y), vec2(r.width() - 16.0, h - 3.0));
++        p.rect_filled(line, 4.0, rgb(0xd8ceb3));
++        let dot = match row.good { Some(true) => rgb(0x3f9a55), Some(false) => rgb(0xc8372d), None => rgb(0x8a7a62) };
++        p.circle_filled(pos2(line.left() + 9.0, line.top() + 11.0), 4.5, dot);
++        p.text(pos2(line.left() + 18.0, line.top() + 4.0), Align2::LEFT_TOP, text(row.name), bold(10.5), ink);
++        p.text(pos2(line.right() - 6.0, line.top() + 4.0), Align2::RIGHT_TOP, &row.value, bold(11.0), ink);
++        let job = egui::text::LayoutJob::simple(format!("{} {}", text("Aim:"), text(row.target)), regular(9.5), rgb(0x5a4a36), line.width() - 24.0);
++        p.galley(pos2(line.left() + 18.0, line.top() + 17.0), p.layout_job(job), ink);
++        // a word for it besides the colour, so it reads without colour
++        let word = match row.good { Some(true) => text("good"), Some(false) => text("fix"), None => "" };
++        p.text(pos2(line.right() - 6.0, line.bottom() - 4.0), Align2::RIGHT_BOTTOM, word, regular(9.0), dot);
++        let resp = ui.interact(line, ui.scope_id().with(("master_reading", n)), Sense::hover());
++        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}: {}. {} {}", text(row.name), row.value, text("Aim:"), text(row.target))));
++        resp.on_hover_text(text(row.advice));
++        y += h;
++    }
++}
 diff --git a/crates/ui-egui/src/panels/plugins.rs b/crates/ui-egui/src/panels/plugins.rs
-index 0434229..7b44737 100644
+index 0434229..7107bc0 100644
 --- a/crates/ui-egui/src/panels/plugins.rs
 +++ b/crates/ui-egui/src/panels/plugins.rs
 @@ -147,7 +147,9 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
@@ -2455,10 +2971,12 @@ index 0434229..7b44737 100644
          // A window that just opened keeps clear of the Insert Plugin panel for its first passes, in which it grows to its
          // contents. Later it stays where the user puts it. The reusable window now showing another plugin starts out
          // where it stood.
-@@ -368,10 +374,19 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -368,10 +374,21 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                      // In the theme's text colour, which reads in every theme; the words say it is a refusal.
                      ui.label(egui::RichText::new(said).color(Tokens::current().text).strong());
                  }
++                let on_master = app.engine.session().track(tid).is_some_and(|t| t.kind == soundcraft_model::TrackKind::Master);
++                crate::guide::MASTERING.store(on_master, std::sync::atomic::Ordering::Relaxed);
 +                if super::hardware::shows(&at_param) {
 +                    super::hardware::show(app, ui, &at_param, info, &ins.params);
 +                    return;
@@ -2475,7 +2993,7 @@ index 0434229..7b44737 100644
                  egui::ScrollArea::vertical().show(ui, |ui| {
                      egui::Grid::new(("pg", tid.0, slot)).num_columns(3).show(ui, |ui| {
                          // Built-in parameters are translated; a third-party plugin supplies its own names.
-@@ -379,7 +394,7 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -379,7 +396,7 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                          for p in info.params {
                              let v = ins.params.get(p.id).copied().unwrap_or(p.default);
                              let label_text = if localize_params { crate::localization::text(p.name) } else { p.name };
