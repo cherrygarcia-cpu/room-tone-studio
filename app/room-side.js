@@ -12,8 +12,9 @@ for (const k of ["pointerdown", "keydown"]) {addEventListener(k, e => {grabbed |
 const play = app.play.bind(app), seek = app.seek.bind(app)
 const settle = async () => {
     const s = await get(); if (s.error) {throw new Error(s.error)} if (s.master != null) {master = s.master}
-    rate = s.rate; if (first) {first = false; app.play(false); app.dropAll(); app.scene.props = []; app.title = s.name; if (!/ambisonics/i.test(s.format)) {await post("/run", {command: "setup.main_format", params: {format: "3rd Order Ambisonics"}})}}
-    if (Math.abs(app.seconds - s.seconds) > .05) {app.seconds = s.seconds; app.span()}
+    rate = s.rate; if (first) {first = false; app.play(false); app.dropAll(); app.scene.props = []; app.title = s.name; app.scene.loop = null; app.toggleLoop(false); if (!/ambisonics/i.test(s.format)) {await post("/run", {command: "setup.main_format", params: {format: "3rd Order Ambisonics"}})}}
+    // the session's own length: the stand-ins for tracks are a tenth of a second long, and must not make the room loop that
+    app.linkedSeconds = s.seconds; if (Math.abs(app.seconds - Math.max(1, s.seconds)) > .05) {app.seconds = Math.max(1, s.seconds); app.span()}
     if (!hands || performance.now() - hands > 1500) {if (s.playing !== !!app.isPlaying) {play(s.playing)} if (Math.abs(app.now() - s.at) > .35) {seek(s.at)}}
     const live = new Set(s.tracks.map(t => t.id)); for (const [id, k] of known) {if (!live.has(id)) {app.scene.objects = app.scene.objects.filter(o => o !== k.o); known.delete(id); app.touch(true)}}
     s.tracks.forEach((t, i) => {
@@ -149,7 +150,30 @@ else {
     const show = async () => {try {const l = await fetch("/link").then(r => r.json()); tag.innerHTML = l.url ? `<b>Headset</b><br>In the Quest browser open <b>${l.url}</b>, accept the certificate once, then enter <b style="letter-spacing:.15em">${l.code}</b>.${l.paired ? `<br><span style="opacity:.7">${l.paired} paired.</span>` : ""}` : `<b>Headset</b><br>${l.error}`} catch (e) {tag.textContent = ""}}
     document.body.append(tag); show(); setInterval(show, 15000); tag.onclick = () => {tag.style.display = "none"}
 } app.select(app.scene.objects[0]?.id); app.say("Joined to your session. Move a sound here and you hear it move.")
-app.seek = t => {hands = performance.now(); seek(t); post("/run", {command: "transport.locate", params: {at: Math.round(t * rate)}}).catch(() => {})}
+// Pulling the tape with Scrub sound on: Room Tone Studio plays at the speed it is pulled (backwards in short pieces)
+let pulled = null, shuttling = false
+const shuttle = speed => post("/run", {command: "transport.shuttle", params: {speed}}).catch(() => {})
+app.seek = t => {
+    hands = performance.now(); seek(t)
+    if (app.scrubbing && app.scrubSound !== false && (shuttling || !app.isPlaying)) {
+        const now = performance.now(); if (!pulled) {pulled = {t, at: now}; return}
+        const dt = (now - pulled.at) / 1000; if (dt < .05) {return}
+        const speed = (t - pulled.t) / dt; pulled = {t, at: now}; shuttling = true; shuttle(Math.abs(speed) < .1 ? .1 * Math.sign(speed || 1) : Math.max(-4, Math.min(4, speed))); return
+    }
+    post("/run", {command: "transport.locate", params: {at: Math.round(t * rate)}}).catch(() => {})
+}
+app.onScrub = on => {if (!on && shuttling) {shuttling = false; pulled = null; shuttle(0).then(() => post("/run", {command: "transport.locate", params: {at: Math.round(app.now() * rate)}})).catch(() => {})} else if (!on) {pulled = null}}
+// A take sung or played into the microphone in the room goes into Room Tone Studio as a new track, where it was recorded
+const wavOf = (plane, sr) => {const n = plane.length, b = new ArrayBuffer(44 + n * 4), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)))
+    w(0, "RIFF"); v.setUint32(4, 36 + n * 4, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 3, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 32, true); w(36, "data"); v.setUint32(40, n * 4, true)
+    new Float32Array(b, 44).set(plane); return b}
+app.onTake = async (o, plane, sr, at) => {
+    try {
+        const r = await fetch(`/take?name=${encodeURIComponent(o.name || "Voice")}&at=${at.toFixed(3)}&ext=wav`, {method: "POST", headers: {"content-type": "audio/wav"}, body: wavOf(plane, Math.round(sr))}), j = await r.json(); if (!r.ok || j.error) {throw new Error(j.error ?? r.status)}
+        // the track Room Tone Studio made stands in the room in its place; the room's own copy goes
+        app.scene.objects = app.scene.objects.filter(q => q !== o); app.touch(true); app.say("The take is in Room Tone Studio, on a new track.")
+    } catch (e) {app.say("The take stays in the room: Room Tone Studio did not take it. " + e.message)}
+}
 app.play = (on = !app.isPlaying) => {hands = performance.now(); play(on); post("/run", {command: on ? "transport.play" : "transport.stop", params: {}}).catch(e => app.say(e.message))}
 globalThis.roomLink = {known, print: () => post("/print", {})}
 // Print makes the mix where the sound is made

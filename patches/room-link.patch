@@ -23,11 +23,31 @@ index d0d6f2c..d24ef2c 100644
  
  [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))'.dependencies]
  winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"] }
+diff --git a/apps/soundcraft/src/main.rs b/apps/soundcraft/src/main.rs
+index fd1afe8..8666c46 100644
+--- a/apps/soundcraft/src/main.rs
++++ b/apps/soundcraft/src/main.rs
+@@ -19,7 +19,6 @@ mod build_channel;
+ mod build_flavor;
+ mod config;
+ mod control_server;
+-mod room;
+ #[cfg(any(target_os = "macos", windows))]
+ mod drag_pointer;
+ mod env;
+@@ -36,6 +35,7 @@ mod nightly_session;
+ #[cfg(any(windows, test))]
+ mod overdue;
+ mod process_identity;
++mod room;
+ mod start_failure;
+ mod switch;
+ #[cfg(all(unix, not(target_os = "macos")))]
 diff --git a/apps/soundcraft/src/room.rs b/apps/soundcraft/src/room.rs
-index f69c27f..ffcd610 100644
+index f69c27f..0f33723 100644
 --- a/apps/soundcraft/src/room.rs
 +++ b/apps/soundcraft/src/room.rs
-@@ -1,22 +1,33 @@
+@@ -1,22 +1,36 @@
 -//! Room Tone, the mixing room, served to this computer's own browser and joined to the open session: every track stands in
 -//! the room, and where it stands is what plays. It listens on 127.0.0.1 only, and answers only pages it served itself.
 +//! Room Tone, the mixing room, joined to the open session: every track stands in the room, and where it stands is what
@@ -56,8 +76,12 @@ index f69c27f..ffcd610 100644
 +/// The headset's door: https, on the home network.
 +const FIRST_HEADSET_PORT: u16 = 8443;
  const MAX_BODY: usize = 1 << 20;
++/// A take recorded in the room, sent in whole: at most this many bytes.
++const MAX_TAKE: usize = 256 << 20;
  /// What the room may ask for besides placing sounds.
- const ALLOWED: &[&str] = &["mix.mute", "mix.solo", "transport.play", "transport.stop", "transport.locate", "setup.main_format", "edit.undo"];
+-const ALLOWED: &[&str] = &["mix.mute", "mix.solo", "transport.play", "transport.stop", "transport.locate", "setup.main_format", "edit.undo"];
++const ALLOWED: &[&str] =
++    &["mix.mute", "mix.solo", "transport.play", "transport.stop", "transport.locate", "transport.shuttle", "setup.main_format", "edit.undo"];
 +/// What the channel strip may do, in its own insert slots (7, 8 and 9) only.
 +const STRIP: &[&str] = &["mix.insert", "mix.insert_params", "mix.insert_remove"];
 +const STRIP_PLUGINS: &[&str] = &["eq_7band", "compressor", "maximizer", "saturator"];
@@ -66,7 +90,7 @@ index f69c27f..ffcd610 100644
  
  /// The newest place of each track the window has not taken yet: moves that pile up replace each other.
  type Moves = Arc<(Mutex<HashMap<u64, Value>>, Condvar)>;
-@@ -27,27 +38,64 @@ struct Room {
+@@ -27,27 +41,64 @@ struct Room {
      ctx: egui::Context,
      port: u16,
      moves: Moves,
@@ -135,7 +159,7 @@ index f69c27f..ffcd610 100644
                  });
              }
          })
-@@ -69,6 +117,169 @@ fn open_browser(port: u16) {
+@@ -69,6 +120,205 @@ fn open_browser(port: u16) {
      }
  }
  
@@ -162,7 +186,13 @@ index f69c27f..ffcd610 100644
 +}
 +
 +fn read_tokens(dir: &Path) -> HashSet<String> {
-+    std::fs::read_to_string(dir.join("paired-headsets.txt")).unwrap_or_default().lines().map(str::trim).filter(|l| l.len() >= 32).map(str::to_owned).collect()
++    std::fs::read_to_string(dir.join("paired-headsets.txt"))
++        .unwrap_or_default()
++        .lines()
++        .map(str::trim)
++        .filter(|l| l.len() >= 32)
++        .map(str::to_owned)
++        .collect()
 +}
 +
 +/// The address the home network knows this computer by: the one a packet out would leave from.
@@ -180,7 +210,10 @@ index f69c27f..ffcd610 100644
 +    if let (Ok(c), Ok(k)) = (std::fs::read(&cert), std::fs::read(&key)) {
 +        return Ok((c, k));
 +    }
-+    let openssl = ["/usr/bin/openssl", "openssl"].into_iter().find(|o| std::process::Command::new(o).arg("version").output().is_ok_and(|r| r.status.success())).ok_or("no openssl on this computer to make the headset's certificate")?;
++    let openssl = ["/usr/bin/openssl", "openssl"]
++        .into_iter()
++        .find(|o| std::process::Command::new(o).arg("version").output().is_ok_and(|r| r.status.success()))
++        .ok_or("no openssl on this computer to make the headset's certificate")?;
 +    let ip = lan_address().map_or_else(|| "127.0.0.1".to_owned(), |ip| ip.to_string());
 +    let conf = dir.join("headset-cert.cnf");
 +    std::fs::write(&conf, format!("[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Room Tone Studio\n[ext]\nsubjectAltName=IP:{ip},DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n")).map_err(|e| e.to_string())?;
@@ -190,9 +223,33 @@ index f69c27f..ffcd610 100644
 +        if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_owned()) }
 +    };
 +    use std::ffi::OsStr as S;
-+    run(&[S::new("req"), S::new("-x509"), S::new("-newkey"), S::new("rsa:2048"), S::new("-nodes"), S::new("-days"), S::new("3650"), S::new("-config"), conf.as_os_str(), S::new("-keyout"), pem_key.as_os_str(), S::new("-out"), pem_cert.as_os_str()])?;
++    run(&[
++        S::new("req"),
++        S::new("-x509"),
++        S::new("-newkey"),
++        S::new("rsa:2048"),
++        S::new("-nodes"),
++        S::new("-days"),
++        S::new("3650"),
++        S::new("-config"),
++        conf.as_os_str(),
++        S::new("-keyout"),
++        pem_key.as_os_str(),
++        S::new("-out"),
++        pem_cert.as_os_str(),
++    ])?;
 +    run(&[S::new("x509"), S::new("-in"), pem_cert.as_os_str(), S::new("-outform"), S::new("DER"), S::new("-out"), cert.as_os_str()])?;
-+    run(&[S::new("pkcs8"), S::new("-topk8"), S::new("-nocrypt"), S::new("-in"), pem_key.as_os_str(), S::new("-outform"), S::new("DER"), S::new("-out"), key.as_os_str()])?;
++    run(&[
++        S::new("pkcs8"),
++        S::new("-topk8"),
++        S::new("-nocrypt"),
++        S::new("-in"),
++        pem_key.as_os_str(),
++        S::new("-outform"),
++        S::new("DER"),
++        S::new("-out"),
++        key.as_os_str(),
++    ])?;
 +    let _ = std::fs::remove_file(&pem_key);
 +    Ok((std::fs::read(&cert).map_err(|e| e.to_string())?, std::fs::read(&key).map_err(|e| e.to_string())?))
 +}
@@ -233,7 +290,7 @@ index f69c27f..ffcd610 100644
 +}
 +
 +fn read_req(stream: &mut dyn Read) -> std::io::Result<Req> {
-+    let mut from = BufReader::new(stream.take(MAX_BODY as u64 + (64 << 10)));
++    let mut from = BufReader::new(stream.take(MAX_TAKE as u64 + (64 << 10)));
 +    let mut line = String::new();
 +    from.read_line(&mut line)?;
 +    let mut words = line.split_whitespace();
@@ -258,7 +315,7 @@ index f69c27f..ffcd610 100644
 +            _ => {}
 +        }
 +    }
-+    if length > MAX_BODY {
++    if length > if req.path == "/take" { MAX_TAKE } else { MAX_BODY } {
 +        return Err(std::io::Error::other("too large"));
 +    }
 +    req.body = vec![0; length];
@@ -275,7 +332,10 @@ index f69c27f..ffcd610 100644
 +            (f.metadata()?.len(), Some(f))
 +        }
 +    };
-+    let mut head = format!("HTTP/1.1 {} {word}\r\ncontent-type: {}\r\ncontent-length: {len}\r\ncache-control: no-store\r\nconnection: close\r\n", r.code, r.kind);
++    let mut head = format!(
++        "HTTP/1.1 {} {word}\r\ncontent-type: {}\r\ncontent-length: {len}\r\ncache-control: no-store\r\nconnection: close\r\n",
++        r.code, r.kind
++    );
 +    for h in &r.headers {
 +        head.push_str(h);
 +        head.push_str("\r\n");
@@ -305,7 +365,7 @@ index f69c27f..ffcd610 100644
  impl Room {
      fn ask(&self, method: &str, params: Value, wait: Duration) -> Result<Value, String> {
          let (request, reply) = ControlRequest::new(method, params);
-@@ -106,6 +317,109 @@ impl Room {
+@@ -106,6 +356,138 @@ impl Room {
          }
      }
  
@@ -323,7 +383,9 @@ index f69c27f..ffcd610 100644
 +                .with_no_client_auth()
 +                .with_single_cert(vec![rustls::pki_types::CertificateDer::from(cert)], rustls::pki_types::PrivateKeyDer::Pkcs8(key.into()))
 +                .map_err(|e| e.to_string())?;
-+            let listener = (FIRST_HEADSET_PORT..FIRST_HEADSET_PORT + 20).find_map(|p| TcpListener::bind(("0.0.0.0", p)).ok()).ok_or("no free port for the headset")?;
++            let listener = (FIRST_HEADSET_PORT..FIRST_HEADSET_PORT + 20)
++                .find_map(|p| TcpListener::bind(("0.0.0.0", p)).ok())
++                .ok_or("no free port for the headset")?;
 +            Ok((listener, Arc::new(config)))
 +        })();
 +        let (listener, config) = match opened {
@@ -383,7 +445,9 @@ index f69c27f..ffcd610 100644
 +    fn link_info(&self) -> Value {
 +        let door = self.link.door.lock().map(|d| d.clone()).unwrap_or_else(|_| Err("unknown".into()));
 +        match (door, lan_address()) {
-+            (Ok(port), Some(ip)) => json!({"url": format!("https://{ip}:{port}"), "code": self.link.code, "paired": self.link.tokens.lock().map(|t| t.len()).unwrap_or(0)}),
++            (Ok(port), Some(ip)) => {
++                json!({"url": format!("https://{ip}:{port}"), "code": self.link.code, "paired": self.link.tokens.lock().map(|t| t.len()).unwrap_or(0)})
++            }
 +            (Ok(_), None) => json!({"error": "this computer is not on a network the headset can reach"}),
 +            (Err(e), _) => json!({"error": e}),
 +        }
@@ -391,6 +455,31 @@ index f69c27f..ffcd610 100644
 +
 +    /// What the room keeps for a session that SoundCraft has no place for: each track's channel strip, the mix buses,
 +    /// the master section. One small file per session name.
++    /// `POST /take?name=&at=&ext=`: a recording made in the room is kept with the room's files and imported as a new
++    /// track starting at `at` seconds.
++    fn take(&self, query: &str, body: &[u8]) -> Result<Value, String> {
++        if body.len() < 64 {
++            return Err("the take is empty".to_owned());
++        }
++        let get = |k: &str| query.split('&').find_map(|kv| kv.strip_prefix(k).and_then(|v| v.strip_prefix('='))).unwrap_or("");
++        let safe = |v: &str, n: usize| -> String {
++            v.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(n).collect()
++        };
++        let name = safe(get("name"), 60);
++        let ext = match safe(get("ext"), 5).to_ascii_lowercase().as_str() {
++            e @ ("wav" | "webm" | "ogg" | "m4a" | "mp4" | "flac") => e.to_owned(),
++            _ => "wav".to_owned(),
++        };
++        let at: f64 = get("at").parse().ok().filter(|v: &f64| v.is_finite() && *v >= 0.0).unwrap_or(0.0);
++        let dir = self.link.dir.join("room-takes");
++        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
++        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
++        let file = dir.join(format!("{}-{stamp}.{ext}", if name.is_empty() { "Room take" } else { name.as_str() }));
++        std::fs::write(&file, body).map_err(|e| e.to_string())?;
++        let placed = self.run("file.import_audio", &json!({"path": file.to_string_lossy(), "at": {"seconds": at}, "new_tracks": true}), 120)?;
++        Ok(json!({"file": file.to_string_lossy(), "placed": placed}))
++    }
++
 +    fn extras_file(&self, query: &str) -> PathBuf {
 +        let name = query.split('&').find_map(|kv| kv.strip_prefix("name=")).unwrap_or("untitled");
 +        let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(80).collect();
@@ -415,11 +504,16 @@ index f69c27f..ffcd610 100644
      fn session(&self) -> Result<Value, String> {
          let wait = Duration::from_secs(30);
          let s = self.ask("session.inspect", json!({"detail": "summary"}), wait)?;
-@@ -121,13 +435,63 @@ impl Room {
+@@ -121,20 +503,83 @@ impl Room {
              })
              .map(|t| json!({"id": t["id"], "name": t["name"], "mute": t["mute"], "solo": t["solo"], "place": t["surround"]["room"]}))
              .collect();
-+        let master = s["tracks"].as_array().into_iter().flatten().find(|t| t["kind"].as_str().unwrap_or("").to_ascii_lowercase().contains("master")).map(|t| t["id"].clone());
++        let master = s["tracks"]
++            .as_array()
++            .into_iter()
++            .flatten()
++            .find(|t| t["kind"].as_str().unwrap_or("").to_ascii_lowercase().contains("master"))
++            .map(|t| t["id"].clone());
          Ok(json!({
 -            "name": s["name"], "format": s["main_format"], "rate": rate, "playing": u["playing"].as_bool().unwrap_or(false),
 +            "name": s["name"], "format": s["main_format"], "rate": rate, "playing": u["playing"].as_bool().unwrap_or(false), "master": master,
@@ -437,7 +531,10 @@ index f69c27f..ffcd610 100644
 +        let rate = s["sample_rate"].as_f64().unwrap_or(48_000.0);
 +        let stale: Vec<u64> = {
 +            let held = self.link.stems.lock().map_err(|_| "busy")?;
-+            mine.iter().filter(|(id, (fp, _))| held.shared != shared || held.tracks.get(id).is_none_or(|(had, p)| had != fp || !p.exists())).map(|(id, _)| *id).collect()
++            mine.iter()
++                .filter(|(id, (fp, _))| held.shared != shared || held.tracks.get(id).is_none_or(|(had, p)| had != fp || !p.exists()))
++                .map(|(id, _)| *id)
++                .collect()
 +        };
 +        if check {
 +            return Ok(json!({"changed": !stale.is_empty()}));
@@ -452,7 +549,11 @@ index f69c27f..ffcd610 100644
 +            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 +            let length = s["length_samples"].as_u64().unwrap_or(0).max(1);
 +            log::info!("making {} track(s) for the headset", stale.len());
-+            let made = self.run("file.bounce_stems", &json!({"dir": dir, "dry": true, "tracks": stale, "bit_depth": 16, "dither": true, "start": 0, "length": length}), 3600)?;
++            let made = self.run(
++                "file.bounce_stems",
++                &json!({"dir": dir, "dry": true, "tracks": stale, "bit_depth": 16, "dither": true, "start": 0, "length": length}),
++                3600,
++            )?;
 +            let mut held = self.link.stems.lock().map_err(|_| "busy")?;
 +            for st in made["stems"].as_array().into_iter().flatten() {
 +                let (Some(id), Some(path)) = (st["track"].as_u64(), st["path"].as_str()) else { continue };
@@ -480,7 +581,16 @@ index f69c27f..ffcd610 100644
      /// The whole mix as third-order ambisonics, and folded from that to UHJ stereo, in the Music folder.
      fn print(&self) -> Result<Value, String> {
          let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).ok_or("no home folder")?;
-@@ -146,52 +510,58 @@ impl Room {
+         let dir = std::env::var_os("ROOM_TONE_PRINTS").map_or_else(|| home.join("Music").join("Room Tone Studio"), PathBuf::from);
+         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+         let session = self.session()?;
+-        let name: String = session["name"].as_str().unwrap_or("Mix").chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
++        let name: String =
++            session["name"].as_str().unwrap_or("Mix").chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
+         // Never over an earlier print.
+         let free = |n: usize| {
+             let tail = if n == 0 { String::new() } else { format!(" {}", n + 1) };
+@@ -146,52 +591,63 @@ impl Room {
          Ok(json!({"folder": dir, "ambisonic": ambisonic, "uhj": uhj, "turned_down_db": gain_db}))
      }
  
@@ -550,7 +660,8 @@ index f69c27f..ffcd610 100644
 +                "/extras" => answer(Ok(self.extras(&req.query))),
 +                "/stems" => answer(self.stems(req.query.contains("check"))),
 +                p if p.starts_with("/stem/") => {
-+                    let path = p["/stem/".len()..].parse::<u64>().ok().and_then(|id| self.link.stems.lock().ok()?.tracks.get(&id).map(|(_, p)| p.clone()));
++                    let path =
++                        p["/stem/".len()..].parse::<u64>().ok().and_then(|id| self.link.stems.lock().ok()?.tracks.get(&id).map(|(_, p)| p.clone()));
 +                    match path {
 +                        Some(p) if p.exists() => Resp { code: 200, kind: "audio/wav", body: Body::File(p), headers: Vec::new() },
 +                        _ => reply(404, "application/json", r#"{"error":"that track has not been made yet"}"#),
@@ -564,19 +675,23 @@ index f69c27f..ffcd610 100644
          }
 -        if method != "POST" || !json_body || length > MAX_BODY {
 -            return respond(stream, 400, "application/json", br#"{"error":"not understood"}"#);
-+        if req.method != "POST" || !req.json {
-+            return reply(400, "application/json", r#"{"error":"not understood"}"#);
++        // a take recorded in the room: the audio itself, then it lands on a new track where it was recorded
++        if req.method == "POST" && req.path == "/take" {
++            return answer(self.take(&req.query, &req.body));
          }
 -        let mut body = vec![0; length];
 -        from.read_exact(&mut body)?;
 -        let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
 -        match path.as_str() {
++        if req.method != "POST" || !req.json {
++            return reply(400, "application/json", r#"{"error":"not understood"}"#);
++        }
 +        let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
 +        match req.path.as_str() {
              "/place" => {
                  if let Ok(mut held) = self.moves.0.lock() {
                      for p in body.as_array().into_iter().flatten() {
-@@ -201,34 +571,72 @@ impl Room {
+@@ -201,34 +657,72 @@ impl Room {
                      }
                      self.moves.1.notify_one();
                  }
@@ -1470,7 +1585,7 @@ index 0000000..1def25e
 +    }
 +}
 diff --git a/crates/engine/src/cmd.rs b/crates/engine/src/cmd.rs
-index ad52593..2a2dd2b 100644
+index ad52593..b85b472 100644
 --- a/crates/engine/src/cmd.rs
 +++ b/crates/engine/src/cmd.rs
 @@ -55,6 +55,8 @@ mod setup_more;
@@ -1482,20 +1597,33 @@ index ad52593..2a2dd2b 100644
  mod tab;
  pub(crate) mod track;
  pub(crate) mod track_more;
-@@ -132,7 +134,7 @@ pub(crate) use mix::{LinkedMoves, current_value};
+@@ -132,7 +134,10 @@ pub(crate) use mix::{LinkedMoves, current_value};
  pub use mix::{output_routes_to_track, route_to_track_destinations, route_to_track_refusal};
  pub use strip_silence::strip_silence_scan;
  pub use tab::tab_stop_ahead;
 -pub use track::{can_create_track, can_merge_to_stereo, duplicate_group_name, group_show_only_available, group_show_only_changes, groups_suspended};
-+pub use track::{can_create_track, can_merge_to_stereo, duplicate_group_name, group_show_only_available, group_show_only_changes, groups_suspended, take_name, take_stars};
++pub use track::{
++    can_create_track, can_merge_to_stereo, duplicate_group_name, group_show_only_available, group_show_only_changes, groups_suspended, take_name,
++    take_stars,
++};
  
  pub type Run = fn(&mut Engine, &Value) -> Result<Value>;
  /// `Err(reason)` = disabled.
 diff --git a/crates/engine/src/cmd/file.rs b/crates/engine/src/cmd/file.rs
-index 094c0a4..602c6c2 100644
+index 094c0a4..aa55404 100644
 --- a/crates/engine/src/cmd/file.rs
 +++ b/crates/engine/src/cmd/file.rs
-@@ -994,7 +994,13 @@ pub fn stems_job(e: &Engine, p: &Value) -> Result<crate::io::StemBounce> {
+@@ -766,6 +766,9 @@ fn import_audio(e: &mut Engine, p: &Value) -> Result<Value> {
+     if paths.is_empty() {
+         return Err(bad("file.import_audio", "`path` or `paths` required"));
+     }
++    // a .mogg multitrack arrives as its parts, each its own track
++    #[cfg(any(unix, windows))]
++    let paths = crate::mogg::unpack(paths, &std::env::temp_dir().join("soundcraft-mogg")).map_err(|why| bad("file.import_audio", why))?;
+     let at = position_param(e, "file.import_audio", p, "at")?.unwrap_or(0).max(0);
+     let target = import_audio_target(e, p)?;
+     let to = import_to(p)?;
+@@ -994,7 +997,13 @@ pub fn stems_job(e: &Engine, p: &Value) -> Result<crate::io::StemBounce> {
      let r = bounce_range(e, id, p)?;
      let opts = encode_options(id, p, p.get("format"))?.with_dither(bool_or(p, "dither", true));
      let fold = fold_down_param(p, id)?;
@@ -1747,6 +1875,241 @@ index f7b6972..927fb0b 100644
          report_missing_audio(&mut reply, &self.out.missing_audio);
          report_failed_plugins(&mut reply, &self.out.failed_plugins);
          report_missing_plugins(&mut reply, &self.out.missing_plugins);
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 972e051..39160a0 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -26,6 +26,7 @@ pub mod io;
+ pub mod keys;
+ #[cfg(test)]
+ mod live;
++pub mod mogg;
+ #[cfg(any(unix, windows))]
+ pub use io::managed;
+ pub mod no_input;
+diff --git a/crates/engine/src/mogg.rs b/crates/engine/src/mogg.rs
+new file mode 100644
+index 0000000..827363b
+--- /dev/null
++++ b/crates/engine/src/mogg.rs
+@@ -0,0 +1,217 @@
++//! `.mogg` multitracks, as rhythm games ship their songs: an Ogg Vorbis stream of many channels with a small table in
++//! front of it (a version word, then where the Ogg data starts). Importing one splits it into its parts, named from the
++//! song list (`.dta`) that usually lies beside it — drums, bass, guitar, vocals, keys and the backing — or, with no list,
++//! into stereo pairs. Each part is written as a WAV and imported as its own track. Scrambled ones are refused, not opened.
++
++use std::path::{Path, PathBuf};
++
++/// The version word of an unscrambled `.mogg`; higher ones are scrambled by their publisher.
++const PLAIN: u32 = 0x0a;
++const OGG: &[u8; 4] = b"OggS";
++
++/// The Ogg stream inside a `.mogg`, or why there is none to read.
++pub fn ogg_of(bytes: &[u8]) -> Result<&[u8], String> {
++    if bytes.starts_with(OGG) {
++        return Ok(bytes);
++    }
++    let word = |at: usize| bytes.get(at..at + 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes);
++    let (Some(kind), Some(at)) = (word(0), word(4)) else { return Err("this is too short to be a .mogg".into()) };
++    if kind > PLAIN && kind < 0x20 {
++        return Err("this .mogg is scrambled by its publisher, so it stays closed. Unscrambled ones open".into());
++    }
++    let at = at as usize;
++    if kind != PLAIN || bytes.get(at..at + 4) != Some(OGG.as_slice()) {
++        return Err("this is not a .mogg that can be read".into());
++    }
++    Ok(&bytes[at..])
++}
++
++/// Which channels make each part, named, from a song list's `tracks` table. Channels it does not name are the backing.
++/// `None` when the text has no table.
++pub fn parts_of(sheet: &str, count: usize) -> Option<Vec<(String, Vec<usize>)>> {
++    let start = sheet.find("tracks")?;
++    // the table runs from the first bracket after the word to the bracket that closes it
++    let open = start + sheet[start..].find('(')?;
++    let mut deep = 0i32;
++    let mut end = open;
++    for (i, c) in sheet[open..].char_indices() {
++        match c {
++            '(' => deep += 1,
++            ')' => {
++                deep -= 1;
++                if deep == 0 {
++                    end = open + i;
++                    break;
++                }
++            }
++            _ => {}
++        }
++    }
++    let inner = sheet.get(open + 1..end)?;
++    let mut used = vec![false; count];
++    let mut parts: Vec<(String, Vec<usize>)> = Vec::new();
++    // each entry is (name (n n n)) or (name n)
++    let mut rest = inner;
++    while let Some(i) = rest.find('(') {
++        rest = &rest[i + 1..];
++        let name: String = rest.trim_start().trim_start_matches('\'').chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
++        if name.is_empty() {
++            continue;
++        }
++        let after = &rest[rest.find(name.as_str()).map_or(0, |k| k + name.len())..];
++        let close = after.find(')').unwrap_or(after.len());
++        let nums: Vec<usize> = after[..close]
++            .replace(['(', '\''], " ")
++            .split_whitespace()
++            .filter_map(|w| w.parse().ok())
++            .filter(|n: &usize| *n < count && !used[*n])
++            .collect();
++        for n in &nums {
++            used[*n] = true;
++        }
++        if !nums.is_empty() {
++            parts.push((label(&name), nums));
++        }
++        rest = &after[close.min(after.len())..];
++    }
++    let left: Vec<usize> = (0..count).filter(|n| !used[*n]).collect();
++    if !left.is_empty() {
++        parts.push(("Backing".into(), left));
++    }
++    // a part wider than a pair is cut into pairs
++    Some(parts.into_iter().flat_map(|(name, chans)| pairs(&name, &chans)).collect())
++}
++
++fn label(name: &str) -> String {
++    match name {
++        "drum" | "drums" => "Drums".into(),
++        "bass" => "Bass".into(),
++        "guitar" => "Guitar".into(),
++        "vocals" => "Vocals".into(),
++        "keys" => "Keys".into(),
++        other => {
++            let mut c = other.replace('_', " ").chars().collect::<Vec<_>>();
++            if let Some(f) = c.first_mut() {
++                *f = f.to_ascii_uppercase();
++            }
++            c.into_iter().collect()
++        }
++    }
++}
++
++fn pairs(name: &str, chans: &[usize]) -> Vec<(String, Vec<usize>)> {
++    if chans.len() <= 2 {
++        return vec![(name.to_string(), chans.to_vec())];
++    }
++    chans.chunks(2).enumerate().map(|(i, c)| (format!("{name} {}", i + 1), c.to_vec())).collect()
++}
++
++/// A 32-bit float WAV of `planes`.
++fn wav(planes: &[&[f32]], rate: u32) -> Vec<u8> {
++    let ch = planes.len().max(1) as u16;
++    let frames = planes.iter().map(|p| p.len()).min().unwrap_or(0);
++    let data = frames * ch as usize * 4;
++    let mut out = Vec::with_capacity(data + 58);
++    let mut put = |b: &[u8]| out.extend_from_slice(b);
++    put(b"RIFF");
++    put(&((data + 50) as u32).to_le_bytes());
++    put(b"WAVEfmt ");
++    put(&18u32.to_le_bytes());
++    put(&3u16.to_le_bytes());
++    put(&ch.to_le_bytes());
++    put(&rate.to_le_bytes());
++    put(&(rate * u32::from(ch) * 4).to_le_bytes());
++    put(&(ch * 4).to_le_bytes());
++    put(&32u16.to_le_bytes());
++    put(&0u16.to_le_bytes());
++    put(b"fact");
++    put(&4u32.to_le_bytes());
++    put(&(frames as u32).to_le_bytes());
++    put(b"data");
++    put(&(data as u32).to_le_bytes());
++    for i in 0..frames {
++        for p in planes {
++            out.extend_from_slice(&p[i].to_le_bytes());
++        }
++    }
++    out
++}
++
++/// The song list beside a `.mogg`: one with the same name, else any `.dta` in its folder.
++fn sheet_beside(path: &Path) -> Option<String> {
++    let same = path.with_extension("dta");
++    if let Ok(s) = std::fs::read_to_string(&same) {
++        return Some(s);
++    }
++    let dir = path.parent()?;
++    std::fs::read_dir(dir)
++        .ok()?
++        .flatten()
++        .map(|e| e.path())
++        .find(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dta")))
++        .and_then(|p| std::fs::read_to_string(p).ok())
++}
++
++/// Every `.mogg` in `paths` is split into one WAV per part (written in `out_dir`); other paths pass through. Answers
++/// the paths to import and, per part, its name.
++pub fn unpack(paths: Vec<String>, out_dir: &Path) -> Result<Vec<String>, String> {
++    let mut out = Vec::new();
++    for p in paths {
++        let path = PathBuf::from(&p);
++        if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("mogg")) {
++            out.push(p);
++            continue;
++        }
++        crate::file_access::check_read(&path)?;
++        let bytes = std::fs::read(&path).map_err(|e| format!("{p}: {e}"))?;
++        let ogg = ogg_of(&bytes).map_err(|e| format!("{p}: {e}"))?;
++        let (_, buf) = craft_audio::decode(ogg, Some("ogg")).map_err(|e| format!("{p}: {e}"))?;
++        let count = buf.channels.len();
++        let parts = sheet_beside(&path).and_then(|s| parts_of(&s, count)).unwrap_or_else(|| {
++            pairs("Part", &(0..count).collect::<Vec<_>>()).into_iter().map(|(n, c)| (n.replace("Part ", "Channels "), c)).collect()
++        });
++        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("mogg").to_string();
++        let dir = out_dir.join(format!("{stem} parts"));
++        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
++        for (name, chans) in parts {
++            let planes: Vec<&[f32]> = chans.iter().filter_map(|c| buf.channels.get(*c)).map(Vec::as_slice).collect();
++            // a part that is silent all the way through is left out
++            if planes.is_empty() || planes.iter().all(|p| p.iter().all(|v| v.abs() < 1e-4)) {
++                continue;
++            }
++            let file = dir.join(format!("{name}.wav"));
++            std::fs::write(&file, wav(&planes, buf.sample_rate)).map_err(|e| format!("{}: {e}", file.display()))?;
++            out.push(file.to_string_lossy().into_owned());
++        }
++    }
++    Ok(out)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_song_list_names_the_parts_and_the_rest_is_backing() {
++        let sheet = "(song (tracks ((drum (0 1 2 3)) (bass (4 5)) (vocals 6))) (pans (0 0)))";
++        let parts = parts_of(sheet, 9).unwrap_or_default();
++        let names: Vec<&str> = parts.iter().map(|(n, _)| n.as_str()).collect();
++        assert!(names.contains(&"Bass") && names.contains(&"Vocals") && names.contains(&"Backing"));
++        // every channel belongs to exactly one part
++        let mut all: Vec<usize> = parts.iter().flat_map(|(_, c)| c.clone()).collect();
++        all.sort_unstable();
++        assert_eq!(all, (0..9).collect::<Vec<_>>());
++    }
++
++    #[test]
++    fn a_scrambled_mogg_is_refused() {
++        let mut b = vec![0u8; 64];
++        b[0] = 0x0b;
++        assert!(ogg_of(&b).is_err());
++        let mut plain = vec![0u8; 64];
++        plain[0] = 0x0a;
++        plain[4] = 16;
++        plain[16..20].copy_from_slice(b"OggS");
++        assert!(ogg_of(&plain).is_ok_and(|o| o.starts_with(b"OggS")));
++    }
++}
 diff --git a/crates/mix/src/lib.rs b/crates/mix/src/lib.rs
 index 00cfc1b..3dfdd15 100644
 --- a/crates/mix/src/lib.rs
@@ -3434,6 +3797,48 @@ index 0000000..fd8dffb
 +    ctx.data_mut(|d| d.insert_temp(id, st));
 +    STAGING_OPEN.store(open, Ordering::Relaxed);
 +}
+diff --git a/crates/ui-egui/src/import.rs b/crates/ui-egui/src/import.rs
+index c6e1edd..af38d4b 100644
+--- a/crates/ui-egui/src/import.rs
++++ b/crates/ui-egui/src/import.rs
+@@ -288,9 +288,37 @@ fn refuse_bounce_destination(app: &mut SoundApp, params: &Value) -> bool {
+     conflict
+ }
+ 
++/// A `.mogg` multitrack among the files is split into its parts first, one WAV each, so each part lands on its own
++/// track, named from the song list beside it.
++#[cfg(not(target_arch = "wasm32"))]
++fn unpack_moggs(mut params: Value) -> Result<Value, String> {
++    let mut paths: Vec<String> =
++        params.get("paths").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
++    if let Some(one) = params.get("path").and_then(Value::as_str) {
++        paths.push(one.to_string());
++    }
++    if !paths.iter().any(|p| p.to_ascii_lowercase().ends_with(".mogg")) {
++        return Ok(params);
++    }
++    let out = soundcraft_engine::mogg::unpack(paths, &std::env::temp_dir().join("soundcraft-mogg"))?;
++    if let Some(o) = params.as_object_mut() {
++        o.remove("path");
++        o.insert("paths".into(), Value::from(out));
++    }
++    Ok(params)
++}
++
+ /// Imports the audio file `params["path"]` names (the `file.import_audio` params) in the
+ /// background; several `paths` queue one import each. Anything else (no path, the browser) runs the command now.
+ pub fn start(app: &mut SoundApp, params: Value) {
++    #[cfg(not(target_arch = "wasm32"))]
++    let params = match unpack_moggs(params) {
++        Ok(p) => p,
++        Err(e) => {
++            app.ui.say(e);
++            return;
++        }
++    };
+     // While a bounce renders the file waits in the queue ([`step`]); publication holds it off.
+     if crate::bounce::refuse_during_publication(app) || refuse_bounce_destination(app, &params) {
+         return;
 diff --git a/crates/ui-egui/src/knob.rs b/crates/ui-egui/src/knob.rs
 index 98f22e6..b4ce615 100644
 --- a/crates/ui-egui/src/knob.rs
@@ -3469,10 +3874,10 @@ index 67a028c..de504e0 100644
              track_tint: 0.5,
              plugin_windows: Vec::new(),
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
-index d6cb6d9..c19decd 100644
+index d6cb6d9..f130bbd 100644
 --- a/crates/ui-egui/src/menus.rs
 +++ b/crates/ui-egui/src/menus.rs
-@@ -89,7 +89,12 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
+@@ -89,7 +89,14 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
      ("window.config_update", "Update Active Configuration", "Window > Configurations > Update Active Configuration", None),
      ("window.config_auto_update", "Auto-Update Active Configuration", "Window > Configurations > Auto-Update Active Configuration", None),
      ("window.renderer", "Renderer", "Window > Renderer", None),
@@ -3482,11 +3887,13 @@ index d6cb6d9..c19decd 100644
 +    ("window.gain_staging", "Gain Staging", "Window > Gain Staging", None),
 +    ("window.console_only", "Console Only", "Window > Console Only", None),
 +    ("mix.gang_faders", "Gang Faders", "", None),
++    ("transport.shuttle", "Shuttle", "", None),
++    ("mix.scrub_sound", "Scrub Sound", "", None),
 +    ("window.guide", "Guide", "Window > Guide: How Do I…", Some("Cmd+Shift+H")),
      ("meters.loudness", "Read Loudness", "", None),
      ("meters.loudness_reset", "Reset Loudness", "", None),
      ("window.ui_customization", "UI Customization", "Window > UI Customization", None),
-@@ -166,8 +171,21 @@ const RULER_ITEMS: &[(&str, &str)] =
+@@ -166,8 +173,21 @@ const RULER_ITEMS: &[(&str, &str)] =
  /// The Mix Window Views leaves the Mix window implements. Object, Analog Saturation and Delay
  /// Compensation are left out: their menu items stay disabled until the behaviour exists.
  /// The insert sections come from [`INSERT_SECTIONS`]; [`mix_view_labels`] lists both.
@@ -3510,7 +3917,7 @@ index d6cb6d9..c19decd 100644
  
  fn mix_view_labels() -> impl Iterator<Item = &'static str> {
      INSERT_SECTIONS.iter().map(|s| s.label).chain(MIX_VIEW_LABELS.iter().copied())
-@@ -333,6 +351,12 @@ pub fn tree() -> Vec<MenuNode> {
+@@ -333,6 +353,12 @@ pub fn tree() -> Vec<MenuNode> {
      insert_path(&mut roots, "Window > Plugin Manager");
      insert_path(&mut roots, "Window > Plugin Browser");
      insert_path(&mut roots, "Window > Tuner");
@@ -3523,7 +3930,7 @@ index d6cb6d9..c19decd 100644
      // Not in the observed catalog either; Pro Tools lists it right under Identify Sync Point.
      if let Some(clip) = roots.iter_mut().find(|n| n.path == "Clip") {
          let at = clip.children.iter().position(|n| n.path == "Clip > Identify Sync Point").map_or(clip.children.len(), |i| i + 1);
-@@ -691,6 +715,8 @@ fn mix_section_id(label: &str) -> &'static str {
+@@ -691,6 +717,8 @@ fn mix_section_id(label: &str) -> &'static str {
          "Track Color" => "color",
          "Comments" => "comments",
          "EQ Curve" => "eq_curve",
@@ -3533,7 +3940,7 @@ index d6cb6d9..c19decd 100644
          "All" => "all",
          "Minimal" => "minimal",
 diff --git a/crates/ui-egui/src/mix_window.rs b/crates/ui-egui/src/mix_window.rs
-index 5498279..b76c08f 100644
+index 5498279..f77f2ad 100644
 --- a/crates/ui-egui/src/mix_window.rs
 +++ b/crates/ui-egui/src/mix_window.rs
 @@ -3,14 +3,15 @@
@@ -3597,18 +4004,19 @@ index 5498279..b76c08f 100644
          return 0;
      }
      let shown = INSERT_SECTIONS.iter().filter(|s| app.ui.mix_views.iter().any(|v| v == s.id || v == "all")).count();
-@@ -740,6 +754,10 @@ fn least_list_rows(app: &SoundApp) -> usize {
+@@ -740,6 +754,11 @@ fn least_list_rows(app: &SoundApp) -> usize {
  impl StripCtx<'_> {
      /// Whether the mixer shows the section named `view`.
      fn shows(&self, view: &str) -> bool {
-+        // Console Only keeps the board: the console strip, the colours, the pans and the faders.
++        // Console Only keeps the board: the plug-ins, the console strip, the colours, the pans and the faders.
 +        if console::CONSOLE_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
-+            return matches!(view, "console" | "color" | "meters");
++            // and the plug-in inserts, so amps, pedals and every other unit open from the board
++            return matches!(view, "console" | "color" | "meters" | "inserts_ae");
 +        }
          self.all || self.views.iter().any(|x| x == view)
      }
  
-@@ -836,12 +854,16 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, place: StripPlace, scroll
+@@ -836,12 +855,16 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, place: StripPlace, scroll
      y = preamp_section(app, ui, &cx, y);
      y = instrument_section(app, ui, &cx, y);
      y = slot_sections(app, ui, &cx, y);
@@ -3625,7 +4033,7 @@ index 5498279..b76c08f 100644
      fader_and_meter(app, ui, &cx, y);
      name_and_readout(app, ui, &cx);
      // Drawn last so keyboard focus reaches it after the fader and the volume readout, as it sits under them.
-@@ -1473,8 +1495,16 @@ fn fader_and_meter(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) {
+@@ -1473,8 +1496,16 @@ fn fader_and_meter(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) {
      let wide_meter = (if track.kind == TrackKind::Master { app.engine.session().main_format() } else { track.format }).channels() > 2;
      let fr = Rect::from_min_size(pos2(x0, y), vec2(inner_w * if wide_meter { 0.45 } else { 0.6 }, fh));
      let display_db = mixer_display_volume_db(app, track, id);
@@ -3645,10 +4053,10 @@ index 5498279..b76c08f 100644
      let slot = fader_slot(fr);
 diff --git a/crates/ui-egui/src/mix_window/console.rs b/crates/ui-egui/src/mix_window/console.rs
 new file mode 100644
-index 0000000..7721557
+index 0000000..1eb27ba
 --- /dev/null
 +++ b/crates/ui-egui/src/mix_window/console.rs
-@@ -0,0 +1,552 @@
+@@ -0,0 +1,599 @@
 +//! The console in the Mix window, as the room has it: a channel strip on every track (EQ and filters on insert H,
 +//! dynamics on I, tape on J, the same slots the room's strip uses, so the two stay one strip), the desk bar (strip on
 +//! every track, tape on the buses and master, every track set to 0 VU), ganged faders, the master's K-14 and
@@ -3676,6 +4084,10 @@ index 0000000..7721557
 +pub(crate) const REEL_VIEW: &str = "reel";
 +/// Window › Console Only: the Mix in the main window with the reel and the console strip, nothing else to learn.
 +pub(crate) static CONSOLE_ONLY: AtomicBool = AtomicBool::new(false);
++/// Whether moving the tape is heard: the song plays at the speed the tape is pulled past the head (Desk bar › Scrub sound).
++pub(crate) static SCRUB_SOUND: AtomicBool = AtomicBool::new(true);
++static SHUTTLING: AtomicBool = AtomicBool::new(false);
++static PLAYED_BEFORE: AtomicBool = AtomicBool::new(false);
 +/// The faders Shift-click has ganged: a move of one moves them all by the same amount.
 +static GANG: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
 +
@@ -4054,6 +4466,10 @@ index 0000000..7721557
 +                app.ui.say(said);
 +                crate::guide::STAGING_OPEN.store(true, Ordering::Relaxed);
 +            }
++            let heard = SCRUB_SOUND.load(Ordering::Relaxed);
++            if tip(ui.selectable_label(heard, crate::localization::text("Scrub sound")), "On: dragging the tape plays the song at the speed you pull it, as rocking a tape machine's reels by hand. Off: dragging only moves the play position.").clicked() {
++                SCRUB_SOUND.store(!heard, Ordering::Relaxed);
++            }
 +            let only = CONSOLE_ONLY.load(Ordering::Relaxed);
 +            if tip(ui.selectable_label(only, crate::localization::text("Console only")), "Just the board and the multitrack running on a reel: mix with faders, nothing else in the way.").clicked() {
 +                let _ = app.run("window.console_only", json!({"value": !only}));
@@ -4070,6 +4486,38 @@ index 0000000..7721557
 +            }
 +        });
 +    });
++}
++
++/// `transport.shuttle`: play at `speed` times normal (0.1 to 4) while the tape is being pulled, as a tape machine is
++/// heard when its reels are rocked by hand. Backwards plays short pieces stepping back. 0 ends it: the song stops again
++/// if it was stopped before, or plays on at normal speed.
++pub(crate) fn shuttle(app: &mut SoundApp, speed: f32) -> serde_json::Value {
++    if !speed.is_finite() || speed.abs() < 0.05 {
++        if SHUTTLING.swap(false, Ordering::Relaxed) {
++            if let Some(p) = &app.player {
++                p.set_speed(1.0);
++            }
++            if !PLAYED_BEFORE.load(Ordering::Relaxed) {
++                let _ = app.run("transport.stop", json!({}));
++            }
++        }
++        return json!({"speed": 0});
++    }
++    if !SHUTTLING.swap(true, Ordering::Relaxed) {
++        PLAYED_BEFORE.store(app.is_playing(), Ordering::Relaxed);
++    }
++    if let Some(p) = &app.player {
++        p.set_speed(speed.abs().clamp(0.1, 4.0));
++    }
++    if speed < 0.0 {
++        let sr = app.engine.session().sample_rate.hz() as f32;
++        let to = (app.position() as f32 - speed.abs() * 0.09 * sr).max(0.0) as i64;
++        let _ = app.run("transport.locate", json!({"at": to}));
++    }
++    if !app.is_playing() {
++        let _ = app.run("transport.play", json!({}));
++    }
++    json!({"speed": speed.clamp(-4.0, 4.0)})
 +}
 +
 +/// The multitrack on a reel of two-inch tape: one lane per track running past the head, the reels turning, a
@@ -4188,11 +4636,18 @@ index 0000000..7721557
 +    }
 +    // Scrub: dragging the tape pulls it past the head.
 +    if resp.dragged() {
-+        let dx = ui.input(|i| i.pointer.delta().x);
-+        if dx != 0.0 {
++        let (dx, dt) = ui.input(|i| (i.pointer.delta().x, i.stable_dt.max(1e-3)));
++        if SCRUB_SOUND.load(Ordering::Relaxed) {
++            // seconds of song per second of pulling: the speed the tape passes the head
++            let speed = -dx / TAPE_PPS / dt;
++            let _ = shuttle(app, if speed.abs() < 0.1 { 0.1 * speed.signum() } else { speed });
++        } else if dx != 0.0 {
 +            let to = (pos - dx / TAPE_PPS * sr).max(0.0) as i64;
 +            let _ = app.run("transport.locate", json!({"at": to}));
 +        }
++    }
++    if resp.drag_stopped() && SCRUB_SOUND.load(Ordering::Relaxed) {
++        let _ = shuttle(app, 0.0);
 +    }
 +    resp.on_hover_text(crate::localization::text(
 +        "The multitrack on tape. Each lane is a track; the head in the middle is where you are. Drag the tape to scrub.",
@@ -4214,7 +4669,7 @@ index b6a9dcf..3c71c64 100644
  pub(crate) mod keyboard_shortcuts;
  pub(crate) mod list_focus;
 diff --git a/crates/ui-egui/src/panels/extra_windows.rs b/crates/ui-egui/src/panels/extra_windows.rs
-index 416156a..665c00f 100644
+index 416156a..92586f8 100644
 --- a/crates/ui-egui/src/panels/extra_windows.rs
 +++ b/crates/ui-egui/src/panels/extra_windows.rs
 @@ -53,6 +53,25 @@ impl ExtraState {
@@ -4243,11 +4698,22 @@ index 416156a..665c00f 100644
  pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
      let flag = |v: &mut bool| {
          *v = p.get("value").and_then(Value::as_bool).unwrap_or(!*v);
-@@ -61,6 +80,36 @@ pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
+@@ -61,6 +80,47 @@ pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
      Some(match id {
          "window.renderer" => flag(&mut app.extra.show_renderer),
          "window.loudness" => flag(&mut app.extra.show_loudness),
 +        "window.room" => open_room(),
++        "transport.shuttle" => {
++            let speed = p.get("speed").and_then(Value::as_f64).unwrap_or(0.0) as f32;
++            crate::mix_window::console::shuttle(app, speed)
++        }
++        "mix.scrub_sound" => {
++            use std::sync::atomic::Ordering;
++            let s = &crate::mix_window::console::SCRUB_SOUND;
++            let v = p.get("value").and_then(Value::as_bool).unwrap_or(!s.load(Ordering::Relaxed));
++            s.store(v, Ordering::Relaxed);
++            json!({"value": v})
++        }
 +        "mix.gang_faders" => {
 +            // {tracks: [ids], value?: bool}: gang or let go of those faders; {tracks: []} lets every one go.
 +            let ids: Vec<u64> = p.get("tracks").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
@@ -4280,7 +4746,7 @@ index 416156a..665c00f 100644
          "meters.loudness" => loudness_json(app.player.as_ref().map(soundcraft_playback::Player::loudness)),
          "meters.loudness_reset" => {
              reset_loudness(app);
-@@ -75,6 +124,8 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -75,6 +135,8 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
      auto_update(app, ctx);
      renderer(app, ctx);
      loudness(app, ctx);
@@ -4289,7 +4755,7 @@ index 416156a..665c00f 100644
      if !super::look_window::show(app, ctx) {
          apply_customization(app, ctx);
      }
-@@ -190,6 +241,8 @@ fn loudness_json(l: Option<Loudness>) -> Value {
+@@ -190,6 +252,8 @@ fn loudness_json(l: Option<Loudness>) -> Value {
          "max_momentary_lufs": measured(v.max_momentary_lufs),
          "true_peak_db": measured(v.true_peak_db),
          "measured_secs": v.measured_secs,
@@ -4298,7 +4764,7 @@ index 416156a..665c00f 100644
      })
  }
  
-@@ -212,6 +265,69 @@ fn reset_loudness(app: &mut SoundApp) {
+@@ -212,6 +276,69 @@ fn reset_loudness(app: &mut SoundApp) {
      app.meter_snapshot.loudness = Loudness::default();
  }
  
@@ -4368,7 +4834,7 @@ index 416156a..665c00f 100644
  /// The quietest level the Loudness window's bars show; full scale is 0.
  const LOUDNESS_BAR_FLOOR_DB: f32 = -60.0;
  
-@@ -231,7 +347,7 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -231,7 +358,7 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
      let shown = egui::Window::new(egui::RichText::new(crate::localization::text("Loudness")).font(bold(13.0)))
          .id(egui::Id::unique("Loudness"))
          .open(&mut open)
@@ -4377,7 +4843,7 @@ index 416156a..665c00f 100644
          .resizable(false)
          .show(ctx, |ui| {
              let value = |db: f32, unit: &str| measured(db).map_or_else(|| format!("– {unit}"), |v| format!("{v:.1} {unit}"));
-@@ -261,6 +377,8 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -261,6 +388,8 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
                      ui.end_row();
                  }
              });
@@ -6214,6 +6680,36 @@ index 0434229..78a83b5 100644
                              let mut x = v;
                              let resp = if !p.choices.is_empty() {
                                  let mut idx = x.round().max(0.0) as usize;
+diff --git a/crates/ui-egui/src/panels/windows.rs b/crates/ui-egui/src/panels/windows.rs
+index b0463e2..9aa4e2f 100644
+--- a/crates/ui-egui/src/panels/windows.rs
++++ b/crates/ui-egui/src/panels/windows.rs
+@@ -721,7 +721,11 @@ fn read_workspace(dir: &str) -> WorkspaceRead {
+         }
+         let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
+         let ext = path.extension().and_then(std::ffi::OsStr::to_str).unwrap_or("").to_ascii_lowercase();
+-        if is_dir || craft_audio::DECODE_EXTENSIONS.contains(&ext.as_str()) || ["mid", "midi", SESSION_EXTENSION].contains(&ext.as_str()) {
++        if is_dir
++            || craft_audio::DECODE_EXTENSIONS.contains(&ext.as_str())
++            || ext == "mogg"
++            || ["mid", "midi", SESSION_EXTENSION].contains(&ext.as_str())
++        {
+             entries.push((path, name, is_dir));
+         }
+     }
+diff --git a/crates/ui-egui/src/panels/workspace.rs b/crates/ui-egui/src/panels/workspace.rs
+index f4bb3c8..f230265 100644
+--- a/crates/ui-egui/src/panels/workspace.rs
++++ b/crates/ui-egui/src/panels/workspace.rs
+@@ -597,7 +597,7 @@ fn kept_online() -> &'static str {
+ /// Whether the file is one that can be listened to, by its name.
+ fn is_audio(path: &Path) -> bool {
+     let ext = path.extension().and_then(std::ffi::OsStr::to_str).unwrap_or("").to_ascii_lowercase();
+-    craft_audio::DECODE_EXTENSIONS.contains(&ext.as_str())
++    craft_audio::DECODE_EXTENSIONS.contains(&ext.as_str()) || ext == "mogg"
+ }
+ 
+ pub(crate) fn file_name(path: &Path) -> String {
 diff --git a/crates/ui-egui/src/widgets.rs b/crates/ui-egui/src/widgets.rs
 index 58f59cd..3426fd5 100644
 --- a/crates/ui-egui/src/widgets.rs

@@ -40,15 +40,21 @@ The first time the room joins a session it sets the main output to third-order a
 - **Window › Gain Staging** explains what gain staging is and why, sets every audio track's input trim so its loud parts arrive at 0 VU (-18 dBFS) with peaks under -6 dBFS (optionally every fader to 0 dB too), and shows each track before and after. New tracks are staged by themselves as soon as they have audio. The same is in the room: Desk › *Set every track to 0 VU*.
 - **On the master,** every plug-in shows Mastering readouts in place of the room picture: loudness over the whole song and the last 3 seconds, true peak, punch (peak to loudness), gain reduction, K-14 and mono safety, each with its target, a good/fix mark and what to do. Its knobs explain themselves with mastering numbers.
 - Each track's lane in the edit window looks like a track on tape, with a splice mark where each clip begins and ends.
+- **Multitracks in .mogg** open like any audio (File › Import › Audio, or the file browser): each part becomes its own track, named from the song list (.dta) beside it — drums, bass, guitar, vocals, keys and the backing — or in stereo pairs with no list. Scrambled ones are refused.
+- **Takes from the room:** a take recorded with the microphone in the room lands in Room Tone Studio as a new track, at the place it was recorded. The files are kept in `room-takes` in Room Tone Studio's settings folder.
 - **Window › Loudness, K-14 and Correlation**: the loudness readings, with a K-14 meter and a correlation meter read from what you hear (the UHJ fold of the Ambisonics mix).
 - **The Mix window is a console.** Every strip has a CONSOLE section: EQ and filters (insert H, its curve drawn on the strip), dynamics (insert I: leveller, FET or VCA, with an amber bar for how far it is turning the sound down) and tape (insert J: drag sideways to push it). Click a part to open it as hardware; an empty part fills itself with a flat EQ, a gentle leveller or lightly pushed tape. The master's section adds K-14 and correlation. The DESK bar over the strips has *Strip on every track*, *Tape on buses and master*, *Set every track to 0 VU* (the Gain Staging window opens to show what moved) and *Console only*. Shift-click a fader to gang it; moving any ganged fader moves them all, in one Undo step. Strips have brushed-metal faceplates, ridged fader caps and walnut end cheeks. View › Mix Window › *Console Strip* and *Tape Reel* turn the section and the reel on and off.
 - The room's channel strips, desk drive, bus tape, master section and master tape go to SoundCraft's own plug-ins in insert slots 8 to 10 of each track (and of the master), so the Mac's sound follows them. Leave those three slots to the room.
 
 ## Console only
 
-In the recording window, **Window › Console Only** (or the button on the DESK bar) brings the Mix window forward with only the console strips, pans and faders, and the multitrack running on a reel above them: a lane per track past the head, the reels turning, a counter in hours, minutes and seconds. Drag the tape to scrub.
+In the recording window, **Window › Console Only** (or the button on the DESK bar) brings the Mix window forward with only the plug-in inserts (so amps, pedals and every other unit open from the board), the console strips, pans and faders, and the multitrack running on a reel above them: a lane per track past the head, the reels turning, a counter in hours, minutes and seconds. Drag the tape to scrub. With **Scrub sound** on (on the DESK bar), dragging plays the song at the speed you pull it; backwards plays in short pieces stepping back.
 
-In the room, **Console** (or K) shows just the mixing board, with the whole multitrack running on a reel of tape above it. Each lane has M (mute), S (solo) and G (gang). Shift-click a fader to gang it: moving any ganged fader moves them all together. Drag the tape to move through the song.
+In the room, Console only has its own row of tools: **Record moves** (fader moves are only a ride, not kept, unless this is on), **Scrub sound**, **Effects** (the chosen track's effects), **Mutes off**, **Solos off**, **Gang all**, **Strip** and **Buses and master** (the rack beside the desk), **Set every track to 0 VU**, **Sort into buses**, the **Room** switch (on, its backdrop alone, or darkness: only the desk and the tape stay), **Put the tape away**, and **Leave**.
+
+In the headset, the tape machine stands in the room. Squeeze it to carry it anywhere. Squeeze it with both hands and pull them apart to make it, and its waveforms, as big as you like (or point at it and push the stick up and down; sideways zooms the tape). Wave an open hand left or right in front of the tape to rock it past the head; circle the hand to roll it, clockwise forward, the faster you circle the faster it goes. Its buttons switch the room and put it away; a TAPE tab on the desk brings it back.
+
+In the room, **Console** (or K) shows just the mixing board, with the whole multitrack running on a reel of tape above it. Each lane has M (mute), S (solo) and G (gang). Shift-click a fader to gang it: moving any ganged fader moves them all together. Drag the tape to move through the song; with Scrub sound on you hear it go by.
 
 ## Mix in a headset (Quest)
 
@@ -58,6 +64,13 @@ In the room, **Console** (or K) shows just the mixing board, with the whole mult
 4. The tracks come over one by one, and the headset plays the room itself, with everything the room can do. Moves, mutes and solos you make there go back to the Mac. When you edit a track on the Mac, only that track is sent again.
 
 Only paired headsets can reach the room. To forget them all, delete `paired-headsets.txt` in `~/Library/Application Support/Room Tone Studio`.
+
+## Moving round the room
+
+- **N, or Walk only:** nothing in the room can be chosen or lit up, so the keys and the mouse only ever move you. The desk still works.
+- **Esc** lets go of the chosen sound, so the keys walk you again (with a sound chosen and Steer on, W A S D move the sound).
+- **Drawing:** the view goes above the floor; W A S D slide over it, the arrows turn and tilt it. **Done drawing** (or Esc) stops and takes you back to the view you were in.
+- **Loop:** drag along the ruler in Tracks to loop a part (half a second or longer); double-click the ruler to loop the whole song again; Undo takes a new loop back. A room linked to Room Tone Studio starts with the loop off.
 
 ## What does not work yet
 
