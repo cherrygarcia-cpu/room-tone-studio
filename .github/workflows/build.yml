@@ -6,6 +6,10 @@ on:
   workflow_dispatch:
   # making the repository public starts the first build
   public:
+# a newer push stops an older build that is still running
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 env:
