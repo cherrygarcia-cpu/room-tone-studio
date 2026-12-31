@@ -109,6 +109,41 @@ ${ear("dfearl", 1)}${ear("dfearr", -1)}
 </g>
 </svg>`
 
+// The orb's sound: a slow shimmering chord with a breath of air in it, placed where the figure floats and encoded as UHJ,
+// the stereo form of first-order ambisonics. From the angles it makes W, X and Y, then
+//   S = 0.9397 W + 0.1856 X,   D = j(-0.3420 W + 0.5099 X) + 0.6555 Y,   L = (S + D) / 2,   R = (S - D) / 2
+// where j is a 90 degree shift, made by two chains of all-pass filters whose outputs stay a quarter turn apart.
+function orbSound() {
+    const C = new AudioContext(), out = C.createGain(); out.gain.value = 0; out.connect(C.destination)
+    const src = C.createGain(); src.gain.value = 1
+    for (const [f, g] of [[196, .3], [293.66, .22], [392, .16], [587.33, .08], [783.99, .04]]) {
+        const o = C.createOscillator(), a = C.createGain(), lfo = C.createOscillator(), dep = C.createGain(); o.type = "sine"; o.frequency.value = f; a.gain.value = g
+        lfo.frequency.value = .13 + f / 4000; dep.gain.value = f * .004; lfo.connect(dep).connect(o.frequency); o.connect(a).connect(src); o.start(); lfo.start()
+    }
+    {   // air: soft noise through a slowly swept band
+        const n = C.createBuffer(1, C.sampleRate * 2, C.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) {d[i] = Math.random() * 2 - 1}
+        const b = C.createBufferSource(), bp = C.createBiquadFilter(), g = C.createGain(), sw = C.createOscillator(), sd = C.createGain(); b.buffer = n; b.loop = true; bp.type = "bandpass"; bp.frequency.value = 1800; bp.Q.value = 6; g.gain.value = .05
+        sw.frequency.value = .07; sd.gain.value = 900; sw.connect(sd).connect(bp.frequency); b.connect(bp).connect(g).connect(src); b.start(); sw.start()
+    }
+    {   // the slow swell, like the figure breathing
+        const t = C.createOscillator(), td = C.createGain(); t.frequency.value = 1.7 / (2 * Math.PI); td.gain.value = .25; t.connect(td).connect(src.gain); t.start()
+    }
+    const chain = (as, delay) => {let node = C.createGain(), head = node; if (delay) {const dl = C.createDelay(.01); dl.delayTime.value = 1 / C.sampleRate; node.connect(dl); node = dl} for (const a of as) {const f = C.createIIRFilter([a, 0, -1], [1, 0, -a]); node.connect(f); node = f} return {head, tail: node}}
+    const quad = chain([.47940086558884, .87621849353931, .97659758950819, .99749925593555], true), ref = chain([.16175849836770, .73302893234149, .94534970032911, .99059915668453], false)
+    src.connect(ref.head); src.connect(quad.head)
+    const merge = C.createChannelMerger(2), gains = [0, 1, 2, 3].map(() => C.createGain())
+    ref.tail.connect(gains[0]).connect(merge, 0, 0); quad.tail.connect(gains[1]).connect(merge, 0, 0); ref.tail.connect(gains[2]).connect(merge, 0, 1); quad.tail.connect(gains[3]).connect(merge, 0, 1)
+    merge.connect(out)
+    return {
+        C,
+        place(az, el) {   // az: radians, positive to the left; el: radians, up
+            const cx = Math.cos(az) * Math.cos(el), sy = Math.sin(az) * Math.cos(el), w = Math.SQRT1_2, S = .9396926 * w + .185574 * cx, J = -.3420201 * w + .5098604 * cx, Y = .6554516 * sy, t = C.currentTime
+            gains[0].gain.setTargetAtTime(.5 * (S + Y), t, .05); gains[1].gain.setTargetAtTime(.5 * J, t, .05); gains[2].gain.setTargetAtTime(.5 * (S - Y), t, .05); gains[3].gain.setTargetAtTime(-.5 * J, t, .05)
+        },
+        fade(on) {out.gain.setTargetAtTime(on ? .32 : 0, C.currentTime, on ? .6 : .25); if (!on) {setTimeout(() => {if (out.gain.value < .01) {C.suspend()}}, 1500)} else {C.resume()}},
+    }
+}
+
 export function drawDoor() {
     const door = document.getElementById("door"), old = document.getElementById("doorface"); if (!door) {return}
     const box = document.createElement("div"); box.innerHTML = SVG; const svg = box.firstElementChild
@@ -137,13 +172,20 @@ export function drawDoor() {
     const ears = [{g: $("dfearl"), base: [182, 470], root: [186, 412], side: -1}, {g: $("dfearr"), base: [418, 470], root: [414, 412], side: 1}]
     const strings = [$("dfsl"), $("dfsr")], irises = [{g: $("dfeliris"), c: [244, 418]}, {g: $("dferiris"), c: [356, 418]}], clips = [$("dfcl"), $("dfcr")]
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches
+    // the Hear button: the orb's sound floating round your head, in UHJ, as it floats round his
+    let orb = null, hearing = false
+    const hear = document.createElement("button"); hear.type = "button"; hear.id = "hearorb"; hear.textContent = "Hear the orb"; hear.title = "A sound that floats round your head where the figure floats round his, in UHJ stereo. Wear headphones."
+    hear.onclick = () => {hearing = !hearing; if (hearing && !orb) {try {orb = orbSound()} catch {hearing = false; return}} orb?.fade(hearing); hear.ariaPressed = String(hearing); hear.textContent = hearing ? "Quiet the orb" : "Hear the orb"}
+    door.querySelector(".go")?.append(hear)
+    document.getElementById("enter")?.addEventListener("click", () => {if (hearing) {hearing = false; orb?.fade(false)}})
     let look = [0, 0]
     const frame = now => {
-        if (door.hidden || !svg.isConnected) {return}
+        if (door.hidden || !svg.isConnected) {if (hearing) {hearing = false; orb?.fade(false)} return}
         const t = still ? 2 : now / 1000
         // the sphere wanders above his head
         const x = 300 + Math.sin(t * .42) * 96 + Math.sin(t * 1.1) * 14, y = 140 + Math.sin(t * .73 + 1) * 40 + Math.cos(t * .31) * 12
         sphere.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`)
+        if (hearing && orb) {orb.place(-(x - 300) / 96 * 1.4, (170 - y) / 90 * .6)}
         sign.setAttribute("transform", `rotate(${(t * 9 % 360).toFixed(1)}) scale(${(1 + .03 * Math.sin(t * 1.7)).toFixed(3)})`)
         rings.forEach((r, i) => {const u = ((t / 3.2) + i / 2) % 1; r.setAttribute("r", (62 + u * 90).toFixed(1)); r.setAttribute("opacity", ((1 - u) * .55).toFixed(2))})
         ;[...motes.children].forEach((c, i) => {const a = t * (.6 + i * .07) + i * 2.1, r = 72 + (i % 5) * 9; c.setAttribute("cx", (Math.cos(a) * r).toFixed(1)); c.setAttribute("cy", (Math.sin(a) * r * .45).toFixed(1)); c.setAttribute("opacity", (.35 + .5 * Math.abs(Math.sin(a * 1.7))).toFixed(2))})
