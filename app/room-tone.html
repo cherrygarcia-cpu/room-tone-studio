@@ -44051,6 +44051,9 @@ void main() {
         rows.push({ t: "card", name: r.name, say: `opened or saved ${ago(r.at)}`, do: () => app.openRecent(r.handle) });
       }
       rows.push({ t: "note", text: "The picture: a video to mix to, on a screen in the room, in step with the song." }, ...app.video?.rows() ?? []);
+      rows.push({ t: "slider", k: "pace", label: "Speed of moving and steering", min: 0.2, max: 5, get: () => app.stride, set: (v) => {
+        app.paceNow = v;
+      }, fmt: (v) => `${v.toFixed(2)} times`, log: 1, say: "[ slower, ] faster, at any time" });
       rows.push({ t: "toggle", label: "Click a sound to steer it", say: "and click the sky or the ground to walk again", get: () => app.clickSteer, set: (v) => app.setClickSteer(v) });
       rows.push({ t: "toggle", label: "Turn to face a sound I choose", say: "when it is out of sight, choosing it from the list turns you to look at it", get: () => app.autoLook !== false, set: (v) => app.setAutoLook(v) });
       rows.push({ t: "note", text: "Match: bring your mix toward one you like, by moving things first." }, ...matchRows(app));
@@ -50551,7 +50554,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     "m:lab": { t: "Lab", does: "Sand, a laser, water, a candle and air, worked by your own mix as it plays, so you can see what sound does to real things.", how: "Pick a rig; it stands in front of you while the song plays.", words: ["Transient", "Sub-bass"] },
     "m:files": { t: "Session", does: "The song you are working on: its name, saving and opening, and bringing sounds in.", how: "Drop audio files, a zip of stems or a session folder (REAPER, Logic, Pro Tools) on the room, or choose them here.", daw: "File: new, open, save, import audio.", words: ["Stem"] },
     "m:export": { t: "Print", does: "Writes the finished mix to a file: UHJ stereo for release, binaural for headphones, ambisonics to keep, or a Dolby Atmos master.", how: "UHJ stereo is the one for music releases: it plays on any stereo and a UHJ decoder opens it back into surround.", daw: "Bounce Mix, or Export.", tape: "Printing the mix down to a two-track master tape.", words: ["UHJ", "Bounce", "Dither", "Ambisonics"] },
-    "#tipsbtn": { t: "Tips", does: "Switches these cards on and off.", how: "Press H at any time. Press ? to open the guide: How do I…, the words of sound, and every key." },
+    "#tipsbtn": { t: "Tips", does: "A menu: these cards on and off, How do I…, Hear it done (the tour of effects), the words of sound, and every key.", how: "H switches the cards, ? opens the guide." },
     "#dust": { t: "Particles", does: "The particles tab: every sound at once, or choose a track and set its own particles: how many, how they spread, how they hold together.", how: "P opens it. Shift P puts every sound into particles, and back", daw: "Granular processing, or a wide pad made by effects.", words: ["Granular"] },
     "#save": { t: "Save", does: "Saves the session.", how: "Ctrl or Cmd and S. Add Shift to save it as a new file.", daw: "File › Save." },
     "#saveas": { t: "Save as", does: "Keeps this file as it is and carries on in a new one.", how: "Ctrl or Cmd, Shift and S.", daw: "File › Save As (or Save Copy In)." },
@@ -50567,7 +50570,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     "#uhjback": { t: "Use UHJ", does: "Puts listening back on UHJ stereo, the way your mix will sound as a stereo release.", words: ["UHJ"] },
     "#uhjoff": { t: "Keep this", does: "Keeps the listening you chose and hides the note about UHJ." },
     "#apart": { t: "Particles apart", does: "Holds the particles of a split sound apart, or lets them drift together." },
-    "#grip": { t: "Grip", does: "What moves when you drag a particle: one, or a handful. Shift swaps for one drag.", words: ["Granular"] },
+    "#grip": { t: "Grip", does: "What moves when you drag a particle: one, or a handful. Alt swaps for one drag.", words: ["Granular"] },
     "#consolebar": { t: "Console tools", does: "Only what a mix on faders needs: record moves, mutes and solos off, gang, the chosen strip, buses and master, gain staging, buses, the room switch and the tape.", how: "Fader moves are a ride unless Record moves is on." },
     "m:effects": { t: "Effects", does: "Standard effects — doubling, chorus, slapback, gated reverb, flanger, telephone and more — each done with a real thing in the room, any number at once. Below them, each effect by hand.", how: "Choose the track, then press as many as you like. Take them all off, or Undo." },
     "#walkonly": { t: "Walk only", does: "Nothing in the room can be chosen or lit up: the keys and the mouse only move you. The desk still works.", how: "N, or this button. W A S D walk, the arrows look round. Press it again to choose things.", daw: "Like locking the edit so a stray click changes nothing." },
@@ -50857,7 +50860,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
 .tippulse{animation:tippulse 1.2s ease-out 3;outline:3px solid #ffc766!important;outline-offset:2px}@keyframes tippulse{50%{outline-color:transparent}}
 #tipnote{position:fixed;z-index:59;left:50%;bottom:70px;transform:translateX(-50%);background:#15171cee;color:#eee;padding:8px 14px;border-radius:8px;font:14px 'Barlow Semi Condensed',system-ui,sans-serif;border:1px solid #ffc76666}
 `;
-  var KEYS = [["Space", "play or stop"], ["W S", "chosen sound nearer, further"], ["A D", "round to the left, right"], ["↑ ↓", "higher, lower"], ["← →", "turn it"], ["Q E", "smaller, bigger"], ["Shift", "three times as fast"], ["1 2 3", "Move, Turn, Stretch"], ["0", "reset what the tool does (Shift: everything)"], ["M O", "mute, solo"], ["R", "record moves"], ["G", "floor guide"], ["P", "every sound into particles"], ["F", "waves"], ["B", "weave"], ["C", "tape"], ["T", "tracks"], ["S", "in Tape: cut"], ["X", "in Tracks: split"], ["V", "chair or above"], ["Delete", "remove the chosen sound or piece"], ["Ctrl/Cmd Z", "undo"], ["Ctrl/Cmd S", "save (Shift: save as)"], ["Ctrl/Cmd O", "open"], ["K", "console only"], ["Shift-click fader", "gang it"], ["H", "tips on or off"], ["?", "this guide"]];
+  var KEYS = [["Space", "play or stop"], ["W S", "walk forward, back (with a sound steered: nearer, further)"], ["A D", "step left, right (steered: round to the left, right)"], ["↑ ↓", "look up, down (steered: higher, lower)"], ["← →", "turn left, right (steered: turn it)"], ["Q E", "steered: smaller, bigger"], ["Shift", "the keys and the mouse always move you: a Shift-click on a sound looks round and leaves it where it is"], ["[ ]", "slower, faster: walking, turning and steering"], ["Alt-drag", "Turn on its other axis, Stretch every way at once, a handful of specks"], ["N", "walk only"], ["Esc", "let go of the chosen sound"], ["1 2 3", "Move, Turn, Stretch"], ["0", "reset what the tool does (Shift: everything)"], ["M O", "mute, solo"], ["R", "record moves"], ["G", "floor guide"], ["P", "every sound into particles"], ["F", "waves"], ["B", "weave"], ["C", "tape"], ["T", "tracks"], ["S", "in Tape: cut"], ["X", "in Tracks: split"], ["V", "chair or above"], ["Delete", "remove the chosen sound or piece"], ["Ctrl/Cmd Z", "undo"], ["Ctrl/Cmd S", "save (Shift: save as)"], ["Ctrl/Cmd O", "open"], ["K", "console only"], ["Shift-click fader", "gang it"], ["H", "tips on or off"], ["?", "this guide"]];
   var textOf = (el2) => (el2?.textContent || "").replace(/\s+/g, " ").trim();
   var clean = (s2) => s2.replace(/\s*\([A-Z]\)$/, "").trim();
   function installTips(app) {
@@ -50903,13 +50906,61 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
       app.say?.(on2 ? "Tips are on: point at anything to see what it does. H turns them off, ? opens the guide." : "Tips are off. H brings them back.");
     };
     btn.ariaPressed = String(on2);
+    btn.setAttribute("aria-haspopup", "menu");
+    const menu = document.createElement("div");
+    menu.id = "tipsmenu";
+    menu.setAttribute("role", "menu");
+    menu.hidden = true;
+    menu.style.cssText = "position:fixed;top:56px;right:10px;z-index:61;display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:8px;background:#121618f2;box-shadow:0 8px 24px #000a;min-width:240px";
+    document.body.append(menu);
+    const item = (text3, run) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.textContent = text3;
+      b.style.textAlign = "left";
+      b.onclick = () => {
+        menu.hidden = true;
+        run();
+      };
+      menu.append(b);
+      return b;
+    };
+    const shut = document.createElement("button");
+    shut.type = "button";
+    shut.textContent = "×";
+    shut.setAttribute("aria-label", "Close");
+    shut.style.cssText = "align-self:flex-end;width:26px;height:26px;padding:0;font-size:17px;line-height:1";
+    shut.onclick = () => {
+      menu.hidden = true;
+    };
+    menu.append(shut);
+    const cards = item("", () => set(!on2));
+    item("How do I…  (?)", () => openGuide("goals"));
+    item("Hear it done: the tour of effects", () => openGuide("demos"));
+    item("Start the tour now", () => app.tour?.start(0));
+    item("Words", () => openGuide("words"));
+    item("Keys", () => openGuide("keys"));
     btn.onclick = (e) => {
-      e.shiftKey ? openGuide() : set(!on2);
+      if (e.shiftKey) {
+        openGuide();
+        return;
+      }
+      cards.textContent = on2 ? "Tips on cards: on (H)" : "Tips on cards: off (H)";
+      menu.hidden = !menu.hidden;
+      if (!menu.hidden) {
+        cards.focus();
+      }
     };
     btn.oncontextmenu = (e) => {
       e.preventDefault();
       openGuide();
     };
+    addEventListener("pointerdown", (e) => {
+      if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) {
+        menu.hidden = true;
+      }
+    }, true);
     const keyOf = (el2) => {
       if (!el2 || el2 === document.body) {
         return null;
@@ -51178,6 +51229,8 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
       } else if (e.key === "?") {
         e.stopImmediatePropagation();
         guide2.style.display === "flex" ? guide2.style.display = "none" : openGuide();
+      } else if (e.code === "Escape" && !menu.hidden) {
+        menu.hidden = true;
       } else if (e.code === "Escape" && guide2.style.display === "flex") {
         guide2.style.display = "none";
       }
@@ -53210,6 +53263,8 @@ body.console.tapehidden #tapeback{display:inline-flex}
     tool("Sort into buses", "Every track out through the bus that suits it", () => app.rack?.sortAll());
     const roomTool = tool("Room: on", "Show the room, only its backdrop, or darkness: only the desk and the tape stay", () => app.deck?.nextMode());
     const tapeTool = tool("Put the tape away", "Hide or show the tape machine", () => showTape(tapeHidden));
+    const boardTool = tool("Board only", "Just the mixing board, close up, every fader in reach: no tape, no room. Press again to bring them back.", () => setBoardOnly(!boardOnly));
+    tool("Close to the board", "Put me back at the board, every fader in sight", () => toBoard());
     tool("Leave", "K. Back to the whole room", () => set(false));
     const rackShown = () => {
       document.body.classList.toggle("rackopen", !!app.consoleRack);
@@ -53227,6 +53282,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
       roomTool.textContent = m;
       roomBtn.textContent = m;
       tapeTool.textContent = tapeHidden ? "Bring the tape back" : "Put the tape away";
+      boardTool.ariaPressed = String(boardOnly);
       scrubTool.textContent = app.scrubSound === false ? "Scrub sound: off" : "Scrub sound: on";
       scrubTool.ariaPressed = String(app.scrubSound !== false);
     };
@@ -53240,6 +53296,40 @@ body.console.tapehidden #tapeback{display:inline-flex}
     }
     let on2 = false, was = null, hits = [], held = null, tapeHidden = false;
     const screen = {};
+    let boardOnly = false, before = null;
+    const toBoard = () => {
+      if (app.renderer?.xr?.isPresenting) {
+        const head2 = new app.camera.position.constructor();
+        app.camera.getWorldPosition(head2);
+        app.rig.position.x += SEAT[0] - 0.03 - head2.x;
+        app.rig.position.z += SEAT[2] + 0.34 - head2.z;
+        return;
+      }
+      const alone2 = boardOnly || tapeHidden;
+      app.seat.set(SEAT[0] - 0.03, SEAT[1] + 0.22, SEAT[2] + (alone2 ? 0.32 : 0.42));
+      app.look = { yaw: 0, pitch: -0.8 };
+      app.camera.fov = Math.max(app.camera.fov, alone2 ? 70 : 72);
+      app.camera.updateProjectionMatrix();
+    };
+    const setBoardOnly = (v) => {
+      if (v === boardOnly) {
+        return;
+      }
+      boardOnly = v;
+      if (v) {
+        before = { tape: tapeHidden, room: app.deck?.mode ?? "room" };
+        showTape(false);
+        app.consoleRack = null;
+        document.body.classList.remove("rackopen", "paneopen");
+        app.deck?.setMode("backdrop");
+        app.say?.("Just the board. Press Board only again to bring the tape and the room back.");
+      } else if (before) {
+        showTape(!before.tape);
+        app.deck?.setMode(before.room);
+        before = null;
+      }
+      toBoard();
+    };
     const set = (v) => {
       if (v === on2) {
         return;
@@ -53256,10 +53346,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
           app.showWaves(false);
         }
         app.setView("seat");
-        app.seat.set(SEAT[0] - 0.12, SEAT[1] + 0.16, SEAT[2] + 0.72);
-        app.look = { yaw: 0, pitch: -0.5 };
-        app.camera.fov = Math.max(app.camera.fov, 66);
-        app.camera.updateProjectionMatrix();
+        toBoard();
         app.say?.("Console only: the faders and the tape, and the console's own tools along the top. Fader moves are a ride unless Record moves is on. K to come back.");
       } else if (was) {
         if (app.deck && app.deck.mode !== "room") {
@@ -53268,6 +53355,10 @@ body.console.tapehidden #tapeback{display:inline-flex}
         }
         app.consoleRack = null;
         document.body.classList.remove("rackopen", "paneopen");
+        if (boardOnly) {
+          boardOnly = false;
+          before = null;
+        }
         if (was.view !== app.view) {
           app.setView(was.view);
         }
@@ -53646,6 +53737,27 @@ body.console.tapehidden #tapeback{display:inline-flex}
     el2.hidden = true;
     el2.style.cssText = "position:fixed;left:12px;bottom:96px;width:360px;z-index:33;border:2px solid #000;border-radius:6px;background:#000;resize:both;overflow:hidden;box-shadow:0 6px 24px #000a";
     document.body.append(el2);
+    const shut = document.createElement("button");
+    shut.type = "button";
+    shut.textContent = "×";
+    shut.setAttribute("aria-label", "Close the picture window");
+    shut.hidden = true;
+    shut.style.cssText = "position:fixed;z-index:34;width:26px;height:26px;padding:0;font-size:17px;line-height:1";
+    document.body.append(shut);
+    shut.onclick = () => {
+      S3.window = false;
+      el2.hidden = true;
+      shut.hidden = true;
+      app.paneStale = true;
+    };
+    setInterval(() => {
+      shut.hidden = el2.hidden;
+      if (!el2.hidden) {
+        const r = el2.getBoundingClientRect();
+        shut.style.left = `${r.right - 30}px`;
+        shut.style.top = `${r.top + 4}px`;
+      }
+    }, 200);
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "video/*,.mp4,.m4v,.mov,.webm,.mkv";
@@ -54231,7 +54343,14 @@ body.console.tapehidden #tapeback{display:inline-flex}
         app.say("Kept. It is yours to change now; Undo goes back.");
       }, "end the tour and keep this stop as your session");
       btn("End the tour", end2, "put your own session back");
-      card.append(head2, h, p, row2);
+      const x = document.createElement("button");
+      x.type = "button";
+      x.textContent = "×";
+      x.setAttribute("aria-label", "End the tour");
+      x.style.cssText = "position:absolute;top:8px;right:10px;width:26px;height:26px;padding:0;font-size:17px;line-height:1";
+      x.onclick = end2;
+      head2.style.paddingRight = "34px";
+      card.append(x, head2, h, p, row2);
       card.hidden = false;
     };
     const start2 = (i = 0) => {
@@ -54730,6 +54849,52 @@ body.console.tapehidden #tapeback{display:inline-flex}
       } catch {
       }
       this.say(on2 ? "Click a sound to steer it; click the sky or the ground to walk again." : "Clicking no longer switches between steering and walking. Steer and Esc still do.");
+      this.paneStale = true;
+    }
+    // every view that opens over the room gets an ×, the same as the panel's
+    addCloses() {
+      const x = (host2, run, label2) => {
+        if (!host2 || host2.querySelector(":scope > .shutx")) {
+          return;
+        }
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "shutx";
+        b.textContent = "×";
+        b.setAttribute("aria-label", label2);
+        b.style.cssText = "position:absolute;top:6px;right:8px;z-index:5;width:28px;height:28px;padding:0;font-size:18px;line-height:1";
+        b.onclick = run;
+        host2.style.position ||= "relative";
+        host2.append(b);
+      };
+      x($3("tracks"), () => this.showTracks(false), "Close the tracks");
+      x($3("waves"), () => this.showWaves(false), "Close the waves");
+      const f = document.createElement("button");
+      f.type = "button";
+      f.id = "benchshut";
+      f.hidden = true;
+      f.style.cssText = "position:fixed;top:64px;right:12px;z-index:32;padding:4px 12px";
+      document.body.append(f);
+      f.onclick = () => {
+        if (this.tape.on) {
+          this.showTape(false);
+        } else if (this.playing_?.on) {
+          this.open("play");
+        }
+      };
+      setInterval(() => {
+        const tape = this.tape.on, play = !!this.playing_?.on && this.mode === "play";
+        f.hidden = !(tape || play) || document.body.classList.contains("console");
+        f.textContent = tape ? "× Close the tape bench" : "× Put the instrument away";
+      }, 300);
+    }
+    // one speed for every move of the keys: walking, turning, and steering a sound. [ slower, ] faster
+    get stride() {
+      return this.paceNow ?? 1;
+    }
+    setPace(v) {
+      this.paceNow = clamp3(v, 0.2, 5);
+      this.say(`Speed ${this.paceNow < 0.995 || this.paceNow > 1.005 ? this.paceNow.toFixed(2) + " times" : "normal"}. [ slower, ] faster.`);
       this.paneStale = true;
     }
     setAutoLook(on2) {
@@ -55279,7 +55444,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
     // W S nearer and farther, A D round you, arrows up, down and turning, Q E size. It gathers speed and coasts to a stop.
     steer(dt) {
       const o = this.selected, w = this.walk, shift = w.has("ShiftLeft") || w.has("ShiftRight"), on2 = this.steering && !this.walkOnly && o && !shift && !this.renderer.xr.isPresenting, d = this.drift, key = (a, b) => on2 ? (w.has(a) ? 1 : 0) - (w.has(b) ? 1 : 0) : 0;
-      const want = { near: key("KeyW", "KeyS"), around: key("KeyD", "KeyA"), up: key("ArrowUp", "ArrowDown"), face: key("ArrowRight", "ArrowLeft"), size: key("KeyE", "KeyQ") }, busy = Object.values(want).some((v) => v), quick = 1;
+      const want = { near: key("KeyW", "KeyS"), around: key("KeyD", "KeyA"), up: key("ArrowUp", "ArrowDown"), face: key("ArrowRight", "ArrowLeft"), size: key("KeyE", "KeyQ") }, busy = Object.values(want).some((v) => v), quick = this.stride;
       if (busy && this.steered !== o) {
         if (this.steered) {
           this.letGo();
@@ -57341,12 +57506,12 @@ body.console.tapehidden #tapeback{display:inline-flex}
       this.renderer.render(this.world, this.camera);
     }
     moveCamera(dt) {
-      const c = this.camera, cover = this.tracksOpen ? $3("tracks").offsetHeight : this.waves.on ? $3("waves").offsetHeight : 0, me = this.walkOnly || !(this.steering && this.selected) || this.walk.has("ShiftLeft") || this.walk.has("ShiftRight");
+      const B = document.body.classList, reel2 = B.contains("console") && !B.contains("tapehidden") ? ($3("reelview")?.offsetHeight ?? 0) + 42 : 0, c = this.camera, cover = this.tracksOpen ? $3("tracks").offsetHeight : this.waves.on ? $3("waves").offsetHeight : reel2 ? -reel2 : 0, me = this.walkOnly || !(this.steering && this.selected) || this.walk.has("ShiftLeft") || this.walk.has("ShiftRight");
       this.lift = (this.lift ?? 0) + (cover - (this.lift ?? 0)) * Math.min(1, dt * 8);
       if (Math.abs(this.lift - (this.lifted ?? 0)) > 0.4 || this.liftH !== innerHeight + innerWidth) {
         this.lifted = this.lift;
         this.liftH = innerHeight + innerWidth;
-        if (this.lift > 1) {
+        if (Math.abs(this.lift) > 1) {
           c.setViewOffset(innerWidth, innerHeight, 0, this.lift / 2, innerWidth, innerHeight);
         } else {
           c.clearViewOffset();
@@ -57357,7 +57522,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
         a.cx ??= 0;
         a.cz ??= 0;
         if (me) {
-          const w = this.walk, k = dt, f = (w.has("KeyW") ? 1 : 0) - (w.has("KeyS") ? 1 : 0), s2 = (w.has("KeyD") ? 1 : 0) - (w.has("KeyA") ? 1 : 0), turn = (w.has("ArrowRight") ? 1 : 0) - (w.has("ArrowLeft") ? 1 : 0), tilt = (w.has("ArrowUp") ? 1 : 0) - (w.has("ArrowDown") ? 1 : 0), m = a.far * 0.45 * k;
+          const w = this.walk, k = dt * this.stride, f = (w.has("KeyW") ? 1 : 0) - (w.has("KeyS") ? 1 : 0), s2 = (w.has("KeyD") ? 1 : 0) - (w.has("KeyA") ? 1 : 0), turn = (w.has("ArrowRight") ? 1 : 0) - (w.has("ArrowLeft") ? 1 : 0), tilt = (w.has("ArrowUp") ? 1 : 0) - (w.has("ArrowDown") ? 1 : 0), m = a.far * 0.45 * k;
           a.cx += (-Math.sin(a.yaw) * f + Math.cos(a.yaw) * s2) * m;
           a.cz += (-Math.cos(a.yaw) * f - Math.sin(a.yaw) * s2) * m;
           a.yaw += turn * 1.4 * k;
@@ -57366,12 +57531,12 @@ body.console.tapehidden #tapeback{display:inline-flex}
         c.position.set(a.cx + Math.sin(a.yaw) * Math.cos(a.pitch) * a.far, 1 + Math.sin(a.pitch) * a.far, a.cz + Math.cos(a.yaw) * Math.cos(a.pitch) * a.far);
         c.lookAt(a.cx, 1, a.cz);
       } else {
-        const speed = 2.6 * dt, f = !me ? 0 : (this.walk.has("KeyW") ? 1 : 0) - (this.walk.has("KeyS") ? 1 : 0), s2 = !me ? 0 : (this.walk.has("KeyD") ? 1 : 0) - (this.walk.has("KeyA") ? 1 : 0);
+        const speed = 2.6 * dt * this.stride, f = !me ? 0 : (this.walk.has("KeyW") ? 1 : 0) - (this.walk.has("KeyS") ? 1 : 0), s2 = !me ? 0 : (this.walk.has("KeyD") ? 1 : 0) - (this.walk.has("KeyA") ? 1 : 0);
         if (me) {
           const turn = (this.walk.has("ArrowLeft") ? 1 : 0) - (this.walk.has("ArrowRight") ? 1 : 0), tilt = (this.walk.has("ArrowUp") ? 1 : 0) - (this.walk.has("ArrowDown") ? 1 : 0);
           if (turn || tilt) {
             this.lookGoal = null;
-            this.look = { yaw: this.look.yaw + turn * 1.7 * dt, pitch: clamp3(this.look.pitch + tilt * 1.1 * dt, -1.45, 1.45) };
+            this.look = { yaw: this.look.yaw + turn * 1.7 * dt * Math.sqrt(this.stride), pitch: clamp3(this.look.pitch + tilt * 1.1 * dt * Math.sqrt(this.stride), -1.45, 1.45) };
           }
         }
         if (this.lookGoal) {
@@ -57638,7 +57803,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
           } else {
             this.pressControl(c);
           }
-        } else if (hit?.item) {
+        } else if (hit?.item && !e.shiftKey) {
           this.mark();
           if (hit.item !== this.selectedId) {
             this.select(hit.item);
@@ -57648,8 +57813,8 @@ body.console.tapehidden #tapeback{display:inline-flex}
           }
           const it = this.item;
           this.hold(it);
-          if (hit.speck !== void 0 && this.tool === "Move" && (it.swarm.grip ?? "whole") !== "whole" !== e.shiftKey) {
-            drag = { specks: this.takeSpecks(it, hit, e.shiftKey ? "handful" : it.swarm.grip), held: true, x: e.clientX, y: e.clientY };
+          if (hit.speck !== void 0 && this.tool === "Move" && (it.swarm.grip ?? "whole") !== "whole" !== e.altKey) {
+            drag = { specks: this.takeSpecks(it, hit, e.altKey ? "handful" : it.swarm.grip), held: true, x: e.clientX, y: e.clientY };
             return;
           }
           const p = V4(...it.pos);
@@ -57859,6 +58024,10 @@ body.console.tapehidden #tapeback{display:inline-flex}
           this.setWalkOnly();
           return;
         }
+        if ((e.code === "BracketLeft" || e.code === "BracketRight") && !e.ctrlKey && !e.metaKey) {
+          this.setPace(this.stride * (e.code === "BracketRight" ? 1.25 : 0.8));
+          return;
+        }
         if (e.code === "Space") {
           e.preventDefault();
           this.play();
@@ -57963,8 +58132,8 @@ body.console.tapehidden #tapeback{display:inline-flex}
       const it = drag.item;
       if (this.tool === "Turn") {
         const right = V4(1, 0, 0).applyQuaternion(this.camera.quaternion), k = 0.01;
-        turnBy2(it, e.shiftKey ? this.camera.getWorldDirection(V4()).toArray() : [0, 1, 0], (e.shiftKey ? -1 : 1) * dx * k);
-        if (!e.shiftKey) {
+        turnBy2(it, e.altKey ? this.camera.getWorldDirection(V4()).toArray() : [0, 1, 0], (e.altKey ? -1 : 1) * dx * k);
+        if (!e.altKey) {
           turnBy2(it, right.toArray(), dy * k);
         }
       } else if (this.tool === "Stretch") {
@@ -57977,7 +58146,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
           }), i = w.indexOf(Math.max(...w));
           it.size[i] = clamp3(it.size[i] * Math.exp(by), 0.03, 250);
         };
-        if (e.shiftKey) {
+        if (e.altKey) {
           it.size = it.size.map((v) => clamp3(v * Math.exp((dx - dy) * 6e-3), 0.03, 250));
         } else {
           grow(right, dx * 8e-3);
@@ -57985,7 +58154,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
         }
       } else {
         const o = ray.ray.origin, v = ray.ray.direction, was = azimuthOf(it);
-        if (this.view === "above" && !e.shiftKey) {
+        if (this.view === "above" && !e.altKey) {
           const k = (drag.point.y + drag.grab.y - o.y) / v.y;
           if (k > 0 && k < 900) {
             it.pos[0] = o.x + v.x * k - drag.grab.x;
@@ -59263,14 +59432,15 @@ body.console.tapehidden #tapeback{display:inline-flex}
       app.touch();
     }
     // move yourself where you are looking: forward and back, side to side
+    // as fast as the stick is pushed, times the desk's speed
     travel(ax, ay, dt) {
-      const app = this.app, q = new Quaternion();
+      const app = this.app, q = new Quaternion(), k = 2.4 * app.stride;
       app.camera.getWorldQuaternion(q);
       const f = V4(0, 0, -1).applyQuaternion(q);
       f.y = 0;
       f.normalize();
       const r = V4(-f.z, 0, f.x);
-      app.rig.position.addScaledVector(f, -ay * dt * 2.4).addScaledVector(r, ax * dt * 2.4);
+      app.rig.position.addScaledVector(f, -ay * dt * k).addScaledVector(r, ax * dt * k);
     }
     // An open hand circled in front of you walks you: clockwise forward, the other way back, faster as it circles faster.
     // The same circling as rolling the tape, so it is left to the tape where the tape machine is in reach.
@@ -59304,7 +59474,8 @@ body.console.tapehidden #tapeback{display:inline-flex}
       if (w.held < 0.35) {
         return;
       }
-      this.travel(0, Math.sign(w.omega) * Math.min(2.5, turns * 0.9), dt);
+      const o = this.hands[1 - h.i], J2 = (n) => o.hand?.joints?.[n], a2 = J2("index-finger-tip"), b2 = J2("wrist"), open2 = o.source?.hand && a2?.visible && b2?.visible ? clamp3((V4().setFromMatrixPosition(a2.matrixWorld).distanceTo(V4().setFromMatrixPosition(b2.matrixWorld)) - 0.09) / 0.09, 0, 1) : 0.5;
+      this.travel(0, Math.sign(w.omega) * Math.min(2.5, turns * 0.9) * (0.3 + open2 * 2.2) * app.stride, dt);
     }
     update(dt) {
       const app = this.app;
@@ -59469,13 +59640,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
           this.carry(h, dt, ax, ay, stick);
         } else if (!h.hold && !hit?.slate && !hit?.board && !hit?.deck && !hit?.screen && stick) {
           if (h.source.handedness === "left") {
-            const q = new Quaternion();
-            app.camera.getWorldQuaternion(q);
-            const f = V4(0, 0, -1).applyQuaternion(q);
-            f.y = 0;
-            f.normalize();
-            const r = V4(-f.z, 0, f.x);
-            app.rig.position.addScaledVector(f, -ay * dt * 2.4).addScaledVector(r, ax * dt * 2.4);
+            this.travel(ax, ay, dt);
           } else if (Math.abs(ax) > 0.6) {
             if (!h.snapped) {
               h.snapped = true;
@@ -59542,6 +59707,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
     app.rack = new Rack(app);
     app.consoleOnly = installConsoleOnly(app);
     app.deck = installDeck(app);
+    app.addCloses();
     app.video = installVideo(app);
     app.tour = installTour(app);
     app.tourStops = STOPS;

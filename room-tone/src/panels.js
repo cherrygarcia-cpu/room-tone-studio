@@ -245,6 +245,7 @@ const panelOf = (app, mode) => {
         if (app.hasLast) {rows.push({t: "card", name: "Bring back the last session", say: "what was open and unsaved before this one", do: () => app.bringBack()})}
         for (const r of app.recents) {rows.push({t: "card", name: r.name, say: `opened or saved ${ago(r.at)}`, do: () => app.openRecent(r.handle)})}
         rows.push({t: "note", text: "The picture: a video to mix to, on a screen in the room, in step with the song."}, ...(app.video?.rows() ?? []))
+        rows.push({t: "slider", k: "pace", label: "Speed of moving and steering", min: .2, max: 5, get: () => app.stride, set: v => {app.paceNow = v}, fmt: v => `${v.toFixed(2)} times`, log: 1, say: "[ slower, ] faster, at any time"})
         rows.push({t: "toggle", label: "Click a sound to steer it", say: "and click the sky or the ground to walk again", get: () => app.clickSteer, set: v => app.setClickSteer(v)})
         rows.push({t: "toggle", label: "Turn to face a sound I choose", say: "when it is out of sight, choosing it from the list turns you to look at it", get: () => app.autoLook !== false, set: v => app.setAutoLook(v)})
         // matching a mix you like is part of the session

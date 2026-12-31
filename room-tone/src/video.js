@@ -15,6 +15,10 @@ export function installVideo(app) {
     el.id = "picturewindow"; el.setAttribute("aria-label", "The picture"); el.hidden = true
     el.style.cssText = "position:fixed;left:12px;bottom:96px;width:360px;z-index:33;border:2px solid #000;border-radius:6px;background:#000;resize:both;overflow:hidden;box-shadow:0 6px 24px #000a"
     document.body.append(el)
+    // the window's own ×, kept on its top right corner
+    const shut = document.createElement("button"); shut.type = "button"; shut.textContent = "×"; shut.setAttribute("aria-label", "Close the picture window"); shut.hidden = true; shut.style.cssText = "position:fixed;z-index:34;width:26px;height:26px;padding:0;font-size:17px;line-height:1"; document.body.append(shut)
+    shut.onclick = () => {S.window = false; el.hidden = true; shut.hidden = true; app.paneStale = true}
+    setInterval(() => {shut.hidden = el.hidden; if (!el.hidden) {const r = el.getBoundingClientRect(); shut.style.left = `${r.right - 30}px`; shut.style.top = `${r.top + 4}px`}}, 200)
     const input = document.createElement("input"); input.type = "file"; input.accept = "video/*,.mp4,.m4v,.mov,.webm,.mkv"; input.hidden = true; document.body.append(input)
     const map = new T.VideoTexture(el); map.colorSpace = T.SRGBColorSpace
     const group = new T.Group(); group.name = "picture screen"; group.visible = false

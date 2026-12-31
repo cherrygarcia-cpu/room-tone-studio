@@ -18,7 +18,7 @@ export const TIPS = {
     "m:lab": {t: "Lab", does: "Sand, a laser, water, a candle and air, worked by your own mix as it plays, so you can see what sound does to real things.", how: "Pick a rig; it stands in front of you while the song plays.", words: ["Transient", "Sub-bass"]},
     "m:files": {t: "Session", does: "The song you are working on: its name, saving and opening, and bringing sounds in.", how: "Drop audio files, a zip of stems or a session folder (REAPER, Logic, Pro Tools) on the room, or choose them here.", daw: "File: new, open, save, import audio.", words: ["Stem"]},
     "m:export": {t: "Print", does: "Writes the finished mix to a file: UHJ stereo for release, binaural for headphones, ambisonics to keep, or a Dolby Atmos master.", how: "UHJ stereo is the one for music releases: it plays on any stereo and a UHJ decoder opens it back into surround.", daw: "Bounce Mix, or Export.", tape: "Printing the mix down to a two-track master tape.", words: ["UHJ", "Bounce", "Dither", "Ambisonics"]},
-    "#tipsbtn": {t: "Tips", does: "Switches these cards on and off.", how: "Press H at any time. Press ? to open the guide: How do I…, the words of sound, and every key."},
+    "#tipsbtn": {t: "Tips", does: "A menu: these cards on and off, How do I…, Hear it done (the tour of effects), the words of sound, and every key.", how: "H switches the cards, ? opens the guide."},
     "#dust": {t: "Particles", does: "The particles tab: every sound at once, or choose a track and set its own particles: how many, how they spread, how they hold together.", how: "P opens it. Shift P puts every sound into particles, and back", daw: "Granular processing, or a wide pad made by effects.", words: ["Granular"]},
     "#save": {t: "Save", does: "Saves the session.", how: "Ctrl or Cmd and S. Add Shift to save it as a new file.", daw: "File › Save."},
     "#saveas": {t: "Save as", does: "Keeps this file as it is and carries on in a new one.", how: "Ctrl or Cmd, Shift and S.", daw: "File › Save As (or Save Copy In)."},
@@ -34,7 +34,7 @@ export const TIPS = {
     "#uhjback": {t: "Use UHJ", does: "Puts listening back on UHJ stereo, the way your mix will sound as a stereo release.", words: ["UHJ"]},
     "#uhjoff": {t: "Keep this", does: "Keeps the listening you chose and hides the note about UHJ."},
     "#apart": {t: "Particles apart", does: "Holds the particles of a split sound apart, or lets them drift together."},
-    "#grip": {t: "Grip", does: "What moves when you drag a particle: one, or a handful. Shift swaps for one drag.", words: ["Granular"]},
+    "#grip": {t: "Grip", does: "What moves when you drag a particle: one, or a handful. Alt swaps for one drag.", words: ["Granular"]},
     "#consolebar": {t: "Console tools", does: "Only what a mix on faders needs: record moves, mutes and solos off, gang, the chosen strip, buses and master, gain staging, buses, the room switch and the tape.", how: "Fader moves are a ride unless Record moves is on."},
     "m:effects": {t: "Effects", does: "Standard effects — doubling, chorus, slapback, gated reverb, flanger, telephone and more — each done with a real thing in the room, any number at once. Below them, each effect by hand.", how: "Choose the track, then press as many as you like. Take them all off, or Undo."},
     "#walkonly": {t: "Walk only", does: "Nothing in the room can be chosen or lit up: the keys and the mouse only move you. The desk still works.", how: "N, or this button. W A S D walk, the arrows look round. Press it again to choose things.", daw: "Like locking the edit so a stray click changes nothing."},
@@ -332,7 +332,7 @@ const css = `
 .tippulse{animation:tippulse 1.2s ease-out 3;outline:3px solid #ffc766!important;outline-offset:2px}@keyframes tippulse{50%{outline-color:transparent}}
 #tipnote{position:fixed;z-index:59;left:50%;bottom:70px;transform:translateX(-50%);background:#15171cee;color:#eee;padding:8px 14px;border-radius:8px;font:14px 'Barlow Semi Condensed',system-ui,sans-serif;border:1px solid #ffc76666}
 `
-const KEYS = [["Space", "play or stop"], ["W S", "chosen sound nearer, further"], ["A D", "round to the left, right"], ["↑ ↓", "higher, lower"], ["← →", "turn it"], ["Q E", "smaller, bigger"], ["Shift", "three times as fast"], ["1 2 3", "Move, Turn, Stretch"], ["0", "reset what the tool does (Shift: everything)"], ["M O", "mute, solo"], ["R", "record moves"], ["G", "floor guide"], ["P", "every sound into particles"], ["F", "waves"], ["B", "weave"], ["C", "tape"], ["T", "tracks"], ["S", "in Tape: cut"], ["X", "in Tracks: split"], ["V", "chair or above"], ["Delete", "remove the chosen sound or piece"], ["Ctrl/Cmd Z", "undo"], ["Ctrl/Cmd S", "save (Shift: save as)"], ["Ctrl/Cmd O", "open"], ["K", "console only"], ["Shift-click fader", "gang it"], ["H", "tips on or off"], ["?", "this guide"]]
+const KEYS = [["Space", "play or stop"], ["W S", "walk forward, back (with a sound steered: nearer, further)"], ["A D", "step left, right (steered: round to the left, right)"], ["↑ ↓", "look up, down (steered: higher, lower)"], ["← →", "turn left, right (steered: turn it)"], ["Q E", "steered: smaller, bigger"], ["Shift", "the keys and the mouse always move you: a Shift-click on a sound looks round and leaves it where it is"], ["[ ]", "slower, faster: walking, turning and steering"], ["Alt-drag", "Turn on its other axis, Stretch every way at once, a handful of specks"], ["N", "walk only"], ["Esc", "let go of the chosen sound"], ["1 2 3", "Move, Turn, Stretch"], ["0", "reset what the tool does (Shift: everything)"], ["M O", "mute, solo"], ["R", "record moves"], ["G", "floor guide"], ["P", "every sound into particles"], ["F", "waves"], ["B", "weave"], ["C", "tape"], ["T", "tracks"], ["S", "in Tape: cut"], ["X", "in Tracks: split"], ["V", "chair or above"], ["Delete", "remove the chosen sound or piece"], ["Ctrl/Cmd Z", "undo"], ["Ctrl/Cmd S", "save (Shift: save as)"], ["Ctrl/Cmd O", "open"], ["K", "console only"], ["Shift-click fader", "gang it"], ["H", "tips on or off"], ["?", "this guide"]]
 
 const textOf = el => (el?.textContent || "").replace(/\s+/g, " ").trim()
 const clean = s => s.replace(/\s*\([A-Z]\)$/, "").trim()
@@ -346,7 +346,18 @@ export function installTips(app) {
     const bar = $("bar"), btn = document.createElement("button"); btn.type = "button"; btn.id = "tipsbtn"; btn.textContent = "Tips"; btn.title = "H. What everything does, and how to get where you want to go"
     if (bar) {bar.append(btn)} else {btn.style.cssText = "position:fixed;top:10px;right:10px;z-index:60"; document.body.append(btn)}
     const set = v => {on = v; btn.ariaPressed = String(on); try {localStorage.setItem(ON, on ? "1" : "0")} catch (e) {} if (!on) {hide()} app.say?.(on ? "Tips are on: point at anything to see what it does. H turns them off, ? opens the guide." : "Tips are off. H brings them back.")}
-    btn.ariaPressed = String(on); btn.onclick = e => {e.shiftKey ? openGuide() : set(!on)}; btn.oncontextmenu = e => {e.preventDefault(); openGuide()}
+    btn.ariaPressed = String(on); btn.setAttribute("aria-haspopup", "menu")
+    // the Tips button opens a menu, so the guide and the tour are in sight, not behind a key
+    const menu = document.createElement("div"); menu.id = "tipsmenu"; menu.setAttribute("role", "menu"); menu.hidden = true
+    menu.style.cssText = "position:fixed;top:56px;right:10px;z-index:61;display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:8px;background:#121618f2;box-shadow:0 8px 24px #000a;min-width:240px"
+    document.body.append(menu)
+    const item = (text, run) => {const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem"); b.textContent = text; b.style.textAlign = "left"; b.onclick = () => {menu.hidden = true; run()}; menu.append(b); return b}
+    const shut = document.createElement("button"); shut.type = "button"; shut.textContent = "×"; shut.setAttribute("aria-label", "Close"); shut.style.cssText = "align-self:flex-end;width:26px;height:26px;padding:0;font-size:17px;line-height:1"; shut.onclick = () => {menu.hidden = true}; menu.append(shut)
+    const cards = item("", () => set(!on))
+    item("How do I…  (?)", () => openGuide("goals")); item("Hear it done: the tour of effects", () => openGuide("demos")); item("Start the tour now", () => app.tour?.start(0)); item("Words", () => openGuide("words")); item("Keys", () => openGuide("keys"))
+    btn.onclick = e => {if (e.shiftKey) {openGuide(); return} cards.textContent = on ? "Tips on cards: on (H)" : "Tips on cards: off (H)"; menu.hidden = !menu.hidden; if (!menu.hidden) {cards.focus()}}
+    btn.oncontextmenu = e => {e.preventDefault(); openGuide()}
+    addEventListener("pointerdown", e => {if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) {menu.hidden = true}}, true)
 
     // which tip an element is
     const keyOf = el => {
@@ -449,6 +460,7 @@ export function installTips(app) {
         if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName) || e.ctrlKey || e.metaKey || e.altKey) {return}
         if (e.code === "KeyH") {e.stopImmediatePropagation(); set(!on)}
         else if (e.key === "?") {e.stopImmediatePropagation(); guide.style.display === "flex" ? guide.style.display = "none" : openGuide()}
+        else if (e.code === "Escape" && !menu.hidden) {menu.hidden = true}
         else if (e.code === "Escape" && guide.style.display === "flex") {guide.style.display = "none"}
     }, true)
     // the first time, say how it works

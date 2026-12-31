@@ -142,6 +142,8 @@ body.console.tapehidden #tapeback{display:inline-flex}
     tool("Sort into buses", "Every track out through the bus that suits it", () => app.rack?.sortAll())
     const roomTool = tool("Room: on", "Show the room, only its backdrop, or darkness: only the desk and the tape stay", () => app.deck?.nextMode())
     const tapeTool = tool("Put the tape away", "Hide or show the tape machine", () => showTape(tapeHidden))
+    const boardTool = tool("Board only", "Just the mixing board, close up, every fader in reach: no tape, no room. Press again to bring them back.", () => setBoardOnly(!boardOnly))
+    tool("Close to the board", "Put me back at the board, every fader in sight", () => toBoard())
     tool("Leave", "K. Back to the whole room", () => set(false))
     const rackShown = () => {document.body.classList.toggle("rackopen", !!app.consoleRack); if (app.consoleRack) {document.body.classList.remove("paneopen")}}
     const paintTools = () => {
@@ -149,12 +151,29 @@ body.console.tapehidden #tapeback{display:inline-flex}
         stripBtn.ariaPressed = String(app.consoleRack === "strip"); busBtn.ariaPressed = String(app.consoleRack === "desk")
         const m = {room: "Room: on", backdrop: "Room: backdrop", dark: "Room: dark"}[app.deck?.mode ?? "room"]; roomTool.textContent = m; roomBtn.textContent = m
         tapeTool.textContent = tapeHidden ? "Bring the tape back" : "Put the tape away"
+        boardTool.ariaPressed = String(boardOnly)
         scrubTool.textContent = app.scrubSound === false ? "Scrub sound: off" : "Scrub sound: on"; scrubTool.ariaPressed = String(app.scrubSound !== false)
     }
     setInterval(() => {if (on) {paintTools()}}, 400)
     if (bar) {btn.before(tools)}
     let on = false, was = null, hits = [], held = null, tapeHidden = false
     const screen = {}
+    // You are put close to the board, where every fader is in reach and in sight; walk on from there. With the tape
+    // above, the board sits under it; with the board alone it fills the view. In the headset you are moved to stand at it.
+    let boardOnly = false, before = null
+    const toBoard = () => {
+        if (app.renderer?.xr?.isPresenting) {
+            const head = new app.camera.position.constructor(); app.camera.getWorldPosition(head); app.rig.position.x += SEAT[0] - .03 - head.x; app.rig.position.z += SEAT[2] + .34 - head.z; return
+        }
+        const alone = boardOnly || tapeHidden
+        app.seat.set(SEAT[0] - .03, SEAT[1] + .22, SEAT[2] + (alone ? .32 : .42)); app.look = {yaw: 0, pitch: -.8}; app.camera.fov = Math.max(app.camera.fov, alone ? 70 : 72); app.camera.updateProjectionMatrix()
+    }
+    const setBoardOnly = v => {
+        if (v === boardOnly) {return} boardOnly = v
+        if (v) {before = {tape: tapeHidden, room: app.deck?.mode ?? "room"}; showTape(false); app.consoleRack = null; document.body.classList.remove("rackopen", "paneopen"); app.deck?.setMode("backdrop"); app.say?.("Just the board. Press Board only again to bring the tape and the room back.")}
+        else if (before) {showTape(!before.tape); app.deck?.setMode(before.room); before = null}
+        toBoard()
+    }
     const set = v => {
         if (v === on) {return}
         on = v; btn.ariaPressed = String(on); document.body.classList.toggle("console", on)
@@ -163,11 +182,11 @@ body.console.tapehidden #tapeback{display:inline-flex}
             if (app.tracksOpen) {app.showTracks(false)} if (app.waves?.on) {app.showWaves(false)}
             app.setView("seat")
             // back from the desk and looking down at it, so all sixteen strips and the master are in view
-            app.seat.set(SEAT[0] - .12, SEAT[1] + .16, SEAT[2] + .72); app.look = {yaw: 0, pitch: -.5}; app.camera.fov = Math.max(app.camera.fov, 66); app.camera.updateProjectionMatrix()
+            toBoard()
             app.say?.("Console only: the faders and the tape, and the console's own tools along the top. Fader moves are a ride unless Record moves is on. K to come back.")
         } else if (was) {
             if (app.deck && app.deck.mode !== "room") {app.deck.setMode("room"); roomBtn.textContent = "Room: on"}
-            app.consoleRack = null; document.body.classList.remove("rackopen", "paneopen")
+            app.consoleRack = null; document.body.classList.remove("rackopen", "paneopen"); if (boardOnly) {boardOnly = false; before = null}
             if (was.view !== app.view) {app.setView(was.view)} app.look = was.look; if (was.seat) {app.seat.copy(was.seat)} app.camera.fov = was.fov; app.camera.updateProjectionMatrix()
         }
         app.lay?.()

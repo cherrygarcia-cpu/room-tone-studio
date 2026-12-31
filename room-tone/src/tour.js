@@ -114,7 +114,8 @@ export function installTour(app) {
         btn("Next", () => {at = (at + 1) % STOPS.length; plain = false; show()})
         btn("Keep this", () => {card.hidden = true; app.touring = false; before = null; app.say("Kept. It is yours to change now; Undo goes back.")}, "end the tour and keep this stop as your session")
         btn("End the tour", end, "put your own session back")
-        card.append(head, h, p, row); card.hidden = false
+        const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "End the tour"); x.style.cssText = "position:absolute;top:8px;right:10px;width:26px;height:26px;padding:0;font-size:17px;line-height:1"; x.onclick = end
+        head.style.paddingRight = "34px"; card.append(x, head, h, p, row); card.hidden = false
     }
     const start = (i = 0) => {if (!before) {app.mark?.(); before = structuredClone(app.scene)} at = Math.max(0, Math.min(STOPS.length - 1, i)); plain = false; show()}
     const end = () => {
