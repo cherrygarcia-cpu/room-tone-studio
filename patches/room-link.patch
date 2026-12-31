@@ -666,6 +666,809 @@ index f69c27f..ffcd610 100644
  }
  
  // ---- ambisonics (ACN, SN3D) to UHJ stereo, the same sums as Room Tone's own print
+diff --git a/crates/dsp/src/plugins.rs b/crates/dsp/src/plugins.rs
+index 905de37..32d39fb 100644
+--- a/crates/dsp/src/plugins.rs
++++ b/crates/dsp/src/plugins.rs
+@@ -1,5 +1,6 @@
+ //! The built-in plugins and their registry.
+ 
++pub mod amp_rig;
+ pub mod auto_pan;
+ pub mod captured_amp;
+ pub mod cleanq;
+@@ -45,6 +46,12 @@ pub(crate) static REGISTRY: &[&PluginInfo] = &[
+     &harmonic::RECT_INFO,
+     &harmonic::SUB_INFO,
+     &captured_amp::INFO,
++    &amp_rig::BOOST_INFO,
++    &amp_rig::OVERDRIVE_INFO,
++    &amp_rig::DISTORTION_INFO,
++    &amp_rig::FUZZ_INFO,
++    &amp_rig::GUITAR_AMP_INFO,
++    &amp_rig::BASS_AMP_INFO,
+     &pitch::PITCH_INFO,
+     &utility::SHIFT_INFO,
+     &utility::GAIN_INFO,
+@@ -80,6 +87,12 @@ pub(crate) fn instantiate(id: &str) -> Option<Box<dyn Plugin>> {
+         "ring_mod" => Box::new(modulation::RingMod::new()),
+         "freq_shifter" => Box::new(freq_shifter::FreqShifter::new()),
+         "saturator" => Box::new(harmonic::Saturator::new()),
++        "pedal_boost" => Box::new(amp_rig::Pedal::new(amp_rig::PedalKind::Boost)),
++        "pedal_overdrive" => Box::new(amp_rig::Pedal::new(amp_rig::PedalKind::Overdrive)),
++        "pedal_distortion" => Box::new(amp_rig::Pedal::new(amp_rig::PedalKind::Distortion)),
++        "pedal_fuzz" => Box::new(amp_rig::Pedal::new(amp_rig::PedalKind::Fuzz)),
++        "guitar_amp" => Box::new(amp_rig::GuitarAmp::new()),
++        "bass_amp" => Box::new(amp_rig::BassAmp::new()),
+         "lofi" => Box::new(harmonic::LoFi::new()),
+         "rectifier" => Box::new(harmonic::Rectifier::new()),
+         "subharmonic" => Box::new(harmonic::SubHarmonic::new()),
+diff --git a/crates/dsp/src/plugins/amp_rig.rs b/crates/dsp/src/plugins/amp_rig.rs
+new file mode 100644
+index 0000000..1def25e
+--- /dev/null
++++ b/crates/dsp/src/plugins/amp_rig.rs
+@@ -0,0 +1,760 @@
++//! Guitar and bass gear: four pedals (boost, overdrive, distortion, fuzz), a guitar amp and a bass amp, each built from
++//! how the circuit behaves rather than from any one maker's design.
++//!
++//! - Clipping is anti-aliased with the first-order antiderivative method (the curve's integral, differenced), so bright
++//!   distortion does not fold noise back down below it.
++//! - The guitar amp's tone stack is the classic passive bass/mid/treble network, solved as its third-order filter from the
++//!   published component equations and discretised with the bilinear transform: the knobs interact as they do in the
++//!   circuit.
++//! - Speaker cabinets and microphone placements are original filter models of their typical response, not recordings.
++//!
++//! The curves and responses are public functions too, so the windows can draw exactly what the sound goes through.
++
++use crate::biquad::{Biquad, FilterType};
++use crate::params::{Params, choice, lin, log, param_plumbing};
++use crate::util::{DcBlocker, Smoother, flush, frames_in, sane_channels, sane_sr};
++use crate::{Category, ParamInfo, Plugin, PluginInfo, Unit, db_to_gain};
++
++// ---- the curves -----------------------------------------------------------------------------------------------------------
++
++/// The kinds of clipping, for the windows' drawings and the plug-ins alike.
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++pub enum Clip {
++    /// Rounds the top of the wave off gradually, like a diode pair or a valve: mostly odd harmonics, smooth.
++    Soft,
++    /// Flattens it at a hard edge, like a transistor stage driven past its rails: bright, buzzing odd harmonics.
++    Hard,
++    /// A starved transistor: lopsided, so even harmonics too, and it sputters as the note dies.
++    Fuzz,
++}
++
++fn tanh_integral(x: f32) -> f32 {
++    // ln(cosh(x)), written so it never overflows
++    let a = x.abs();
++    a + (-2.0 * a).exp().ln_1p() - std::f32::consts::LN_2
++}
++
++/// The shape a sample goes through: `x` after the drive, `bias` leans the curve (even harmonics), `gate` only for fuzz.
++pub fn curve(kind: Clip, x: f32, bias: f32, gate: f32) -> f32 {
++    match kind {
++        Clip::Soft => (x + bias).tanh() - bias.tanh(),
++        Clip::Hard => {
++            let y = x + bias;
++            let knee = 0.85;
++            let a = y.abs();
++            let c = if a < knee { a } else { knee + (1.0 - knee) * ((a - knee) / (1.0 - knee)).tanh() };
++            c.copysign(y) - bias.clamp(-knee, knee)
++        }
++        Clip::Fuzz => {
++            let open = if gate > 0.0 { (x.abs() / gate).min(1.0).powi(2) } else { 1.0 };
++            let y = x * open + bias;
++            let pos = (1.6 * y).tanh() / 1.6;
++            let neg = (0.7 * y).tanh() / 0.7;
++            (if y >= 0.0 { pos } else { neg }) - if bias >= 0.0 { (1.6 * bias).tanh() / 1.6 } else { (0.7 * bias).tanh() / 0.7 }
++        }
++    }
++}
++
++/// One clipping stage, anti-aliased where the curve allows it.
++#[derive(Clone, Copy, Default)]
++struct Shaper {
++    x1: f32,
++}
++
++impl Shaper {
++    fn run(&mut self, kind: Clip, x: f32, bias: f32, gate: f32) -> f32 {
++        let x0 = self.x1;
++        self.x1 = x;
++        let d = x - x0;
++        match kind {
++            Clip::Soft if d.abs() > 1e-4 => {
++                let f = |v: f32| tanh_integral(v + bias);
++                (f(x) - f(x0)) / d - bias.tanh()
++            }
++            Clip::Hard if d.abs() > 1e-4 && bias.abs() < 1e-6 => {
++                // integral of the plain hard clip at 1
++                let f = |v: f32| if v.abs() <= 1.0 { v * v * 0.5 } else { v.abs() - 0.5 };
++                ((f(x) - f(x0)) / d).clamp(-1.0, 1.0)
++            }
++            _ => curve(kind, 0.5 * (x + x0), bias, gate),
++        }
++    }
++}
++
++// ---- pedals -----------------------------------------------------------------------------------------------------------------
++
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++pub enum PedalKind {
++    Boost,
++    Overdrive,
++    Distortion,
++    Fuzz,
++}
++
++static BOOST_PARAMS: [ParamInfo; 3] = [
++    lin("gain", "Boost", 0.0, 24.0, 9.0, Unit::Db),
++    lin("treble", "Treble", -6.0, 6.0, 0.0, Unit::Db),
++    lin("level", "Level", -24.0, 6.0, 0.0, Unit::Db),
++];
++static DRIVE_PARAMS: [ParamInfo; 3] = [
++    lin("drive", "Drive", 0.0, 10.0, 5.0, Unit::None),
++    lin("tone", "Tone", 0.0, 10.0, 5.0, Unit::None),
++    lin("level", "Level", -24.0, 6.0, -6.0, Unit::Db),
++];
++static FUZZ_PARAMS: [ParamInfo; 4] = [
++    lin("drive", "Fuzz", 0.0, 10.0, 7.0, Unit::None),
++    lin("bias", "Bias", 0.0, 10.0, 2.0, Unit::None),
++    lin("tone", "Tone", 0.0, 10.0, 5.0, Unit::None),
++    lin("level", "Level", -24.0, 6.0, -9.0, Unit::Db),
++];
++
++pub static BOOST_INFO: PluginInfo = PluginInfo { id: "pedal_boost", name: "Boost Pedal", short_name: "Boost", category: Category::Harmonic, params: &BOOST_PARAMS, is_instrument: false, audiosuite: true };
++pub static OVERDRIVE_INFO: PluginInfo = PluginInfo { id: "pedal_overdrive", name: "Overdrive Pedal", short_name: "OD", category: Category::Harmonic, params: &DRIVE_PARAMS, is_instrument: false, audiosuite: true };
++pub static DISTORTION_INFO: PluginInfo = PluginInfo { id: "pedal_distortion", name: "Distortion Pedal", short_name: "Dist", category: Category::Harmonic, params: &DRIVE_PARAMS, is_instrument: false, audiosuite: true };
++pub static FUZZ_INFO: PluginInfo = PluginInfo { id: "pedal_fuzz", name: "Fuzz Pedal", short_name: "Fuzz", category: Category::Harmonic, params: &FUZZ_PARAMS, is_instrument: false, audiosuite: true };
++
++/// How hard a pedal's drive knob pushes, as a gain.
++pub fn pedal_gain(kind: PedalKind, drive: f32) -> f32 {
++    let d = (drive / 10.0).clamp(0.0, 1.0);
++    match kind {
++        PedalKind::Boost => 1.0,
++        PedalKind::Overdrive => 1.0 + d * d * 60.0,
++        PedalKind::Distortion => 2.0 + d * d * 300.0,
++        PedalKind::Fuzz => 4.0 + d * d * 500.0,
++    }
++}
++
++/// The frequency where a pedal starts to clip: below it the sound passes cleaner. The overdrive's high one is why it
++/// pushes the mids forward and keeps the low end tight.
++pub fn pedal_split(kind: PedalKind) -> f32 {
++    match kind {
++        PedalKind::Overdrive => 720.0,
++        PedalKind::Distortion => 110.0,
++        PedalKind::Fuzz => 60.0,
++        PedalKind::Boost => 20.0,
++    }
++}
++
++/// Where the tone knob sets the top end, in hertz.
++pub fn pedal_tone_hz(kind: PedalKind, tone: f32) -> f32 {
++    let t = (tone / 10.0).clamp(0.0, 1.0);
++    match kind {
++        PedalKind::Overdrive => 700.0 * 8f32.powf(t),
++        PedalKind::Distortion => 1200.0 * 7f32.powf(t),
++        PedalKind::Fuzz => 1500.0 * 5f32.powf(t),
++        PedalKind::Boost => 20_000.0,
++    }
++}
++
++/// The clip a pedal uses, and its lean: the fuzz's Bias starves the transistor.
++pub fn pedal_clip(kind: PedalKind, bias: f32) -> (Clip, f32, f32) {
++    match kind {
++        PedalKind::Overdrive | PedalKind::Boost => (Clip::Soft, 0.0, 0.0),
++        PedalKind::Distortion => (Clip::Hard, 0.0, 0.0),
++        PedalKind::Fuzz => {
++            let b = (bias / 10.0).clamp(0.0, 1.0);
++            (Clip::Fuzz, 0.15 + b * 0.5, b * 0.15)
++        }
++    }
++}
++
++#[derive(Clone, Copy, Default)]
++struct PedalLane {
++    split: [f32; 2],
++    shaper: Shaper,
++}
++
++pub struct Pedal {
++    kind: PedalKind,
++    p: Params,
++    sr: f32,
++    lanes: Vec<PedalLane>,
++    tone: Vec<Biquad>,
++    tone2: Vec<Biquad>,
++    shelf: Vec<Biquad>,
++    dc: Vec<DcBlocker>,
++    gain: Smoother,
++    level: Smoother,
++}
++
++impl Pedal {
++    fn info_of(kind: PedalKind) -> &'static PluginInfo {
++        match kind {
++            PedalKind::Boost => &BOOST_INFO,
++            PedalKind::Overdrive => &OVERDRIVE_INFO,
++            PedalKind::Distortion => &DISTORTION_INFO,
++            PedalKind::Fuzz => &FUZZ_INFO,
++        }
++    }
++    pub fn new(kind: PedalKind) -> Self {
++        let mut s = Self {
++            kind,
++            p: Params::new(Self::info_of(kind).params),
++            sr: 48_000.0,
++            lanes: Vec::new(),
++            tone: Vec::new(),
++            tone2: Vec::new(),
++            shelf: Vec::new(),
++            dc: Vec::new(),
++            gain: Smoother::new(1.0),
++            level: Smoother::new(1.0),
++        };
++        s.update();
++        s
++    }
++    fn update(&mut self) {
++        let (g, level) = match self.kind {
++            PedalKind::Boost => (db_to_gain(self.p.v(0)), self.p.v(2)),
++            PedalKind::Fuzz => (pedal_gain(self.kind, self.p.v(0)), self.p.v(3)),
++            _ => (pedal_gain(self.kind, self.p.v(0)), self.p.v(2)),
++        };
++        self.gain.set(g);
++        self.level.set(db_to_gain(level));
++        let sr = self.sr;
++        let tone = match self.kind {
++            PedalKind::Fuzz => self.p.v(2),
++            _ => self.p.v(1),
++        };
++        let f = pedal_tone_hz(self.kind, tone).min(sr * 0.45);
++        for b in &mut self.tone {
++            b.set(FilterType::LowPass, f, 0.707, 0.0, sr);
++        }
++        for b in &mut self.tone2 {
++            b.set(FilterType::LowPass1, f * 1.6, 0.707, 0.0, sr);
++        }
++        let treble = if self.kind == PedalKind::Boost { self.p.v(1) } else { 0.0 };
++        for b in &mut self.shelf {
++            b.set(FilterType::HighShelf, 2000.0, 0.707, treble, sr);
++        }
++    }
++    fn bias(&self) -> f32 {
++        if self.kind == PedalKind::Fuzz { self.p.v(1) } else { 0.0 }
++    }
++}
++
++impl Plugin for Pedal {
++    fn info(&self) -> &'static PluginInfo {
++        Self::info_of(self.kind)
++    }
++    fn set_param(&mut self, id: &str, value: f32) -> bool {
++        if self.p.set(id, value).is_some() {
++            self.update();
++            true
++        } else {
++            false
++        }
++    }
++    fn param(&self, id: &str) -> Option<f32> {
++        self.p.get(id)
++    }
++    fn prepare(&mut self, sample_rate: f32, _max_block: usize, channels: usize) {
++        self.sr = sane_sr(sample_rate);
++        let ch = sane_channels(channels);
++        self.lanes = vec![PedalLane::default(); ch];
++        self.tone = (0..ch).map(|_| Biquad::design(FilterType::LowPass, 5000.0, 0.707, 0.0, self.sr)).collect();
++        self.tone2 = (0..ch).map(|_| Biquad::design(FilterType::LowPass1, 8000.0, 0.707, 0.0, self.sr)).collect();
++        self.shelf = (0..ch).map(|_| Biquad::design(FilterType::HighShelf, 2000.0, 0.707, 0.0, self.sr)).collect();
++        self.dc = vec![DcBlocker::new(12.0, self.sr); ch];
++        self.gain.set_time(25.0, self.sr);
++        self.level.set_time(25.0, self.sr);
++        self.update();
++        self.reset();
++    }
++    fn reset(&mut self) {
++        self.lanes.iter_mut().for_each(|l| *l = PedalLane::default());
++        self.tone.iter_mut().chain(self.tone2.iter_mut()).chain(self.shelf.iter_mut()).for_each(Biquad::reset);
++        self.dc.iter_mut().for_each(DcBlocker::reset);
++        self.gain.snap();
++        self.level.snap();
++    }
++    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
++        let ch = self.lanes.len().min(io.len());
++        let frames = frames_in(io, frames, ch);
++        let (clip, bias, gate) = pedal_clip(self.kind, self.bias());
++        let a = (-std::f32::consts::TAU * pedal_split(self.kind) / self.sr).exp();
++        let kind = self.kind;
++        for n in 0..frames {
++            let g = self.gain.next();
++            let lv = self.level.next();
++            for c in 0..ch {
++                let (Some(buf), Some(lane), Some(tone), Some(tone2), Some(shelf), Some(dc)) =
++                    (io.get_mut(c), self.lanes.get_mut(c), self.tone.get_mut(c), self.tone2.get_mut(c), self.shelf.get_mut(c), self.dc.get_mut(c))
++                else {
++                    continue;
++                };
++                let Some(x) = buf.get_mut(n) else { continue };
++                let dry = if x.is_finite() { *x } else { 0.0 };
++                let y = match kind {
++                    PedalKind::Boost => shelf.process_sample(dry * g),
++                    _ => {
++                        // the part below the split passes cleaner; the rest is driven into the clip
++                        lane.split[0] = flush(dry + (lane.split[0] - dry) * a);
++                        let low = lane.split[0];
++                        let high = dry - low;
++                        let driven = lane.shaper.run(clip, high * g + low * g.sqrt() * 0.3, bias, gate);
++                        let blend = if kind == PedalKind::Overdrive { driven * 0.8 + dry * 0.5 } else { driven };
++                        let y = tone2.process_sample(tone.process_sample(blend));
++                        if bias != 0.0 { dc.process(y) } else { y }
++                    }
++                };
++                *x = flush(y * lv);
++            }
++        }
++    }
++}
++
++// ---- the tone stack -----------------------------------------------------------------------------------------------------------
++
++/// The passive bass/mid/treble network of the classic guitar amp: its analogue transfer function's coefficients for knob
++/// positions 0..1, from the component values (250 kΩ treble pot, 1 MΩ bass pot, 25 kΩ mid pot, 56 kΩ slope resistor,
++/// 250 pF, 20 nF, 20 nF). The bass pot has a log taper.
++fn stack_analog(t: f32, m: f32, l: f32) -> ([f64; 4], [f64; 4]) {
++    let (r1, r2, r3, r4) = (250e3_f64, 1e6_f64, 25e3_f64, 56e3_f64);
++    let (c1, c2, c3) = (250e-12_f64, 20e-9_f64, 20e-9_f64);
++    let t = f64::from(t.clamp(0.0, 1.0));
++    let m = f64::from(m.clamp(0.0, 1.0));
++    let l = (f64::from(l.clamp(0.0, 1.0)) * 3.4 - 3.4).exp();
++    let b1 = t * c1 * r1 + m * c3 * r3 + l * (c1 * r2 + c2 * r2) + (c1 * r3 + c2 * r3);
++    let b2 = t * (c1 * c2 * r1 * r4 + c1 * c3 * r1 * r4) - m * m * (c1 * c3 * r3 * r3 + c2 * c3 * r3 * r3)
++        + m * (c1 * c3 * r1 * r3 + c1 * c3 * r3 * r3 + c2 * c3 * r3 * r3)
++        + l * (c1 * c2 * r1 * r2 + c1 * c2 * r2 * r4 + c1 * c3 * r2 * r4)
++        + l * m * (c1 * c3 * r2 * r3 + c2 * c3 * r2 * r3)
++        + (c1 * c2 * r1 * r3 + c1 * c2 * r3 * r4 + c1 * c3 * r3 * r4);
++    let b3 = l * m * (c1 * c2 * c3 * r1 * r2 * r3 + c1 * c2 * c3 * r2 * r3 * r4) - m * m * (c1 * c2 * c3 * r1 * r3 * r3 + c1 * c2 * c3 * r3 * r3 * r4)
++        + m * (c1 * c2 * c3 * r1 * r3 * r3 + c1 * c2 * c3 * r3 * r3 * r4)
++        + t * c1 * c2 * c3 * r1 * r3 * r4
++        - t * m * c1 * c2 * c3 * r1 * r3 * r4
++        + t * l * c1 * c2 * c3 * r1 * r2 * r4;
++    let a1 = (c1 * r1 + c1 * r3 + c2 * r3 + c2 * r4 + c3 * r4) + m * c3 * r3 + l * (c1 * r2 + c2 * r2);
++    let a2 = m * (c1 * c3 * r1 * r3 - c2 * c3 * r3 * r4 + c1 * c3 * r3 * r3 + c2 * c3 * r3 * r3)
++        + l * m * (c1 * c3 * r2 * r3 + c2 * c3 * r2 * r3)
++        - m * m * (c1 * c3 * r3 * r3 + c2 * c3 * r3 * r3)
++        + l * (c1 * c2 * r2 * r4 + c1 * c2 * r1 * r2 + c1 * c3 * r2 * r4 + c2 * c3 * r2 * r4)
++        + (c1 * c2 * r1 * r4 + c1 * c3 * r1 * r4 + c1 * c2 * r3 * r4 + c1 * c2 * r1 * r3 + c1 * c3 * r3 * r4 + c2 * c3 * r3 * r4);
++    let a3 = l * m * (c1 * c2 * c3 * r1 * r2 * r3 + c1 * c2 * c3 * r2 * r3 * r4) - m * m * (c1 * c2 * c3 * r1 * r3 * r3 + c1 * c2 * c3 * r3 * r3 * r4)
++        + m * (c1 * c2 * c3 * r3 * r3 * r4 + c1 * c2 * c3 * r1 * r3 * r3 - c1 * c2 * c3 * r1 * r3 * r4)
++        + l * c1 * c2 * c3 * r1 * r2 * r4
++        + c1 * c2 * c3 * r1 * r3 * r4;
++    ([0.0, b1, b2, b3], [1.0, a1, a2, a3])
++}
++
++/// The tone stack's response in dB at `freq` for knobs 0..10, as the amp window draws it.
++pub fn tone_stack_db(bass: f32, mid: f32, treble: f32, freq: f32) -> f32 {
++    let (b, a) = stack_analog(treble / 10.0, mid / 10.0, bass / 10.0);
++    let w = std::f64::consts::TAU * f64::from(freq);
++    // H(jw) = sum b_k (jw)^k / sum a_k (jw)^k
++    let eval = |c: &[f64; 4]| {
++        let (mut re, mut im) = (0.0, 0.0);
++        for (k, v) in c.iter().enumerate() {
++            let p = w.powi(k as i32) * v;
++            match k % 4 {
++                0 => re += p,
++                1 => im += p,
++                2 => re -= p,
++                _ => im -= p,
++            }
++        }
++        re * re + im * im
++    };
++    (10.0 * (eval(&b) / eval(&a).max(1e-30)).log10()) as f32
++}
++
++/// The tone stack as a third-order digital filter (bilinear transform), in transposed direct form.
++#[derive(Clone, Copy, Default)]
++struct Stack {
++    b: [f32; 4],
++    a: [f32; 4],
++    z: [f32; 3],
++}
++
++impl Stack {
++    fn design(&mut self, t: f32, m: f32, l: f32, sr: f32) {
++        let (b, a) = stack_analog(t, m, l);
++        let c = 2.0 * f64::from(sr);
++        let (c2, c3) = (c * c, c * c * c);
++        let bd = [
++            -b[1] * c - b[2] * c2 - b[3] * c3,
++            -b[1] * c + b[2] * c2 + 3.0 * b[3] * c3,
++            b[1] * c + b[2] * c2 - 3.0 * b[3] * c3,
++            b[1] * c - b[2] * c2 + b[3] * c3,
++        ];
++        let ad = [
++            -a[0] - a[1] * c - a[2] * c2 - a[3] * c3,
++            -3.0 * a[0] - a[1] * c + a[2] * c2 + 3.0 * a[3] * c3,
++            -3.0 * a[0] + a[1] * c + a[2] * c2 - 3.0 * a[3] * c3,
++            -a[0] + a[1] * c - a[2] * c2 + a[3] * c3,
++        ];
++        let n = ad[0];
++        if n.abs() < 1e-30 || !n.is_finite() {
++            return;
++        }
++        for k in 0..4 {
++            self.b[k] = (bd[k] / n) as f32;
++            self.a[k] = (ad[k] / n) as f32;
++        }
++    }
++    fn run(&mut self, x: f32) -> f32 {
++        let y = self.b[0] * x + self.z[0];
++        self.z[0] = flush(self.b[1] * x - self.a[1] * y + self.z[1]);
++        self.z[1] = flush(self.b[2] * x - self.a[2] * y + self.z[2]);
++        self.z[2] = flush(self.b[3] * x - self.a[3] * y);
++        if y.is_finite() { y } else { self.z = [0.0; 3]; 0.0 }
++    }
++}
++
++// ---- cabinets ---------------------------------------------------------------------------------------------------------------
++
++pub const GUITAR_CABS: &[&str] = &["None", "1x12 open back", "2x12", "4x12 closed back"];
++pub const BASS_CABS: &[&str] = &["None", "4x10 with horn", "1x15", "8x10"];
++pub const MICS: &[&str] = &["Centre of the cone", "Edge of the cone", "Off axis", "In the room"];
++
++/// The filters a cabinet and a microphone placement add up to: (kind, freq, q, gain).
++pub fn cab_filters(bass: bool, cab: usize, mic: usize) -> Vec<(FilterType, f32, f32, f32)> {
++    use FilterType::{HighPass, HighShelf, LowPass, Peak};
++    let mut f = match (bass, cab) {
++        (_, 0) => return Vec::new(),
++        (false, 1) => vec![(HighPass, 75.0, 0.6, 0.0), (Peak, 110.0, 1.0, 2.0), (Peak, 450.0, 1.2, -2.0), (Peak, 2400.0, 1.6, 4.0), (LowPass, 5200.0, 0.8, 0.0), (LowPass, 6500.0, 0.6, 0.0)],
++        (false, 2) => vec![(HighPass, 70.0, 0.8, 0.0), (Peak, 120.0, 1.1, 3.0), (Peak, 1600.0, 1.4, 2.0), (Peak, 2800.0, 2.0, 4.0), (LowPass, 5000.0, 0.8, 0.0), (LowPass, 6000.0, 0.6, 0.0)],
++        (false, _) => vec![(HighPass, 80.0, 1.2, 0.0), (Peak, 105.0, 1.6, 5.0), (Peak, 700.0, 1.0, -1.5), (Peak, 2600.0, 2.2, 5.0), (LowPass, 4600.0, 0.9, 0.0), (LowPass, 5500.0, 0.6, 0.0)],
++        (true, 1) => vec![(HighPass, 45.0, 0.8, 0.0), (Peak, 90.0, 1.0, 2.5), (Peak, 2000.0, 1.0, 2.0), (HighShelf, 6000.0, 0.7, 3.0), (LowPass, 12000.0, 0.7, 0.0)],
++        (true, 2) => vec![(HighPass, 35.0, 0.9, 0.0), (Peak, 70.0, 1.0, 4.0), (Peak, 800.0, 0.9, -2.0), (LowPass, 3000.0, 0.8, 0.0), (LowPass, 4000.0, 0.6, 0.0)],
++        (true, _) => vec![(HighPass, 40.0, 1.0, 0.0), (Peak, 80.0, 1.0, 3.0), (Peak, 600.0, 0.8, 3.0), (LowPass, 4500.0, 0.8, 0.0), (LowPass, 5500.0, 0.6, 0.0)],
++    };
++    match mic {
++        1 => f.push((HighShelf, 3000.0, 0.7, -4.0)),
++        2 => {
++            f.push((HighShelf, 2500.0, 0.7, -7.0));
++            f.push((Peak, 1200.0, 2.0, -2.5));
++        }
++        3 => {
++            f.push((HighShelf, 2000.0, 0.7, -5.0));
++            f.push((Peak, 300.0, 0.8, 2.0));
++        }
++        _ => f.push((Peak, 3500.0, 1.5, 1.5)),
++    }
++    f
++}
++
++/// The cabinet's response at `freq` in dB, as the windows draw it.
++pub fn cab_db(bass: bool, cab: usize, mic: usize, freq: f32) -> f32 {
++    cab_filters(bass, cab, mic).into_iter().map(|(k, f, q, g)| Biquad::design(k, f, q, g, 48_000.0).magnitude_db(freq, 48_000.0)).sum()
++}
++
++// ---- the guitar amp ----------------------------------------------------------------------------------------------------------
++
++pub const CHANNELS: &[&str] = &["Clean", "Crunch", "High gain"];
++
++static AMP_PARAMS: [ParamInfo; 11] = [
++    choice("channel", "Channel", CHANNELS, 1),
++    lin("gain", "Gain", 0.0, 10.0, 5.0, Unit::None),
++    lin("bass", "Bass", 0.0, 10.0, 5.0, Unit::None),
++    lin("mid", "Mid", 0.0, 10.0, 5.0, Unit::None),
++    lin("treble", "Treble", 0.0, 10.0, 5.0, Unit::None),
++    lin("presence", "Presence", 0.0, 10.0, 5.0, Unit::None),
++    lin("master", "Master", 0.0, 10.0, 4.0, Unit::None),
++    lin("sag", "Sag", 0.0, 10.0, 3.0, Unit::None),
++    choice("cab", "Cabinet", GUITAR_CABS, 3),
++    choice("mic", "Microphone", MICS, 0),
++    lin("level", "Level", -24.0, 12.0, 0.0, Unit::Db),
++];
++
++pub static GUITAR_AMP_INFO: PluginInfo = PluginInfo { id: "guitar_amp", name: "Guitar Amp", short_name: "GtrAmp", category: Category::Harmonic, params: &AMP_PARAMS, is_instrument: false, audiosuite: true };
++
++/// The preamp's stages for a channel and gain 0..10: (gain, lean) per valve stage, as the window draws their glow.
++pub fn amp_stages(channel: usize, gain: f32) -> Vec<(f32, f32)> {
++    let g = (gain / 10.0).clamp(0.0, 1.0);
++    match channel {
++        0 => vec![(1.0 + g * 4.0, 0.12)],
++        1 => vec![(1.5 + g * 10.0, 0.18), (1.0 + g * 6.0, 0.1)],
++        _ => vec![(3.0 + g * 20.0, 0.2), (2.0 + g * 14.0, 0.12), (1.5 + g * 8.0, 0.08)],
++    }
++}
++
++#[derive(Clone, Copy, Default)]
++struct AmpLane {
++    stages: [Shaper; 3],
++    couple: [f32; 3],
++    bleed: [f32; 3],
++    stack: Stack,
++    power: Shaper,
++    env: f32,
++}
++
++pub struct GuitarAmp {
++    p: Params,
++    sr: f32,
++    lanes: Vec<AmpLane>,
++    presence: Vec<Biquad>,
++    cab: Vec<Vec<Biquad>>,
++    level: Smoother,
++    dirty_stack: bool,
++}
++
++impl Default for GuitarAmp {
++    fn default() -> Self {
++        Self::new()
++    }
++}
++
++impl GuitarAmp {
++    pub fn new() -> Self {
++        let mut s = Self { p: Params::new(&AMP_PARAMS), sr: 48_000.0, lanes: Vec::new(), presence: Vec::new(), cab: Vec::new(), level: Smoother::new(1.0), dirty_stack: true };
++        s.update();
++        s
++    }
++    fn update(&mut self) {
++        // the tone stack loses about 10 to 20 dB in the circuit; it is made up here so the knobs only shape
++        self.level.set(db_to_gain(self.p.v(10) + 12.0));
++        self.dirty_stack = true;
++        let sr = self.sr;
++        let pres = (self.p.v(5) - 5.0) * 1.6;
++        for b in &mut self.presence {
++            b.set(FilterType::HighShelf, 3500.0, 0.7, pres, sr);
++        }
++        let filters = cab_filters(false, self.p.choice(8), self.p.choice(9));
++        for lane in &mut self.cab {
++            *lane = filters.iter().map(|(k, f, q, g)| Biquad::design(*k, *f, *q, *g, sr)).collect();
++        }
++    }
++}
++
++impl Plugin for GuitarAmp {
++    param_plumbing!(GUITAR_AMP_INFO);
++    fn prepare(&mut self, sample_rate: f32, _max_block: usize, channels: usize) {
++        self.sr = sane_sr(sample_rate);
++        let ch = sane_channels(channels);
++        self.lanes = vec![AmpLane::default(); ch];
++        self.presence = (0..ch).map(|_| Biquad::design(FilterType::HighShelf, 3500.0, 0.7, 0.0, self.sr)).collect();
++        self.cab = vec![Vec::new(); ch];
++        self.level.set_time(25.0, self.sr);
++        self.update();
++        self.reset();
++    }
++    fn reset(&mut self) {
++        for l in &mut self.lanes {
++            let stack = l.stack;
++            *l = AmpLane { stack: Stack { z: [0.0; 3], ..stack }, ..AmpLane::default() };
++        }
++        self.presence.iter_mut().for_each(Biquad::reset);
++        self.cab.iter_mut().flatten().for_each(Biquad::reset);
++        self.level.snap();
++    }
++    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
++        let ch = self.lanes.len().min(io.len());
++        let frames = frames_in(io, frames, ch);
++        let sr = self.sr;
++        if std::mem::take(&mut self.dirty_stack) {
++            let (t, m, l) = (self.p.v(4) / 10.0, self.p.v(3) / 10.0, self.p.v(2) / 10.0);
++            for lane in &mut self.lanes {
++                lane.stack.design(t, m, l, sr);
++            }
++        }
++        let stages = amp_stages(self.p.choice(0), self.p.v(1));
++        let couple_hz = [20.0, 160.0, 320.0];
++        let bleed_hz = [12_000.0, 8_000.0, 6_500.0];
++        let ca: Vec<f32> = couple_hz.iter().map(|f| (-std::f32::consts::TAU * f / sr).exp()).collect();
++        let ba: Vec<f32> = bleed_hz.iter().map(|f| 1.0 - (-std::f32::consts::TAU * f / sr).exp()).collect();
++        let master = 0.3 + self.p.v(6) / 10.0 * 2.2;
++        let sag = self.p.v(7) / 10.0;
++        let env_a = 1.0 - (-1.0 / (0.08 * sr)).exp();
++        for n in 0..frames {
++            let lv = self.level.next();
++            for c in 0..ch {
++                let (Some(buf), Some(lane), Some(pres), Some(cab)) = (io.get_mut(c), self.lanes.get_mut(c), self.presence.get_mut(c), self.cab.get_mut(c)) else { continue };
++                let Some(x) = buf.get_mut(n) else { continue };
++                let mut y = if x.is_finite() { *x } else { 0.0 };
++                for (k, (g, lean)) in stages.iter().enumerate().take(3) {
++                    let (Some(sh), Some(cp), Some(bl), Some(a), Some(b)) = (lane.stages.get_mut(k), lane.couple.get_mut(k), lane.bleed.get_mut(k), ca.get(k), ba.get(k)) else { continue };
++                    // the coupling capacitor between stages takes the lowest lows off, more in later stages: tighter
++                    *cp = flush(y + (*cp - y) * a);
++                    let hp = y - *cp;
++                    y = -sh.run(Clip::Soft, hp * g, *lean, 0.0);
++                    *bl = flush(*bl + (y - *bl) * b);
++                    y = *bl;
++                }
++                y = lane.stack.run(y);
++                // sag: the power supply dips when you dig in, so loud notes squash and bloom
++                lane.env = flush(lane.env + (y.abs() - lane.env) * env_a);
++                let squash = 1.0 / (1.0 + sag * lane.env * 3.0);
++                y = lane.power.run(Clip::Soft, y * master * squash, 0.0, 0.0) / master.max(0.5);
++                y = pres.process_sample(y);
++                for f in cab.iter_mut() {
++                    y = f.process_sample(y);
++                }
++                *x = flush(y * lv);
++            }
++        }
++    }
++}
++
++// ---- the bass amp -----------------------------------------------------------------------------------------------------------
++
++static BASS_PARAMS: [ParamInfo; 10] = [
++    lin("blend", "Blend", 0.0, 100.0, 60.0, Unit::Percent),
++    lin("drive", "Drive", 0.0, 10.0, 3.0, Unit::None),
++    log("crossover", "Crossover", 80.0, 500.0, 220.0, Unit::Hz),
++    lin("bass", "Bass", -12.0, 12.0, 0.0, Unit::Db),
++    lin("mid", "Mid", -12.0, 12.0, 0.0, Unit::Db),
++    log("mid_freq", "Mid Freq", 200.0, 2500.0, 800.0, Unit::Hz),
++    lin("treble", "Treble", -12.0, 12.0, 0.0, Unit::Db),
++    choice("cab", "Cabinet", BASS_CABS, 1),
++    choice("mic", "Microphone", MICS, 0),
++    lin("level", "Level", -24.0, 12.0, 0.0, Unit::Db),
++];
++
++pub static BASS_AMP_INFO: PluginInfo = PluginInfo { id: "bass_amp", name: "Bass Amp", short_name: "BassAmp", category: Category::Harmonic, params: &BASS_PARAMS, is_instrument: false, audiosuite: true };
++
++/// How hard the bass amp's drive pushes the part above the crossover.
++pub fn bass_drive_gain(drive: f32) -> f32 {
++    let d = (drive / 10.0).clamp(0.0, 1.0);
++    1.0 + d * d * 40.0
++}
++
++#[derive(Clone, Default)]
++struct BassLane {
++    low: [Biquad; 2],
++    shaper: Shaper,
++    eq: Vec<Biquad>,
++    cab: Vec<Biquad>,
++}
++
++pub struct BassAmp {
++    p: Params,
++    sr: f32,
++    lanes: Vec<BassLane>,
++    blend: Smoother,
++    level: Smoother,
++}
++
++impl Default for BassAmp {
++    fn default() -> Self {
++        Self::new()
++    }
++}
++
++impl BassAmp {
++    pub fn new() -> Self {
++        let mut s = Self { p: Params::new(&BASS_PARAMS), sr: 48_000.0, lanes: Vec::new(), blend: Smoother::new(0.6), level: Smoother::new(1.0) };
++        s.update();
++        s
++    }
++    fn update(&mut self) {
++        self.blend.set(self.p.v(0) / 100.0);
++        self.level.set(db_to_gain(self.p.v(9)));
++        let sr = self.sr;
++        let xo = self.p.v(2);
++        let eq = [(FilterType::LowShelf, 80.0, 0.7, self.p.v(3)), (FilterType::Peak, self.p.v(5), 0.8, self.p.v(4)), (FilterType::HighShelf, 3000.0, 0.7, self.p.v(6))];
++        let cab = cab_filters(true, self.p.choice(7), self.p.choice(8));
++        for lane in &mut self.lanes {
++            for b in &mut lane.low {
++                b.set(FilterType::LowPass, xo, 0.707, 0.0, sr);
++            }
++            lane.eq = eq.iter().map(|(k, f, q, g)| Biquad::design(*k, *f, *q, *g, sr)).collect();
++            lane.cab = cab.iter().map(|(k, f, q, g)| Biquad::design(*k, *f, *q, *g, sr)).collect();
++        }
++    }
++}
++
++impl Plugin for BassAmp {
++    param_plumbing!(BASS_AMP_INFO);
++    fn prepare(&mut self, sample_rate: f32, _max_block: usize, channels: usize) {
++        self.sr = sane_sr(sample_rate);
++        let ch = sane_channels(channels);
++        self.lanes = vec![BassLane::default(); ch];
++        self.blend.set_time(25.0, self.sr);
++        self.level.set_time(25.0, self.sr);
++        self.update();
++        self.reset();
++    }
++    fn reset(&mut self) {
++        for l in &mut self.lanes {
++            l.low.iter_mut().chain(l.eq.iter_mut()).chain(l.cab.iter_mut()).for_each(Biquad::reset);
++            l.shaper = Shaper::default();
++        }
++        self.blend.snap();
++        self.level.snap();
++    }
++    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
++        let ch = self.lanes.len().min(io.len());
++        let frames = frames_in(io, frames, ch);
++        let g = bass_drive_gain(self.p.v(1));
++        for n in 0..frames {
++            let bl = self.blend.next();
++            let lv = self.level.next();
++            for c in 0..ch {
++                let (Some(buf), Some(lane)) = (io.get_mut(c), self.lanes.get_mut(c)) else { continue };
++                let Some(x) = buf.get_mut(n) else { continue };
++                let dry = if x.is_finite() { *x } else { 0.0 };
++                // the lows stay clean and solid; only what is above the crossover is driven
++                let [l0, l1] = &mut lane.low;
++                let low = l1.process_sample(l0.process_sample(dry));
++                let high = dry - low;
++                let driven = lane.shaper.run(Clip::Soft, high * g, 0.1, 0.0) / g.sqrt().max(1.0);
++                let mut amp = low + driven;
++                for f in lane.eq.iter_mut().chain(lane.cab.iter_mut()) {
++                    amp = f.process_sample(amp);
++                }
++                *x = flush((dry * (1.0 - bl) + amp * bl) * lv);
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn run(p: &mut dyn Plugin, hz: f32, amp: f32) -> Vec<f32> {
++        p.prepare(48_000.0, 512, 1);
++        let mut out = Vec::new();
++        let mut ph = 0.0f32;
++        for _ in 0..40 {
++            let mut io = vec![vec![0.0f32; 512]];
++            for v in io[0].iter_mut() {
++                *v = (ph * std::f32::consts::TAU).sin() * amp;
++                ph = (ph + hz / 48_000.0).fract();
++            }
++            p.process(&mut io, 512);
++            out.extend_from_slice(&io[0]);
++        }
++        out.split_off(out.len() / 2)
++    }
++
++    /// Energy above the fundamental, relative to all of it: how much the gear adds.
++    fn harmonic_share(x: &[f32], hz: f32) -> f32 {
++        let n = x.len() as f32;
++        let (mut re, mut im) = (0.0f32, 0.0f32);
++        for (i, v) in x.iter().enumerate() {
++            let a = std::f32::consts::TAU * hz * i as f32 / 48_000.0;
++            re += v * a.cos();
++            im += v * a.sin();
++        }
++        let fund = 2.0 * (re * re + im * im) / (n * n);
++        let all = x.iter().map(|v| v * v).sum::<f32>() / n;
++        ((all - fund) / all.max(1e-12)).max(0.0)
++    }
++
++    #[test]
++    fn the_tone_stack_scoops_the_mids_and_the_mid_knob_fills_them() {
++        let at = |m: f32, f: f32| tone_stack_db(5.0, m, 5.0, f);
++        assert!(at(5.0, 500.0) < at(5.0, 80.0) && at(5.0, 500.0) < at(5.0, 4000.0), "a scoop at noon");
++        assert!(at(10.0, 500.0) > at(0.0, 500.0) + 3.0, "Mid up lifts the mids");
++        assert!(tone_stack_db(10.0, 5.0, 5.0, 80.0) > tone_stack_db(0.0, 5.0, 5.0, 80.0), "Bass up lifts the lows");
++    }
++
++    #[test]
++    fn more_drive_adds_more_harmonics_and_nothing_breaks() {
++        for id in ["pedal_overdrive", "pedal_distortion", "pedal_fuzz", "guitar_amp", "bass_amp"] {
++            let mut quiet = crate::plugins::instantiate(id).unwrap();
++            let mut loud = crate::plugins::instantiate(id).unwrap();
++            let key = if id == "bass_amp" || id == "guitar_amp" { if id == "bass_amp" { "drive" } else { "gain" } } else { "drive" };
++            quiet.set_param(key, 1.0);
++            loud.set_param(key, 9.0);
++            let hz = if id == "bass_amp" { 400.0 } else { 220.0 };
++            let (a, b) = (run(quiet.as_mut(), hz, 0.3), run(loud.as_mut(), hz, 0.3));
++            assert!(a.iter().chain(&b).all(|v| v.is_finite()), "{id}: finite");
++            assert!(b.iter().any(|v| v.abs() > 1e-3), "{id}: makes sound");
++            assert!(harmonic_share(&b, hz) > harmonic_share(&a, hz), "{id}: more drive, more harmonics");
++        }
++    }
++}
 diff --git a/crates/engine/src/cmd.rs b/crates/engine/src/cmd.rs
 index ad52593..2a2dd2b 100644
 --- a/crates/engine/src/cmd.rs
@@ -1000,10 +1803,10 @@ index 99eae3e..02c036a 100644
  
 diff --git a/crates/ui-egui/examples/hardware_shots.rs b/crates/ui-egui/examples/hardware_shots.rs
 new file mode 100644
-index 0000000..aebd98c
+index 0000000..6bfbe61
 --- /dev/null
 +++ b/crates/ui-egui/examples/hardware_shots.rs
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,140 @@
 +//! Pictures of every built-in plug-in drawn as hardware, one PNG each, rendered offscreen.
 +//!
 +//! `cargo run -p soundcraft-ui-egui --example hardware_shots -- OUT_DIR`
@@ -1014,6 +1817,10 @@ index 0000000..aebd98c
 +static READY: AtomicBool = AtomicBool::new(false);
 +
 +const UNITS: &[(&str, &str)] = &[
++    ("pedal_overdrive", r#"{"drive": 6}"#),
++    ("pedal_fuzz", r#"{"drive": 8, "bias": 3}"#),
++    ("guitar_amp", r#"{"channel": 1, "gain": 6, "mid": 3}"#),
++    ("bass_amp", "{}"),
 +    ("eq_7band", "{}"),
 +    ("compressor", r#"{"attack": 10, "release": 450, "knee": 10, "threshold": -28, "ratio": 3, "makeup": 4}"#),
 +    ("compressor", r#"{"attack": 0.3, "release": 120, "knee": 2, "threshold": -24, "ratio": 8}"#),
@@ -1510,10 +2317,10 @@ index d5e53e9..a52561e 100644
 +}
 diff --git a/crates/ui-egui/src/guide.rs b/crates/ui-egui/src/guide.rs
 new file mode 100644
-index 0000000..a6d1357
+index 0000000..38b3a6b
 --- /dev/null
 +++ b/crates/ui-egui/src/guide.rs
-@@ -0,0 +1,294 @@
+@@ -0,0 +1,373 @@
 +//! The guide: what every built-in plug-in and AudioSuite process is for, in plain words, what each common knob does, and
 +//! "How do I…" goals that lead to a mix. Window > Guide (Cmd+Shift+H) opens it; Tips in it switches the longer hover tips on
 +//! the knobs and parameter names on or off. The words are our own.
@@ -1558,7 +2365,13 @@ index 0000000..a6d1357
 +    u("expander_gate", "Gate", "Dynamics", "Shuts a track off between notes, to remove spill and noise.", "Set the threshold just above the noise; a little range (10 to 20 dB) sounds more natural than full silence."),
 +    u("de_esser", "De-esser", "Dynamics", "Tames harsh s and t sounds in a voice, only while they happen.", "Set the frequency where the s is loudest (5 to 8 kHz) and pull it down 3 to 6 dB."),
 +    u("saturator", "Tape and drive", "Colour", "Warm distortion, from a touch of tape to a fuzzed amp. Bias adds the even harmonics tape and valves have.", "A little drive (6 to 12 dB) with some bias on drums and bass glues them; more on guitars."),
-+    u("captured_amp", "Amp", "Colour", "A guitar or bass amplifier and cabinet.", "Play the clean DI through it; turn up its drive for grit."),
++    u("pedal_boost", "Clean boost", "Guitar and bass", "Turns the guitar up before the amp so the amp's first valve works harder.", "Before a crunch amp, Boost 6 to 12 dB: more sustain and grit from the amp itself."),
++    u("pedal_overdrive", "Overdrive", "Guitar and bass", "Soft clipping of the mids and highs only, with clean blended in: a singing drive that keeps chords clear.", "Drive low and Level high into an amp already on the edge: the classic tight, mid-forward lead."),
++    u("pedal_distortion", "Distortion", "Guitar and bass", "Hard clipping after a lot of gain: thick, buzzing, compressed.", "Drive 5 to 7 for riffs. Play fewer notes: big chords turn to mush."),
++    u("pedal_fuzz", "Fuzz", "Guitar and bass", "A starved transistor: square, lopsided, sputtering.", "Fuzz high, then roll your guitar's volume back to clean it up. Bias up for gated, broken sounds."),
++    u("guitar_amp", "Guitar amp", "Guitar and bass", "Valve preamp stages, the passive tone stack, a sagging power stage, and a cabinet with a microphone.", "Channel Crunch, Gain 5, all tone knobs at 5, then set Mid first: it moves where Bass and Treble act."),
++    u("bass_amp", "Bass amp", "Guitar and bass", "Lows stay clean below the crossover, the rest is driven, then EQ, a cabinet and a blend with the clean DI.", "Blend 50 to 70 %, Drive 2 to 4, crossover around 200 Hz: solid bottom with growl on top."),
++    u("captured_amp", "Captured amp", "Guitar and bass", "Plays a recording of a real amp or pedal (a .nam file), as a small neural network.", "Load a capture, play, and set Input so it reacts the way the real amp does to how hard you play."),
 +    u("lofi", "Lo-fi", "Colour", "Fewer bits and a lower sample rate, for crunchy, old-sampler sound.", "Mix it in under the clean sound rather than all the way."),
 +    u("rectifier", "Rectifier", "Colour", "Folds the wave over, adding a harsh octave-up buzz.", "Use small amounts in parallel."),
 +    u("subharmonic", "Sub bass", "Colour", "Makes new notes an octave below, for weight under a kick or bass.", "Keep it below 60 to 100 Hz and check it on small speakers."),
@@ -1632,6 +2445,15 @@ index 0000000..a6d1357
 +        "mid_gain" => "Lifts or cuts the middle.",
 +        "high_gain" | "high_shelf_gain" => "Lifts or cuts the top.",
 +        "gate_threshold" => "Below this the gate shuts.",
++        "gain" => "How hard the first valves are driven. Low: clean and dynamic. Middle: breaks up when you dig in. High: sustain and saturation all the time. More gain also means more noise and less punch: use the least that gives you the feel.",
++        "presence" => "Lifts the top end in the power stage, around 3 to 5 kHz: the 'bite'. Up for cutting through a band, down if it hurts on headphones.",
++        "master" => "How hard the power stage is driven. Up, the whole amp compresses and growls like a loud amp on stage; down, the preamp does all the work and it stays tighter.",
++        "sag" => "How much the power supply dips when you hit hard. Up: chords squash then bloom, soft and alive. Down: tight and immediate, for fast riffs.",
++        "blend" => "How much of the amp against the clean DI. The DI holds the low end and each note's attack; the amp gives the colour and growl.",
++        "crossover" => "Below this the bass stays clean; above it is driven. Higher keeps more of the body clean; lower lets the drive reach further down.",
++        "mid_freq" => "Where the mid knob acts: around 250 Hz is body and wool, 800 Hz is the growl that lets the bass be heard, 2 kHz is the clank of the strings.",
++        "level" => "The pedal's output. With drive pedals, set it so on and off are equally loud, then judge the tone, not the volume.",
++        "bias" => "Starves the fuzz's transistor: up, notes sputter, break up and gate off as they die; down, it is smooth and full.",
 +        _ => return None,
 +    })
 +}
@@ -1695,12 +2517,30 @@ index 0000000..a6d1357
 +    Goal { goal: "Print the finished mix", steps: &["In the room: Print. It saves a UHJ stereo file for release and an Ambisonics master to keep.", "Or File › Bounce Mix here for a plain file."], run: Some(("Open the room", "window.room")) },
 +];
 +
++/// A starting tone: what it is for, why the knobs sit where they do, and the chain that makes it.
++struct Tone {
++    name: &'static str,
++    why: &'static str,
++    chain: &'static [(&'static str, &'static str)],
++}
++
++const TONES: &[Tone] = &[
++    Tone { name: "Blues, edge of breakup", why: "A crunch amp with Gain just at the point where soft playing stays clean and digging in breaks up: your hands become the gain knob. Mid at 6 keeps it vocal; Sag at 6 makes chords bloom.", chain: &[("guitar_amp", r#"{"channel": 1, "gain": 4, "bass": 4, "mid": 6, "treble": 6, "presence": 5, "master": 6, "sag": 6, "cab": 2, "mic": 0}"#)] },
++    Tone { name: "Classic rock crunch", why: "An overdrive pushing a crunch amp: the pedal tightens the low end (it only clips above 720 Hz) and pushes the mids forward, the amp adds the roar. The 4x12 closed back gives the thump.", chain: &[("pedal_overdrive", r#"{"drive": 3, "tone": 5, "level": 0}"#), ("guitar_amp", r#"{"channel": 1, "gain": 6, "bass": 5, "mid": 6, "treble": 6, "presence": 6, "master": 5, "sag": 3, "cab": 3, "mic": 0}"#)] },
++    Tone { name: "Tight modern high gain", why: "High-gain channel with a boost in front: the boost is not for volume but to tighten the low end before three valve stages. Mid at 5, not scooped, so it survives in a mix; low Sag for fast riffs.", chain: &[("pedal_boost", r#"{"gain": 9, "treble": 2, "level": 0}"#), ("guitar_amp", r#"{"channel": 2, "gain": 6, "bass": 5, "mid": 5, "treble": 6, "presence": 6, "master": 4, "sag": 1, "cab": 3, "mic": 1}"#)] },
++    Tone { name: "Funk clean", why: "Clean channel with low gain and Treble up for snap; a compressor first evens the strums; the open-back 1x12 keeps the low end light so it sits above the bass.", chain: &[("compressor", r#"{"threshold": -24, "ratio": 4, "attack": 5, "release": 120}"#), ("guitar_amp", r#"{"channel": 0, "gain": 3, "bass": 3, "mid": 5, "treble": 7, "presence": 6, "master": 3, "sag": 2, "cab": 1, "mic": 0}"#)] },
++    Tone { name: "Vintage fuzz lead", why: "Fuzz into a clean-ish amp: the fuzz does the distortion, the amp just makes it big. Roll your guitar's volume back for a glassy clean from the same setting.", chain: &[("pedal_fuzz", r#"{"drive": 8, "bias": 2, "tone": 6, "level": -9}"#), ("guitar_amp", r#"{"channel": 0, "gain": 4, "bass": 5, "mid": 6, "treble": 5, "presence": 5, "master": 6, "sag": 5, "cab": 2, "mic": 1}"#)] },
++    Tone { name: "Motown bass", why: "Mostly DI with a warm amp under it, no drive, a gentle cut in the top: round and deep, every note clear. The 1x15 rolls the highs off like an old cabinet.", chain: &[("bass_amp", r#"{"blend": 40, "drive": 0.5, "crossover": 220, "bass": 3, "mid": 0, "mid_freq": 500, "treble": -6, "cab": 2, "mic": 0}"#)] },
++    Tone { name: "Rock bass with grit", why: "Drive above the crossover only, so the low end stays as solid as a DI while the growl helps it be heard on small speakers; a lift near 800 Hz keeps it in front of the guitars.", chain: &[("bass_amp", r#"{"blend": 70, "drive": 5, "crossover": 200, "bass": 2, "mid": 3, "mid_freq": 800, "treble": 1, "cab": 3, "mic": 0}"#), ("compressor", r#"{"threshold": -22, "ratio": 4, "attack": 10, "release": 150}"#)] },
++];
++
 +#[derive(Clone, Copy, PartialEq, Eq, Default)]
 +enum Page {
 +    #[default]
 +    Goals,
 +    Units,
 +    Processes,
++    Tones,
 +}
 +
 +/// The guide window, when it is open.
@@ -1714,13 +2554,14 @@ index 0000000..a6d1357
 +    let mut page: Page = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
 +    let mut run: Option<&'static str> = None;
 +    let mut insert: Option<&'static str> = None;
++    let mut chain: Option<&'static Tone> = None;
 +    egui::Window::new(RichText::new(text("Guide: how do I…")).font(bold(13.0)))
 +        .id(egui::Id::unique("Guide"))
 +        .open(&mut open)
 +        .default_size(vec2(520.0, 560.0))
 +        .show(ctx, |ui| {
 +            ui.horizontal(|ui| {
-+                for (p, name) in [(Page::Goals, "How do I…"), (Page::Units, "Every plug-in"), (Page::Processes, "AudioSuite")] {
++                for (p, name) in [(Page::Goals, "How do I…"), (Page::Units, "Every plug-in"), (Page::Processes, "AudioSuite"), (Page::Tones, "Guitar and bass tones")] {
 +                    if ui.selectable_label(page == p, text(name)).clicked() {
 +                        page = p;
 +                    }
@@ -1767,6 +2608,21 @@ index 0000000..a6d1357
 +                        ui.label(RichText::new(format!("{} {}", text("Start:"), text(unit.start))).font(regular(11.5)).color(t.text_dim));
 +                    }
 +                }
++                Page::Tones => {
++                    ui.label(RichText::new(text("Starting points, each with why the knobs sit where they do. Insert puts the chain on the first selected track and opens the amp: then turn the knobs and watch what changes.")).font(regular(11.5)).color(t.text_dim));
++                    for tone in TONES {
++                        ui.add_space(6.0);
++                        ui.horizontal_wrapped(|ui| {
++                            ui.label(RichText::new(text(tone.name)).font(bold(12.5)));
++                            if ui.small_button(text("Insert")).clicked() {
++                                chain = Some(tone);
++                            }
++                        });
++                        ui.label(RichText::new(text(tone.why)).font(regular(12.0)));
++                        let names: Vec<&str> = tone.chain.iter().filter_map(|(id, _)| unit(id).map(|u| u.name)).collect();
++                        ui.label(RichText::new(names.join(" → ")).font(regular(11.0)).color(t.text_dim));
++                    }
++                }
 +                Page::Processes => {
 +                    ui.label(RichText::new(text("AudioSuite changes the selected audio itself and writes a new file, instead of working live as the track plays. Select part of a clip, then choose the process from the AudioSuite menu.")).font(regular(11.5)).color(t.text_dim));
 +                    for (path, id) in crate::menus::AUDIOSUITE {
@@ -1788,6 +2644,9 @@ index 0000000..a6d1357
 +    if let Some(plugin) = insert {
 +        insert_on_selected(app, plugin);
 +    }
++    if let Some(tone) = chain {
++        insert_chain(app, tone);
++    }
 +}
 +
 +/// Puts `plugin` on the first selected track, in its first free slot short of the three the room keeps, and opens it.
@@ -1806,6 +2665,33 @@ index 0000000..a6d1357
 +            app.show_plugin_window((track, slot), true);
 +        }
 +        Err(e) => app.ui.say(e.to_string()),
++    }
++}
++
++/// Puts a tone's chain on the first selected track, in its free slots in order, and opens the last of them.
++fn insert_chain(app: &mut SoundApp, tone: &Tone) {
++    let Some(track) = app.engine.target_tracks().first().copied() else {
++        app.ui.say(text("Select a track first, then press Insert.").to_owned());
++        return;
++    };
++    let mut opened = None;
++    for (plugin, params) in tone.chain {
++        let free = app.engine.session().track(track).and_then(|t| t.mixer.inserts.iter().take(7).position(Option::is_none));
++        let Some(slot) = free else {
++            app.ui.say(text("That track has no free insert slot.").to_owned());
++            break;
++        };
++        let params: serde_json::Value = serde_json::from_str(params).unwrap_or_else(|_| json!({}));
++        match app.engine.execute("mix.insert", &json!({"track": track.0, "slot": slot, "plugin": plugin, "params": params})) {
++            Ok(_) => opened = Some(slot),
++            Err(e) => {
++                app.ui.say(e.to_string());
++                break;
++            }
++        }
++    }
++    if let Some(slot) = opened {
++        app.show_plugin_window((track, slot), true);
 +    }
 +}
 diff --git a/crates/ui-egui/src/knob.rs b/crates/ui-egui/src/knob.rs
@@ -2000,10 +2886,10 @@ index 416156a..a3b79d5 100644
          });
 diff --git a/crates/ui-egui/src/panels/hardware.rs b/crates/ui-egui/src/panels/hardware.rs
 new file mode 100644
-index 0000000..ebd528e
+index 0000000..c7a524a
 --- /dev/null
 +++ b/crates/ui-egui/src/panels/hardware.rs
-@@ -0,0 +1,941 @@
+@@ -0,0 +1,1218 @@
 +//! Built-in plug-ins drawn as the hardware they stand for, with their workings in view: the leveller's lamp lighting its
 +//! photocell, the plate's steel sheet rippling, the tape loop running past its heads, the rotary cabinet's horn and drum.
 +//! Every unit is an original design of the kind of machine it is, not a copy of any maker's.
@@ -2046,7 +2932,13 @@ index 0000000..ebd528e
 +    Rotary,
 +    Harmonizer,
 +    Strip,
++    Pedal(soundcraft_dsp::plugins::amp_rig::PedalKind),
++    GuitarAmp,
++    BassAmp,
++    CapturedAmp,
 +}
++
++use soundcraft_dsp::plugins::amp_rig::{self as rig, Clip, PedalKind};
 +
 +fn unit(plugin: &str) -> Option<Unit> {
 +    Some(match plugin {
@@ -2063,6 +2955,13 @@ index 0000000..ebd528e
 +        "auto_pan" => Unit::Rotary,
 +        "pitch_shifter" => Unit::Harmonizer,
 +        "channel_strip" => Unit::Strip,
++        "pedal_boost" => Unit::Pedal(PedalKind::Boost),
++        "pedal_overdrive" => Unit::Pedal(PedalKind::Overdrive),
++        "pedal_distortion" => Unit::Pedal(PedalKind::Distortion),
++        "pedal_fuzz" => Unit::Pedal(PedalKind::Fuzz),
++        "guitar_amp" => Unit::GuitarAmp,
++        "bass_amp" => Unit::BassAmp,
++        "captured_amp" => Unit::CapturedAmp,
 +        _ => return None,
 +    })
 +}
@@ -2111,6 +3010,13 @@ index 0000000..ebd528e
 +        Unit::Rotary => l("Rotary cabinet", "A horn and a drum spin inside a wooden cabinet, throwing the sound round the room.", 0x6e4b2f, 0x4e331f, 0xf3ead6, 0x2a1a10),
 +        Unit::Harmonizer => l("Harmonizer", "Plays the sound again at another pitch, from a tiny keyboard.", 0x9aa0a4, 0x7d8387, 0x1a1d1f, 0x2a2e31),
 +        Unit::Strip => l("Channel strip", "The console's own strip: input, gate, compressor and EQ, in that order.", 0x44525a, 0x33404a, 0xf3ead6, 0x161616),
++        Unit::Pedal(PedalKind::Boost) => l("Clean boost", "Turns the guitar up before the amp, so the amp's first valve works harder: more sustain and grit from the amp itself.", 0xd9cfb6, 0xbfb397, 0x2a2118, 0x2a2118),
++        Unit::Pedal(PedalKind::Overdrive) => l("Overdrive", "Clips only the part above about 720 Hz, softly, and mixes some clean back: a mid-forward, singing drive that keeps the low strings tight.", 0x3f8a4a, 0x2d6a37, 0xf3ead6, 0x101010),
++        Unit::Pedal(PedalKind::Distortion) => l("Distortion", "A hard clip after lots of gain: the wave's top is cut flat, buzzing with odd harmonics. Thick, aggressive, compressed.", 0xd8742c, 0xb25a1d, 0x1a1208, 0x101010),
++        Unit::Pedal(PedalKind::Fuzz) => l("Fuzz", "A starved transistor pushed to the edge: the wave is squared and lopsided, and it sputters as a note dies. Bias starves it more.", 0x8e8f96, 0x6c6d73, 0x15161a, 0x2a1a3a),
++        Unit::GuitarAmp => l("Guitar amp", "Valve stages one after another (more stages, more gain), the classic passive tone stack, a power stage that sags, and a speaker cabinet with a microphone in front.", 0x2b2622, 0x1c1916, 0xe2c88e, 0xd9cfb6),
++        Unit::BassAmp => l("Bass amp", "Splits the bass at the crossover: the lows stay clean and solid, only the part above is driven. Then EQ, a cabinet, and a blend with the clean DI.", 0x30363c, 0x1f2428, 0xa9d1f0, 0x101010),
++        Unit::CapturedAmp => l("Captured amp", "Plays a recording of a real amp or pedal, as a small neural network. Its own knobs were frozen where they stood when it was captured; Input drives it like turning your guitar up, and Bass, Mid, Treble shape it after.", 0x2a2d30, 0x1a1c1e, 0xe9e1cc, 0x59636a),
 +    }
 +}
 +
@@ -2147,6 +3053,12 @@ index 0000000..ebd528e
 +        Unit::Phaser => &[("rate", "Rate"), ("depth", "Depth"), ("center", "Centre"), ("feedback", "Feedback"), ("mix", "Mix")],
 +        Unit::Rotary => &[("rate", "Speed"), ("width", "Throw"), ("manual", "Manual"), ("output", "Output")],
 +        Unit::Harmonizer => &[("semitones", "Semitones"), ("cents", "Fine"), ("mix", "Mix")],
++        Unit::Pedal(PedalKind::Boost) => &[("gain", "Boost"), ("treble", "Treble"), ("level", "Level")],
++        Unit::Pedal(PedalKind::Fuzz) => &[("drive", "Fuzz"), ("bias", "Bias"), ("tone", "Tone"), ("level", "Level")],
++        Unit::Pedal(_) => &[("drive", "Drive"), ("tone", "Tone"), ("level", "Level")],
++        Unit::GuitarAmp => &[("gain", "Gain"), ("bass", "Bass"), ("mid", "Mid"), ("treble", "Treble"), ("presence", "Presence"), ("master", "Master"), ("sag", "Sag"), ("level", "Level")],
++        Unit::BassAmp => &[("blend", "Blend"), ("drive", "Drive"), ("crossover", "Crossover"), ("bass", "Bass"), ("mid", "Mid"), ("mid_freq", "Mid freq"), ("treble", "Treble"), ("level", "Level")],
++        Unit::CapturedAmp => &[("input", "Input"), ("bass", "Bass"), ("mid", "Mid"), ("treble", "Treble"), ("output", "Output")],
 +        Unit::Strip => &[("input_gain", "Input"), ("gate_threshold", "Gate"), ("comp_threshold", "Comp"), ("comp_ratio", "Ratio"), ("hpf_freq", "High pass"), ("low_gain", "Low"), ("mid_gain", "Mid"), ("high_gain", "High"), ("output_gain", "Output")],
 +    }
 +}
@@ -2187,7 +3099,8 @@ index 0000000..ebd528e
 +        let face = Rect::from_min_max(all.min, pos2(all.right() - HEAR - 8.0, all.bottom()));
 +        let hear = Rect::from_min_max(pos2(face.right() + 8.0, all.top()), all.max);
 +        faceplate(ui, face, &lk);
-+        let works = Rect::from_min_max(face.min + WORKS.min.to_vec2(), pos2(face.right() - 14.0, face.top() + WORKS.max.y));
++        let amp = matches!(u, Unit::GuitarAmp | Unit::BassAmp);
++        let works = Rect::from_min_max(face.min + WORKS.min.to_vec2(), pos2(face.right() - 14.0, face.top() + if amp { 196.0 } else { WORKS.max.y }));
 +        works_window(ui, works);
 +        let p = ui.painter().with_clip_rect(works.shrink(2.0));
 +        draw_works(&p, works.shrink(4.0), u, &value, live);
@@ -2208,6 +3121,15 @@ index 0000000..ebd528e
 +        // switches the unit has: the compressor's characters, the limiter's true peak
 +        if u == Unit::Compressor {
 +            characters(&mut panel, ui, face, &value);
++        }
++        if amp {
++            let rows: &[(&str, &str)] = if u == Unit::GuitarAmp { &[("channel", "Channel"), ("cab", "Cabinet"), ("mic", "Microphone")] } else { &[("cab", "Cabinet"), ("mic", "Microphone")] };
++            for (k, (id, name)) in rows.iter().enumerate() {
++                let Some(pi) = info.param(id) else { continue };
++                let y = face.top() + 206.0 + k as f32 * 22.0;
++                ui.painter().text(pos2(face.left() + 20.0, y + 9.0), Align2::LEFT_CENTER, text(name).to_uppercase(), bold(10.0), lk.ink);
++                panel.segments(ui, pi, Rect::from_min_max(pos2(face.left() + 110.0, y), pos2(face.right() - 20.0, y + 18.0)));
++            }
 +        }
 +        if on_master {
 +            master_column(ui, hear, u, live, &loud);
@@ -2634,6 +3556,33 @@ index 0000000..ebd528e
 +                p.circle_filled(c + rr * Vec2::angled(a) - vec2(0.0, semis.signum() * k as f32 * 3.0), 3.0, Color32::from_rgba_unmultiplied(255, 90, 70, (220 - k * 20) as u8));
 +            }
 +        }
++        Unit::Pedal(kind) => pedal_works(p, r, kind, v, live),
++        Unit::GuitarAmp => amp_works(p, r, v, live),
++        Unit::BassAmp => bass_works(p, r, v, live),
++        Unit::CapturedAmp => {
++            // a small network: nodes and the threads between them, lit by the sound
++            let cols = [4, 7, 7, 1];
++            let at = |c: usize, i: usize, n: usize| pos2(r.left() + 40.0 + c as f32 * (r.width() - 280.0) / 3.0, r.top() + 20.0 + (i as f32 + 0.5) * (r.height() - 50.0) / n as f32);
++            for c in 0..3 {
++                for i in 0..cols[c] {
++                    for j in 0..cols[c + 1] {
++                        let a = 0.08 + 0.25 * (((t * 3.0 + (i * 7 + j * 3 + c) as f32).sin() * 0.5 + 0.5) * sound);
++                        p.line_segment([at(c, i, cols[c]), at(c + 1, j, cols[c + 1])], Stroke::new(0.8, Color32::from_rgba_unmultiplied(255, 210, 150, (a * 255.0) as u8)));
++                    }
++                }
++            }
++            for (c, n) in cols.iter().enumerate() {
++                for i in 0..*n {
++                    p.circle_filled(at(c, i, *n), 5.0, rgb(0xd9cfb6));
++                }
++            }
++            label(p, pos2(r.left() + 40.0, r.bottom() - 10.0), "guitar in");
++            label(p, pos2(r.right() - 240.0, r.bottom() - 10.0), "amp out");
++            label(p, pos2(r.right() - 110.0, r.center().y - 30.0), "trained on a real amp:");
++            label(p, pos2(r.right() - 110.0, r.center().y - 14.0), "its knobs are frozen");
++            label(p, pos2(r.right() - 110.0, r.center().y + 2.0), "where they stood");
++            label(p, pos2(r.right() - 110.0, r.center().y + 26.0), "Input = how hard you play");
++        }
 +        Unit::Strip => {
 +            let meter = Rect::from_min_size(pos2(r.right() - 170.0, r.top() + 10.0), vec2(160.0, 92.0));
 +            needle(p, meter, &[(-20.0, "20"), (-10.0, "10"), (-5.0, "5"), (-3.0, "3"), (0.0, "0")], -1.0, -live.gr, "gain reduction, dB");
@@ -2763,6 +3712,10 @@ index 0000000..ebd528e
 +        Unit::Rotary => (0.25, 0.0, v("width") / 100.0, [
 +            "It swings within the track's own width. In the room, make the track bigger for a wider throw, or give it a Flight to really fly round.",
 +            "The UHJ print carries the swing left and right; it never goes behind you.",
++        ]),
++        Unit::Pedal(_) | Unit::GuitarAmp | Unit::BassAmp | Unit::CapturedAmp => (0.12, 0.05, 0.0, [
++            "An amp in a room is a speaker pointing one way. Here the track's place is where the speaker stands: turn the track away from you and the tone darkens, as when a microphone is off the speaker's centre.",
++            "On a UHJ print a guitar sits best off centre, at Halfway or the Clean edge, leaving the middle for the voice.",
 +        ]),
 +        Unit::Harmonizer => {
 +            let up = v("semitones") > 0.0;
@@ -2944,6 +3897,216 @@ index 0000000..ebd528e
 +        resp.on_hover_text(text(row.advice));
 +        y += h;
 +    }
++}
++
++// ---- guitar and bass gear: what the sound goes through, drawn from the plug-in's own curves -----------------------------
++
++/// The harmonics a curve adds to a sine of amplitude `amp`: the levels of the 1st to 9th, the first being the note itself.
++fn harmonics(f: &dyn Fn(f32) -> f32, amp: f32) -> [f32; 9] {
++    let n = 256;
++    let wave: Vec<f32> = (0..n).map(|i| f((i as f32 / n as f32 * TAU).sin() * amp)).collect();
++    let mut out = [0.0f32; 9];
++    for (k, o) in out.iter_mut().enumerate() {
++        let (mut re, mut im) = (0.0f32, 0.0f32);
++        for (i, v) in wave.iter().enumerate() {
++            let a = (k + 1) as f32 * i as f32 / n as f32 * TAU;
++            re += v * a.cos();
++            im += v * a.sin();
++        }
++        *o = 2.0 * (re * re + im * im).sqrt() / n as f32;
++    }
++    out
++}
++
++/// One cycle in and out: the dashed sine going in, the solid wave coming out.
++fn wave_box(p: &egui::Painter, r: Rect, f: &dyn Fn(f32) -> f32, amp: f32, caption: &str) {
++    p.rect_filled(r, 3.0, rgb(0x090b0c));
++    p.hline(r.x_range(), r.center().y, Stroke::new(0.6, Color32::from_white_alpha(30)));
++    let n = 120;
++    let peak = (0..n).map(|i| f((i as f32 / n as f32 * TAU).sin() * amp).abs()).fold(1e-6, f32::max);
++    let input: Vec<Pos2> = (0..=n).map(|i| pos2(r.left() + i as f32 / n as f32 * r.width(), r.center().y - (i as f32 / n as f32 * TAU).sin() * r.height() * 0.4)).collect();
++    for w in input.chunks(2) {
++        if let [a, b] = w {
++            p.line_segment([*a, *b], Stroke::new(1.0, Color32::from_white_alpha(70)));
++        }
++    }
++    let out: Vec<Pos2> = (0..=n).map(|i| pos2(r.left() + i as f32 / n as f32 * r.width(), r.center().y - f((i as f32 / n as f32 * TAU).sin() * amp) / peak * r.height() * 0.4)).collect();
++    p.add(Shape::line(out, Stroke::new(2.0, rgb(0xffb060))));
++    p.text(pos2(r.center().x, r.bottom() - 7.0), Align2::CENTER_CENTER, text(caption), regular(9.0), rgb(0xc3cdcd));
++}
++
++/// The harmonic bars: even ones warm (amber), odd ones edgy (blue), each named.
++fn harmonic_box(p: &egui::Painter, r: Rect, h: &[f32; 9]) {
++    p.rect_filled(r, 3.0, rgb(0x090b0c));
++    let fund = h[0].max(1e-6);
++    let w = (r.width() - 16.0) / 8.0;
++    const NAMES: [&str; 8] = ["oct", "5th", "oct", "3rd", "5th", "♭7", "oct", "9th"];
++    for k in 1..9 {
++        let db = 20.0 * (h[k] / fund).max(1e-5).log10();
++        let hgt = ((db + 60.0) / 60.0).clamp(0.0, 1.0) * (r.height() - 30.0);
++        let x = r.left() + 8.0 + (k - 1) as f32 * w;
++        let even = (k + 1) % 2 == 0;
++        p.rect_filled(Rect::from_min_max(pos2(x + 2.0, r.bottom() - 18.0 - hgt), pos2(x + w - 2.0, r.bottom() - 18.0)), 1.0, if even { rgb(0xffb060) } else { rgb(0x7fb4ff) });
++        p.text(pos2(x + w / 2.0, r.bottom() - 9.0), Align2::CENTER_CENTER, format!("{}", k + 1), regular(8.5), rgb(0xc3cdcd));
++        p.text(pos2(x + w / 2.0, r.bottom() - 26.0 - hgt), Align2::CENTER_CENTER, NAMES[k - 1], regular(7.5), rgb(0x8fa3a8));
++    }
++    p.text(pos2(r.left() + 6.0, r.top() + 4.0), Align2::LEFT_TOP, text("harmonics added: amber even (warm), blue odd (edgy)"), regular(8.5), rgb(0xc3cdcd));
++}
++
++/// A response on a log frequency axis, 40 Hz to 12 kHz, with words at the bottom.
++fn response_box(p: &egui::Painter, r: Rect, lines: &[(&dyn Fn(f32) -> f32, Color32)], range: f32, caption: &str) {
++    p.rect_filled(r, 3.0, rgb(0x090b0c));
++    let fx = |f: f32| r.left() + (f / 40.0).ln() / 300f32.ln() * r.width();
++    for f in [100.0, 1000.0, 10000.0] {
++        p.vline(fx(f), r.y_range(), Stroke::new(0.6, Color32::from_white_alpha(25)));
++        p.text(pos2(fx(f) + 2.0, r.top() + 2.0), Align2::LEFT_TOP, if f >= 1000.0 { format!("{}k", f / 1000.0) } else { format!("{f}") }, regular(8.0), rgb(0x8fa3a8));
++    }
++    for (f, c) in lines {
++        let pts: Vec<Pos2> = (0..=100).map(|i| {
++            let hz = 40.0 * 300f32.powf(i as f32 / 100.0);
++            pos2(fx(hz), r.center().y - (f(hz) / range).clamp(-1.0, 1.0) * r.height() * 0.42)
++        }).collect();
++        p.add(Shape::line(pts, Stroke::new(1.8, *c)));
++    }
++    p.text(pos2(r.center().x, r.bottom() - 7.0), Align2::CENTER_CENTER, text(caption), regular(9.0), rgb(0xc3cdcd));
++}
++
++fn say_lines(p: &egui::Painter, r: Rect, lines: &[String]) {
++    let mut y = r.top();
++    for l in lines {
++        let job = egui::text::LayoutJob::simple(l.clone(), regular(10.0), rgb(0xe9e1cc), r.width());
++        let g = p.layout_job(job);
++        let h = g.size().y;
++        p.galley(pos2(r.left(), y), g, rgb(0xe9e1cc));
++        y += h + 4.0;
++    }
++}
++
++fn harmonic_words(h: &[f32; 9]) -> String {
++    let fund = h[0].max(1e-6);
++    let even: f32 = h.iter().skip(1).step_by(2).map(|v| v * v).sum::<f32>().sqrt() / fund;
++    let odd: f32 = h.iter().skip(2).step_by(2).map(|v| v * v).sum::<f32>().sqrt() / fund;
++    let all = (even * even + odd * odd).sqrt();
++    let how = if all < 0.03 { "almost clean" } else if all < 0.15 { "lightly coloured" } else if all < 0.4 { "clearly driven" } else { "heavily clipped" };
++    let kind = if even > odd * 0.8 { "with strong even harmonics: warm and thick, like a valve leaned on" } else { "mostly odd harmonics: edgy, buzzing, compressed" };
++    format!("{} {}, {}.", text("The note comes out"), text(how), text(kind))
++}
++
++fn pedal_works(p: &egui::Painter, r: Rect, kind: PedalKind, v: &dyn Fn(&str) -> f32, live: Live) {
++    let _ = live;
++    let (drive, tone) = match kind {
++        PedalKind::Boost => (0.0, 10.0),
++        PedalKind::Fuzz => (v("drive"), v("tone")),
++        _ => (v("drive"), v("tone")),
++    };
++    let (clip, bias, gate) = rig::pedal_clip(kind, v("bias"));
++    let g = if kind == PedalKind::Boost { soundcraft_dsp::db_to_gain(v("gain")) } else { rig::pedal_gain(kind, drive) };
++    let f = move |x: f32| if kind == PedalKind::Boost { (x * g).clamp(-4.0, 4.0) } else { rig::curve(clip, x * g, bias, gate) };
++    let amp = 0.15;
++    let w = (r.width() - 20.0) / 3.0;
++    let a = Rect::from_min_size(r.min, vec2(w, r.height() * 0.5));
++    let b = Rect::from_min_size(pos2(r.left() + w + 10.0, r.top()), vec2(w, r.height() * 0.5));
++    let c = Rect::from_min_size(pos2(r.left() + 2.0 * (w + 10.0), r.top()), vec2(w, r.height() * 0.5));
++    wave_box(p, a, &f, amp, "one cycle of a note, in (faint) and out");
++    let h = harmonics(&f, amp);
++    harmonic_box(p, b, &h);
++    let split = rig::pedal_split(kind);
++    let top = rig::pedal_tone_hz(kind, tone);
++    let clean = move |hz: f32| if hz < split { -3.0 * (split / hz).log2().min(4.0) } else { 0.0 };
++    let tone_line = move |hz: f32| -12.0 * (hz / top).log2().max(0.0);
++    response_box(p, c, &[(&clean, rgb(0x7fd6a2)), (&tone_line, rgb(0xffd9a0))], 24.0, "green: how much is clipped · cream: the tone knob");
++    let mut words = vec![harmonic_words(&h)];
++    words.push(match kind {
++        PedalKind::Boost => text("A boost adds nothing of its own: it makes the amp's first valve work harder. Put it before a crunch amp for more sustain.").to_owned(),
++        PedalKind::Overdrive => format!("{} {:.0} Hz {}", text("Below about"), split, text("the guitar passes cleaner, so chords stay clear and the low strings tight; the mids push forward, which is why it cuts through a band.")),
++        PedalKind::Distortion => text("Almost everything is clipped: great for power chords and riffs, but chords with many notes turn to mush. Fewer notes, more weight.").to_owned(),
++        PedalKind::Fuzz => text("Turn your guitar's volume down and the fuzz cleans up into a glassy crackle; Bias up starves it until notes sputter and gate off.").to_owned(),
++    });
++    words.push(format!("{} {:.1} kHz: {}", text("Tone rolls off above"), top / 1000.0, text(if top < 2000.0 { "dark and woolly" } else if top < 4500.0 { "warm, the classic spot" } else { "bright and fizzy: watch the high end" })));
++    say_lines(p, Rect::from_min_max(pos2(r.left(), a.bottom() + 8.0), r.max), &words);
++}
++
++fn amp_works(p: &egui::Painter, r: Rect, v: &dyn Fn(&str) -> f32, live: Live) {
++    let ch = v("channel").round() as usize;
++    let stages = rig::amp_stages(ch, v("gain"));
++    let amp = 0.12;
++    let f = |x: f32| {
++        let mut y = x;
++        for (g, lean) in &stages {
++            y = -rig::curve(Clip::Soft, y * g, *lean, 0.0);
++        }
++        y
++    };
++    // the valves, glowing as hard as each is driven
++    let vr = Rect::from_min_size(r.min, vec2(150.0, r.height() * 0.55));
++    p.rect_filled(vr, 3.0, rgb(0x090b0c));
++    let mut level = amp;
++    for (k, (g, _)) in stages.iter().enumerate() {
++        level = (level * g).min(3.0);
++        let glow = (level / 2.0).clamp(0.1, 1.0) * if live.playing { 1.0 } else { 0.6 };
++        let c = pos2(vr.left() + 30.0 + k as f32 * 45.0, vr.center().y - 4.0);
++        p.rect_filled(Rect::from_center_size(c, vec2(22.0, 46.0)), 10.0, Color32::from_rgba_unmultiplied(180, 190, 200, 40));
++        p.circle_filled(c + vec2(0.0, 6.0), 6.0 + glow * 3.0, Color32::from_rgba_unmultiplied(255, (120.0 + glow * 80.0) as u8, 40, (60.0 + glow * 190.0) as u8));
++        p.text(c + vec2(0.0, 32.0), Align2::CENTER_CENTER, format!("{} {}", text("stage"), k + 1), regular(8.5), rgb(0xc3cdcd));
++    }
++    let w = (r.width() - 150.0 - 30.0) / 3.0;
++    let a = Rect::from_min_size(pos2(vr.right() + 10.0, r.top()), vec2(w, r.height() * 0.55));
++    let b = Rect::from_min_size(pos2(a.right() + 10.0, r.top()), vec2(w, r.height() * 0.55));
++    let c = Rect::from_min_size(pos2(b.right() + 10.0, r.top()), vec2(w, r.height() * 0.55));
++    wave_box(p, a, &f, amp, "after the valves");
++    let (bass, mid, treble) = (v("bass"), v("mid"), v("treble"));
++    let stack = |hz: f32| rig::tone_stack_db(bass, mid, treble, hz) - rig::tone_stack_db(5.0, 5.0, 5.0, 1000.0);
++    response_box(p, b, &[(&stack, rgb(0xffd9a0))], 18.0, "the tone stack: the knobs move each other");
++    let cab = v("cab").round() as usize;
++    let mic = v("mic").round() as usize;
++    let cabf = move |hz: f32| rig::cab_db(false, cab, mic, hz);
++    response_box(p, c, &[(&cabf, rgb(0x7fb4ff))], 24.0, if cab == 0 { "no cabinet: plug into a speaker file or another cab" } else { "speaker and microphone" });
++    let h = harmonics(&f, amp);
++    let mut words = vec![harmonic_words(&h)];
++    words.push(if mid < 3.5 {
++        text("Mid down: the classic scoop. Huge on its own, but it vanishes in a band, where the mids are where a guitar lives.").to_owned()
++    } else if mid > 7.0 {
++        text("Mid up: the guitar pushes forward and cuts through a band; too much honks.").to_owned()
++    } else {
++        text("The tone stack is passive: it can only cut. Turning Mid also moves where Bass and Treble act, so set Mid first.").to_owned()
++    });
++    if v("sag") > 6.0 {
++        words.push(text("Lots of sag: hit a chord and it squashes, then blooms. Feels alive under the fingers; loses tightness for fast riffs.").to_owned());
++    }
++    say_lines(p, Rect::from_min_max(pos2(r.left(), a.bottom() + 8.0), r.max), &words);
++}
++
++fn bass_works(p: &egui::Painter, r: Rect, v: &dyn Fn(&str) -> f32, live: Live) {
++    let _ = live;
++    let g = rig::bass_drive_gain(v("drive"));
++    let xo = v("crossover");
++    let f = move |x: f32| rig::curve(Clip::Soft, x * g, 0.1, 0.0) / g.sqrt().max(1.0);
++    let w = (r.width() - 20.0) / 3.0;
++    let a = Rect::from_min_size(r.min, vec2(w, r.height() * 0.55));
++    let b = Rect::from_min_size(pos2(a.right() + 10.0, r.top()), vec2(w, r.height() * 0.55));
++    let c = Rect::from_min_size(pos2(b.right() + 10.0, r.top()), vec2(w, r.height() * 0.55));
++    // the split: lows clean, highs driven
++    p.rect_filled(a, 3.0, rgb(0x090b0c));
++    let fx = |hz: f32| a.left() + (hz / 30.0).ln() / 200f32.ln() * a.width();
++    p.rect_filled(Rect::from_min_max(pos2(a.left(), a.top() + 18.0), pos2(fx(xo), a.bottom() - 18.0)), 0.0, rgb(0x1f3a24));
++    p.rect_filled(Rect::from_min_max(pos2(fx(xo), a.top() + 18.0), pos2(a.right(), a.bottom() - 18.0)), 0.0, Color32::from_rgb(74, 40 + (v("drive") * 4.0) as u8, 24));
++    p.text(pos2((a.left() + fx(xo)) / 2.0, a.center().y), Align2::CENTER_CENTER, text("clean lows"), regular(9.5), rgb(0xc3e6c8));
++    p.text(pos2((fx(xo) + a.right()) / 2.0, a.center().y), Align2::CENTER_CENTER, text("driven"), regular(9.5), rgb(0xffd2b0));
++    p.text(pos2(fx(xo), a.top() + 9.0), Align2::CENTER_CENTER, format!("{xo:.0} Hz"), regular(9.0), rgb(0xffd9a0));
++    p.text(pos2(a.center().x, a.bottom() - 7.0), Align2::CENTER_CENTER, text("the crossover"), regular(9.0), rgb(0xc3cdcd));
++    wave_box(p, b, &f, 0.15, "the upper part, driven");
++    let eq = [(soundcraft_dsp::biquad::FilterType::LowShelf, 80.0, 0.7, v("bass")), (soundcraft_dsp::biquad::FilterType::Peak, v("mid_freq"), 0.8, v("mid")), (soundcraft_dsp::biquad::FilterType::HighShelf, 3000.0, 0.7, v("treble"))];
++    let eqf = move |hz: f32| eq.iter().map(|(k, f0, q, gn)| soundcraft_dsp::biquad::Biquad::design(*k, *f0, *q, *gn, 48_000.0).magnitude_db(hz, 48_000.0)).sum::<f32>();
++    let cab = v("cab").round() as usize;
++    let mic = v("mic").round() as usize;
++    let cabf = move |hz: f32| rig::cab_db(true, cab, mic, hz);
++    response_box(p, c, &[(&eqf, rgb(0xffd9a0)), (&cabf, rgb(0x7fb4ff))], 18.0, "cream: EQ · blue: cabinet");
++    let mut words = vec![format!("{} {xo:.0} Hz {}", text("Below"), text("the bass is untouched, so the low end stays as solid as the DI however hard you drive; above it the drive adds growl and helps the bass be heard on small speakers."))];
++    words.push(if v("blend") < 35.0 { text("Mostly DI: clean, deep and exact; add amp for character.").to_owned() } else if v("blend") > 80.0 { text("Mostly amp: big and gritty; a little DI keeps the attack of each note clear.").to_owned() } else { text("A DI and amp blend, the studio standard: the DI holds the bottom and the attack, the amp gives the colour.").to_owned() });
++    if v("mid") < -4.0 {
++        words.push(text("Mids cut: deep and modern, but the bass can disappear under guitars. Try a small lift near 800 Hz instead.").to_owned());
++    }
++    say_lines(p, Rect::from_min_max(pos2(r.left(), a.bottom() + 8.0), r.max), &words);
 +}
 diff --git a/crates/ui-egui/src/panels/plugins.rs b/crates/ui-egui/src/panels/plugins.rs
 index 0434229..7107bc0 100644
