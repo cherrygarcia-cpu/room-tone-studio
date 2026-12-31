@@ -130,7 +130,7 @@ const panelOf = (app, mode) => {
     }
     if (mode === "look") {
         if (!o) {return {title: "Pick a sound", say: "Then choose what stands for it.", rows: []}}
-        rows.push({t: "text", label: "Name", get: () => o.name, set: v => {o.name = v || "Sound"}}, {t: "buttons", opts: [{name: "Done", do: () => app.open("sound", false)}]},
+        rows.push({t: "text", label: "Name", get: () => o.name, set: v => {o.name = v || "Sound"; app.onRename?.(o)}}, {t: "buttons", opts: [{name: "Done", do: () => app.open("sound", false)}]},
             {t: "choice", label: "Picture", icons: 1, faces: 1, get: () => o.look, set: v => {o.look = v; app.touch(true)}, opts: [{v: "", auto: kindOf({...o, look: ""}), name: o.byEar || guess(o.name) === "tape" && o.heard ? "By ear" : "From its name"}, ...Object.entries(KINDS).map(([v, [name]]) => ({v, name}))]})
         return {title: o.name, color: o.color, kind: kindOf(o), say: `Shown as: ${KINDS[kindOf(o)][0].toLowerCase()}`, rows}
     }
@@ -202,6 +202,7 @@ const panelOf = (app, mode) => {
         const pick = app.selected ?? list.find(q => q.id === app.lastSound) ?? list[0]
         rows.push({t: "toggle", label: "Every sound in particles", say: "off: every sound is whole again, where it stands", get: () => allSplit(scene), set: v => app.dust(v)},
             {t: "choice", label: "Track", get: () => pick.id, set: v => {app.select(v, true); app.paneStale = true}, opts: list.map(q => ({v: q.id, name: `${q.name}${q.swarm ? " ·" : ""}`}))},
+            {t: "text", label: "Name", get: () => pick.name, set: v => {pick.name = v || "Sound"; app.onRename?.(pick)}},
             {t: "toggle", label: `${pick.name} in particles`, say: pick.swarm ? null : "each speck carries its own slice of pitch and holds its own place", get: () => !!pick.swarm, set: v => {split(pick, v); app.paneStale = true}}, ...(pick.swarm ? swarmRows(app, pick) : []))
         const n = list.filter(q => q.swarm).length
         return {title: "Particles", say: n ? `${n} of ${list.length} tracks are in particles. Choose a track to set its own.` : "Choose a track and split it, or put every sound in particles at once.", rows}
@@ -220,7 +221,7 @@ const panelOf = (app, mode) => {
         if (part === "Effects") {
             const list = scene.objects; if (!list.length) {return {title: "Setups", say: "Add a sound first.", rows}}
             const pick = app.selected ?? list.find(q => q.id === app.lastSound) ?? list[0]
-            rows.push({t: "choice", label: "Track", get: () => pick.id, set: v => {app.select(v, true); app.paneStale = true}, opts: list.map(q => ({v: q.id, name: q.name}))}, ...effectRows(app, pick))
+            rows.push({t: "choice", label: "Track", get: () => pick.id, set: v => {app.select(v, true); app.paneStale = true}, opts: list.map(q => ({v: q.id, name: q.name}))}, {t: "text", label: "Name", get: () => pick.name, set: v => {pick.name = v || "Sound"; app.onRename?.(pick)}}, ...effectRows(app, pick))
             return {title: "Setups", say: `${pick.name}: low cut, top cut, EQ, de-ess, limit and echo.`, rows}
         }
         if (part === "Packages") {return {title: "Setups", say: "One press treats a whole group, or the whole mix.", rows: [...rows, ...packRows(app)]}}
@@ -240,6 +241,7 @@ const panelOf = (app, mode) => {
             {t: "read", label: "state", get: () => app.unsaved ? app.kept === null ? "Not saved to a file, and this browser is not keeping a copy. Save before you leave." : "Changes are not in a file yet. This browser is keeping a safety copy." : app.file ? `Everything is in ${app.file.name}.` : "Nothing new to save."})
         if (app.hasLast) {rows.push({t: "card", name: "Bring back the last session", say: "what was open and unsaved before this one", do: () => app.bringBack()})}
         for (const r of app.recents) {rows.push({t: "card", name: r.name, say: `opened or saved ${ago(r.at)}`, do: () => app.openRecent(r.handle)})}
+        rows.push({t: "toggle", label: "Click a sound to steer it", say: "and click the sky or the ground to walk again", get: () => app.clickSteer, set: v => app.setClickSteer(v)})
         rows.push({t: "toggle", label: "Turn to face a sound I choose", say: "when it is out of sight, choosing it from the list turns you to look at it", get: () => app.autoLook !== false, set: v => app.setAutoLook(v)})
         // matching a mix you like is part of the session
         rows.push({t: "note", text: "Match: bring your mix toward one you like, by moving things first."}, ...matchRows(app))

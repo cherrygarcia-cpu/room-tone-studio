@@ -43592,6 +43592,7 @@ void main() {
       rows.push(
         { t: "text", label: "Name", get: () => o.name, set: (v) => {
           o.name = v || "Sound";
+          app.onRename?.(o);
         } },
         { t: "buttons", opts: [{ name: "Done", do: () => app.open("sound", false) }] },
         { t: "choice", label: "Picture", icons: 1, faces: 1, get: () => o.look, set: (v) => {
@@ -43801,6 +43802,10 @@ void main() {
           app.select(v, true);
           app.paneStale = true;
         }, opts: list.map((q) => ({ v: q.id, name: `${q.name}${q.swarm ? " ·" : ""}` })) },
+        { t: "text", label: "Name", get: () => pick.name, set: (v) => {
+          pick.name = v || "Sound";
+          app.onRename?.(pick);
+        } },
         { t: "toggle", label: `${pick.name} in particles`, say: pick.swarm ? null : "each speck carries its own slice of pitch and holds its own place", get: () => !!pick.swarm, set: (v) => {
           split(pick, v);
           app.paneStale = true;
@@ -43838,7 +43843,10 @@ void main() {
         rows.push({ t: "choice", label: "Track", get: () => pick.id, set: (v) => {
           app.select(v, true);
           app.paneStale = true;
-        }, opts: list.map((q) => ({ v: q.id, name: q.name })) }, ...effectRows(app, pick));
+        }, opts: list.map((q) => ({ v: q.id, name: q.name })) }, { t: "text", label: "Name", get: () => pick.name, set: (v) => {
+          pick.name = v || "Sound";
+          app.onRename?.(pick);
+        } }, ...effectRows(app, pick));
         return { title: "Setups", say: `${pick.name}: low cut, top cut, EQ, de-ess, limit and echo.`, rows };
       }
       if (part === "Packages") {
@@ -43884,6 +43892,7 @@ void main() {
       for (const r of app.recents) {
         rows.push({ t: "card", name: r.name, say: `opened or saved ${ago(r.at)}`, do: () => app.openRecent(r.handle) });
       }
+      rows.push({ t: "toggle", label: "Click a sound to steer it", say: "and click the sky or the ground to walk again", get: () => app.clickSteer, set: (v) => app.setClickSteer(v) });
       rows.push({ t: "toggle", label: "Turn to face a sound I choose", say: "when it is out of sight, choosing it from the list turns you to look at it", get: () => app.autoLook !== false, set: (v) => app.setAutoLook(v) });
       rows.push({ t: "note", text: "Match: bring your mix toward one you like, by moving things first." }, ...matchRows(app));
       rows.push(
@@ -52817,7 +52826,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
       g.textAlign = "left";
       g.textBaseline = "middle";
       g.fillText(o.name.slice(0, 18), lx0 + 9, ly + lh / 2);
-      hits.push({ x: lx0, y: ly, w: 110, h: lh, run: () => app.select(o.id) });
+      hits.push({ x: lx0, y: ly, w: 110, h: lh, run: () => app.select(o.id), o });
       [["M", "mute", "#ff5a3c"], ["S", "solo", "#ffd23c"], ["G", "ganged", "#ffc766"]].forEach(([k, key, col], j) => {
         const bx = lx0 + 116 + j * 24, lit2 = !!o[key];
         g.fillStyle = lit2 ? col : "#2a3034";
@@ -52973,6 +52982,13 @@ body.console.tapehidden #tapeback{display:inline-flex}
         pane.hidden = false;
       }
     });
+    tool("Rename", "Rename the chosen track (or double-click a name on the tape)", (b) => {
+      const o = app.selected ?? objs()[0];
+      if (o) {
+        const r = b.getBoundingClientRect();
+        app.renameAt(o, r.left, r.bottom + 20);
+      }
+    });
     tool("Mutes off", "Every track back in", () => app.quiet?.("mute", true));
     tool("Solos off", "Nothing soloed", () => app.quiet?.("solo", true));
     const gangBtn = tool("Gang all", "Gang every fader, so moving one moves them all. Press again to let them go. Shift-click one fader to gang just it.", () => {
@@ -53099,6 +53115,12 @@ body.console.tapehidden #tapeback{display:inline-flex}
       hits = paint(app, g, w, h, screen);
     };
     requestAnimationFrame(draw2);
+    canvas.addEventListener("dblclick", (e) => {
+      const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, hit = hits.find((q) => q.o && x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h);
+      if (hit) {
+        app.renameAt(hit.o, e.clientX, e.clientY);
+      }
+    });
     canvas.addEventListener("pointerdown", (e) => {
       const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       const hit = hits.find((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h);
@@ -53813,6 +53835,70 @@ body.console.tapehidden #tapeback{display:inline-flex}
       this.lookNote = setTimeout(() => {
         b.hidden = true;
       }, 6e3);
+    }
+    // Rename a track wherever its name is shown: a box opens over the place you double-clicked. Enter keeps it, Esc does not.
+    renameAt(o, x, y) {
+      if (!o) {
+        return;
+      }
+      $3("renamer")?.remove();
+      const i = document.createElement("input");
+      i.id = "renamer";
+      i.type = "text";
+      i.value = o.name ?? "";
+      i.maxLength = 40;
+      i.setAttribute("aria-label", `Rename ${o.name}`);
+      i.style.cssText = `position:fixed;left:${Math.max(4, Math.min(innerWidth - 224, x))}px;top:${Math.max(4, Math.min(innerHeight - 36, y - 15))}px;width:210px;z-index:60;padding:4px 8px;font:600 14px 'Barlow Semi Condensed',system-ui;border:2px solid #ffc766;border-radius:6px;background:#121618;color:#ece6d4`;
+      let done = false;
+      const finish = (keep) => {
+        if (done) {
+          return;
+        }
+        done = true;
+        const v = i.value.trim().slice(0, 40);
+        i.remove();
+        if (keep && v && v !== o.name) {
+          this.mark();
+          o.name = v;
+          this.touch(true);
+          this.paneStale = true;
+          this.tracks.stale = true;
+          this.onRename?.(o);
+          this.say(`Renamed to ${v}.`);
+        }
+      };
+      i.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          finish(true);
+        } else if (e.key === "Escape") {
+          finish(false);
+        }
+      };
+      i.onblur = () => finish(true);
+      document.body.append(i);
+      i.focus();
+      i.select();
+    }
+    // Click a sound and the keys steer it; click the sky or the ground and they walk you again. On by default; Session has the switch.
+    get clickSteer() {
+      if (this.clickSteerSet === void 0) {
+        try {
+          this.clickSteerSet = localStorage.getItem("roomtone.clicksteer") !== "0";
+        } catch {
+          this.clickSteerSet = true;
+        }
+      }
+      return this.clickSteerSet;
+    }
+    setClickSteer(on2) {
+      this.clickSteerSet = !!on2;
+      try {
+        localStorage.setItem("roomtone.clicksteer", on2 ? "1" : "0");
+      } catch {
+      }
+      this.say(on2 ? "Click a sound to steer it; click the sky or the ground to walk again." : "Clicking no longer switches between steering and walking. Steer and Esc still do.");
+      this.paneStale = true;
     }
     setAutoLook(on2) {
       this.autoLook = on2;
@@ -56710,6 +56796,9 @@ body.console.tapehidden #tapeback{display:inline-flex}
           if (hit.item !== this.selectedId) {
             this.select(hit.item);
           }
+          if (this.clickSteer && !this.steering && this.selected) {
+            this.setSteering(true);
+          }
           const it = this.item;
           this.hold(it);
           if (hit.speck !== void 0 && this.tool === "Move" && (it.swarm.grip ?? "whole") !== "whole" !== e.shiftKey) {
@@ -56842,6 +56931,9 @@ body.console.tapehidden #tapeback{display:inline-flex}
           }
           if (drag?.spot && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6) {
             this.settle(drag.spot);
+          } else if (drag?.look && e.button === 0 && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6 && this.clickSteer && (this.selectedId || this.selectedProp) && !this.drawing && !document.body.classList.contains("console")) {
+            this.select(null, true);
+            this.say("Back to walking: W A S D move you.");
           }
           if (drag?.item || drag?.held) {
             this.finishDrag(drag);
@@ -57131,6 +57223,12 @@ body.console.tapehidden #tapeback{display:inline-flex}
         face.alt = "";
         li.append(bar, face, name);
         li.onclick = () => this.select(o.id);
+        li.ondblclick = (e) => {
+          e.preventDefault();
+          const r = li.getBoundingClientRect();
+          this.renameAt(o, r.left + 4, r.top + r.height / 2);
+        };
+        li.title = "Double-click to rename";
         li.dataset.id = o.id;
         return li;
       }));
@@ -57650,7 +57748,14 @@ body.console.tapehidden #tapeback{display:inline-flex}
           K2.stale = true;
         }
       };
-      el2.ondblclick = (e) => K2.twice(...at2(e));
+      el2.ondblclick = (e) => {
+        const f = K2.find(...at2(e));
+        if (f.head && f.row?.o) {
+          this.renameAt(f.row.o, e.clientX, e.clientY);
+          return;
+        }
+        K2.twice(...at2(e));
+      };
       el2.addEventListener("wheel", (e) => {
         e.preventDefault();
         K2.wheel(...at2(e), e.deltaX, e.deltaY, e.ctrlKey || e.metaKey || e.altKey, e.shiftKey);

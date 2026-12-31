@@ -25,7 +25,7 @@ const settle = async () => {
         }
         const o = app.scene.objects.find(q => q.id === k.o.id); if (!o) {return} k.o = o
         // changed over there, and not by us
-        if (o.name !== t.name) {o.name = t.name; app.touch(true)}
+        if (o.name !== t.name && !(k.renamed && Date.now() - k.renamed < 4000)) {o.name = t.name; app.touch(true)}
         if (!k.busy && t.place && k.place && !same(t.place, k.place) && same(placeOf(o), k.place) && o.motion === "Still") {o.pos = [t.place.x, t.place.y + EAR, t.place.z]; o.size = o.size.map(() => t.place.size); k.place = t.place; app.touch()}
         for (const w of ["mute", "solo"]) {if (t[w] !== k[w] && !k.busy) {k[w] = o[w] = t[w]; app.touch(true)}}
     })
@@ -163,6 +163,8 @@ app.seek = t => {
     post("/run", {command: "transport.locate", params: {at: Math.round(t * rate)}}).catch(() => {})
 }
 app.onScrub = on => {if (!on && shuttling) {shuttling = false; pulled = null; shuttle(0).then(() => post("/run", {command: "transport.locate", params: {at: Math.round(app.now() * rate)}})).catch(() => {})} else if (!on) {pulled = null}}
+// A track renamed in the room is renamed in Room Tone Studio too (a moment after the last key, so typing sends one rename)
+app.onRename = o => {for (const [id, k] of known) {if (k.o.id === o.id) {k.renamed = Date.now(); clearTimeout(k.renameSoon); k.renameSoon = setTimeout(() => {k.renamed = Date.now(); post("/run", {command: "track.rename", params: {track: id, name: o.name}}).catch(e => app.say("Room Tone Studio kept the old name: " + e.message))}, 600)}}}
 // A take sung or played into the microphone in the room goes into Room Tone Studio as a new track, where it was recorded
 const wavOf = (plane, sr) => {const n = plane.length, b = new ArrayBuffer(44 + n * 4), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)))
     w(0, "RIFF"); v.setUint32(4, 36 + n * 4, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 3, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 32, true); w(36, "data"); v.setUint32(40, n * 4, true)

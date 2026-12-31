@@ -70,7 +70,7 @@ export function paint(app, g, w, h, st) {
         g.fillStyle = "rgba(14,16,17,.86)"; g.beginPath(); g.roundRect(lx0, ly, 190, lh, 4); g.fill()
         g.fillStyle = o.color || "#d9d4c5"; g.fillRect(lx0, ly, 4, lh)
         g.fillStyle = o.id === app.selectedId ? "#ffd9a0" : "#ece6d4"; g.font = `600 ${Math.max(9, Math.min(13, lh - 7))}px 'Barlow Semi Condensed', system-ui`; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(o.name.slice(0, 18), lx0 + 9, ly + lh / 2)
-        hits.push({x: lx0, y: ly, w: 110, h: lh, run: () => app.select(o.id)})
+        hits.push({x: lx0, y: ly, w: 110, h: lh, run: () => app.select(o.id), o})
         ;[["M", "mute", "#ff5a3c"], ["S", "solo", "#ffd23c"], ["G", "ganged", "#ffc766"]].forEach(([k, key, col], j) => {
             const bx = lx0 + 116 + j * 24, lit = !!o[key]
             g.fillStyle = lit ? col : "#2a3034"; g.beginPath(); g.roundRect(bx, ly + 2, 21, lh - 4, 3); g.fill()
@@ -132,6 +132,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
     const scrubTool = tool("Scrub sound: on", "On: pulling the tape plays the song at the speed you pull it, backwards too, as rocking a tape machine's reels. Off: pulling only moves the place in the song.", () => {app.scrubSound = app.scrubSound === false; app.say?.(app.scrubSound ? "Scrubbing is heard." : "Scrubbing is silent.")})
     tool("Effects", "The chosen track's effects: low cut, top cut, EQ, de-ess, limit, echo", () => {const o = app.selected ?? objs()[0]; if (!o) {return} app.consoleRack = null; rackShown(); app.select(o.id, true); app.setupTab = "Effects"; document.body.classList.add("paneopen"); app.open?.("setups", false); app.paneStale = true; const pane = $("pane"); if (pane) {pane.hidden = false}})
     tool("Desk", "How the desk is built (solid state, Class A iron, straight wire), strip drive, tape on the whole mix, crosstalk, the thickness of the air, the guide floor and the glass", () => {app.consoleRack = null; rackShown(); document.body.classList.add("paneopen"); app.open?.("desk", false); const pane = $("pane"); if (pane) {pane.hidden = false}})
+    tool("Rename", "Rename the chosen track (or double-click a name on the tape)", b => {const o = app.selected ?? objs()[0]; if (o) {const r = b.getBoundingClientRect(); app.renameAt(o, r.left, r.bottom + 20)}})
     tool("Mutes off", "Every track back in", () => app.quiet?.("mute", true))
     tool("Solos off", "Nothing soloed", () => app.quiet?.("solo", true))
     const gangBtn = tool("Gang all", "Gang every fader, so moving one moves them all. Press again to let them go. Shift-click one fader to gang just it.", () => {const any = objs().some(o => o.ganged); app.mark?.(); objs().forEach(o => {o.ganged = !any}); app.touch?.(true); app.say?.(any ? "No faders are ganged." : "Every fader is ganged: moving one moves them all.")})
@@ -189,6 +190,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
     }
     requestAnimationFrame(draw)
 
+    canvas.addEventListener("dblclick", e => {const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, hit = hits.find(q => q.o && x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); if (hit) {app.renameAt(hit.o, e.clientX, e.clientY)}})
     canvas.addEventListener("pointerdown", e => {
         const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top
         const hit = hits.find(q => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); if (hit) {hit.run(); return}

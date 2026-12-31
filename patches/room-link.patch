@@ -44,7 +44,7 @@ index fd1afe8..8666c46 100644
  mod switch;
  #[cfg(all(unix, not(target_os = "macos")))]
 diff --git a/apps/soundcraft/src/room.rs b/apps/soundcraft/src/room.rs
-index f69c27f..0f33723 100644
+index f69c27f..a34d609 100644
 --- a/apps/soundcraft/src/room.rs
 +++ b/apps/soundcraft/src/room.rs
 @@ -1,22 +1,36 @@
@@ -81,7 +81,7 @@ index f69c27f..0f33723 100644
  /// What the room may ask for besides placing sounds.
 -const ALLOWED: &[&str] = &["mix.mute", "mix.solo", "transport.play", "transport.stop", "transport.locate", "setup.main_format", "edit.undo"];
 +const ALLOWED: &[&str] =
-+    &["mix.mute", "mix.solo", "transport.play", "transport.stop", "transport.locate", "transport.shuttle", "setup.main_format", "edit.undo"];
++    &["mix.mute", "mix.solo", "transport.play", "transport.stop", "transport.locate", "transport.shuttle", "track.rename", "setup.main_format", "edit.undo"];
 +/// What the channel strip may do, in its own insert slots (7, 8 and 9) only.
 +const STRIP: &[&str] = &["mix.insert", "mix.insert_params", "mix.insert_remove"];
 +const STRIP_PLUGINS: &[&str] = &["eq_7band", "compressor", "maximizer", "saturator"];

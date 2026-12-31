@@ -120,6 +120,21 @@ class App {
         back.onclick = () => {this.lookGoal = was; b.hidden = true}; stop.onclick = () => {this.lookGoal = was; this.setAutoLook(false); b.hidden = true}
         b.append(say, back, stop); b.hidden = false; clearTimeout(this.lookNote); this.lookNote = setTimeout(() => {b.hidden = true}, 6000)
     }
+    // Rename a track wherever its name is shown: a box opens over the place you double-clicked. Enter keeps it, Esc does not.
+    renameAt(o, x, y) {
+        if (!o) {return} $("renamer")?.remove()
+        const i = document.createElement("input"); i.id = "renamer"; i.type = "text"; i.value = o.name ?? ""; i.maxLength = 40; i.setAttribute("aria-label", `Rename ${o.name}`)
+        i.style.cssText = `position:fixed;left:${Math.max(4, Math.min(innerWidth - 224, x))}px;top:${Math.max(4, Math.min(innerHeight - 36, y - 15))}px;width:210px;z-index:60;padding:4px 8px;font:600 14px 'Barlow Semi Condensed',system-ui;border:2px solid #ffc766;border-radius:6px;background:#121618;color:#ece6d4`
+        let done = false; const finish = keep => {
+            if (done) {return} done = true; const v = i.value.trim().slice(0, 40); i.remove()
+            if (keep && v && v !== o.name) {this.mark(); o.name = v; this.touch(true); this.paneStale = true; this.tracks.stale = true; this.onRename?.(o); this.say(`Renamed to ${v}.`)}
+        }
+        i.onkeydown = e => {e.stopPropagation(); if (e.key === "Enter") {finish(true)} else if (e.key === "Escape") {finish(false)}}
+        i.onblur = () => finish(true); document.body.append(i); i.focus(); i.select()
+    }
+    // Click a sound and the keys steer it; click the sky or the ground and they walk you again. On by default; Session has the switch.
+    get clickSteer() {if (this.clickSteerSet === undefined) {try {this.clickSteerSet = localStorage.getItem("roomtone.clicksteer") !== "0"} catch {this.clickSteerSet = true}} return this.clickSteerSet}
+    setClickSteer(on) {this.clickSteerSet = !!on; try {localStorage.setItem("roomtone.clicksteer", on ? "1" : "0")} catch {} this.say(on ? "Click a sound to steer it; click the sky or the ground to walk again." : "Clicking no longer switches between steering and walking. Steer and Esc still do."); this.paneStale = true}
     setAutoLook(on) {this.autoLook = on; try {localStorage.setItem("roomtone.autolook", on ? "1" : "0")} catch {} this.say(on ? "Choosing a sound you cannot see turns you to it." : "Choosing a sound no longer turns you. Session has the switch to bring it back."); this.paneStale = true}
     step(d) {const list = this.scene.objects, i = list.findIndex(o => o.id === this.selectedId); if (list.length) {this.select(list[(i + d + list.length) % list.length].id)}}
     removeSelected() {
@@ -907,7 +922,7 @@ class App {
                 if (!("w" in c)) {this.mark(); const o = this.scene.objects[c.strip]; if (o && o.id !== this.selectedId) {this.select(o.id)} if (o && c.strip >= 0) {this.hold(o)} drag = {control: c, held: o && c.strip >= 0, start: c.key === "fader" ? 1 - Math.log(clamp(distanceOf(o ?? {pos: [0, 0, -2]}), .4, 300) / .4) / Math.log(750) : c.key === "pan" ? .5 + azimuthOf(o ?? {pos: [0, 0, -1]}) / 360 : c.strip < 0 ? this.roomValue(c.key) : o ? this.knobValue(o, c.key) : 0, y: e.clientY, x: e.clientX}}
                 else {this.pressControl(c)}
             } else if (hit?.item) {
-                this.mark(); if (hit.item !== this.selectedId) {this.select(hit.item)}
+                this.mark(); if (hit.item !== this.selectedId) {this.select(hit.item)} if (this.clickSteer && !this.steering && this.selected) {this.setSteering(true)}
                 const it = this.item; this.hold(it); if (hit.speck !== undefined && this.tool === "Move" && (it.swarm.grip ?? "whole") !== "whole" !== e.shiftKey) {drag = {specks: this.takeSpecks(it, hit, e.shiftKey ? "handful" : it.swarm.grip), held: true, x: e.clientX, y: e.clientY}; return}
                 const p = V(...it.pos); this.grabbed = drag = {item: it, x: e.clientX, y: e.clientY, point: p, far: p.distanceTo(this.camera.position), grab: hit.point.clone().sub(p), moved: false}
                 if (this.flight?.id === it.id) {this.flight.live = true; this.flight.clock = 0}
@@ -939,7 +954,7 @@ class App {
             }
             else if (drag.item) {drag.moved = true; this.dragItem(drag, cast(e), dx, dy, e); if (this.tool !== "Move") {drag.x = e.clientX; drag.y = e.clientY}}
         })
-        const up = e => {pointers.delete(e.pointerId); if (drag?.draw) {this.drawEnd(); drag = null} if (pointers.size === 0) {if (drag?.trick) {this.finishDrag(drag); this.tricks.done(); drag = null; this.touch(true)} if (drag?.tape) {this.tape.up()} if (drag?.thread !== undefined) {this.loom.done()} if (drag?.spot && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6) {this.settle(drag.spot)} if (drag?.item || drag?.held) {this.finishDrag(drag)} drag = null; document.body.classList.remove("busy")}}
+        const up = e => {pointers.delete(e.pointerId); if (drag?.draw) {this.drawEnd(); drag = null} if (pointers.size === 0) {if (drag?.trick) {this.finishDrag(drag); this.tricks.done(); drag = null; this.touch(true)} if (drag?.tape) {this.tape.up()} if (drag?.thread !== undefined) {this.loom.done()} if (drag?.spot && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6) {this.settle(drag.spot)} else if (drag?.look && e.button === 0 && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6 && this.clickSteer && (this.selectedId || this.selectedProp) && !this.drawing && !document.body.classList.contains("console")) {this.select(null, true); this.say("Back to walking: W A S D move you.")} if (drag?.item || drag?.held) {this.finishDrag(drag)} drag = null; document.body.classList.remove("busy")}}
         canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up)
         canvas.addEventListener("wheel", e => {
             e.preventDefault(); const k = Math.exp(-e.deltaY * .0012), hit = this.pick(cast(e))
@@ -998,7 +1013,7 @@ class App {
     }
     drawList() {
         const el = $("list"); el.replaceChildren(...this.scene.objects.map(o => {
-            const li = document.createElement("button"); li.type = "button"; li.className = "snd"; li.ariaPressed = o.id === this.selectedId; li.style.setProperty("--c", o.color); const name = document.createElement("span"); name.textContent = o.name; const bar = document.createElement("i"), face = document.createElement("img"); face.src = pictureURL(kindOf(o)); face.alt = ""; li.append(bar, face, name); li.onclick = () => this.select(o.id); li.dataset.id = o.id; return li
+            const li = document.createElement("button"); li.type = "button"; li.className = "snd"; li.ariaPressed = o.id === this.selectedId; li.style.setProperty("--c", o.color); const name = document.createElement("span"); name.textContent = o.name; const bar = document.createElement("i"), face = document.createElement("img"); face.src = pictureURL(kindOf(o)); face.alt = ""; li.append(bar, face, name); li.onclick = () => this.select(o.id); li.ondblclick = e => {e.preventDefault(); const r = li.getBoundingClientRect(); this.renameAt(o, r.left + 4, r.top + r.height / 2)}; li.title = "Double-click to rename"; li.dataset.id = o.id; return li
         }))
     }
     // the rack below the room: the chosen sound's strip, or the desk's buses and master
@@ -1078,7 +1093,7 @@ class App {
         const K = this.tracks, el = K.canvas, at = e => {const b = el.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]}; $("lanes").append(el); el.tabIndex = 0; el.setAttribute("aria-label", "Tracks. X splits, Delete removes, Control D copies, R records moves.")
         el.onpointerdown = e => {if (e.button) {return} el.setPointerCapture(e.pointerId); K.down(...at(e), {shift: e.shiftKey, alt: e.altKey})}
         el.onpointermove = e => {if (K.drag) {K.move(...at(e))} else if (e.pointerType === "mouse") {el.style.cursor = K.cursor(...at(e))}}; el.onpointerup = el.onpointercancel = () => K.up(); el.onpointerleave = () => {if (K.hot) {K.hot = null; K.stale = true}}
-        el.ondblclick = e => K.twice(...at(e)); el.addEventListener("wheel", e => {e.preventDefault(); K.wheel(...at(e), e.deltaX, e.deltaY, e.ctrlKey || e.metaKey || e.altKey, e.shiftKey)}, {passive: false})
+        el.ondblclick = e => {const f = K.find(...at(e)); if (f.head && f.row?.o) {this.renameAt(f.row.o, e.clientX, e.clientY); return} K.twice(...at(e))}; el.addEventListener("wheel", e => {e.preventDefault(); K.wheel(...at(e), e.deltaX, e.deltaY, e.ctrlKey || e.metaKey || e.altKey, e.shiftKey)}, {passive: false})
         const grip = $("lift"); grip.onpointerdown = e => {grip.setPointerCapture(e.pointerId); const y = e.clientY, h = $("tracks").offsetHeight; grip.onpointermove = m => $("tracks").style.setProperty("--th", `${clamp(h + y - m.clientY, 170, innerHeight * .74)}px`)}; grip.onpointerup = grip.onpointercancel = () => {grip.onpointermove = null}
         const lay = () => {const wide = innerWidth > 760, el = wide ? (this.tracksOpen ? $("tracks") : this.waves.on ? $("waves") : $("deck")) : $("hands"); document.body.style.setProperty("--foot", `${innerHeight - el.getBoundingClientRect().top + 10}px`); document.body.classList.toggle("paned", wide && !$("pane").hidden); document.body.classList.toggle("lanes", this.tracksOpen)}
         this.lay = lay; this.footSize = new ResizeObserver(lay); for (const id of ["foot", "tracks", "pane"]) {this.footSize.observe($(id))} addEventListener("resize", lay); $("tracks").onanimationend = lay
