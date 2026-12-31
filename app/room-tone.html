@@ -53661,7 +53661,43 @@ body.console.tapehidden #tapeback{display:inline-flex}
     frame.position.z = -0.025;
     group.add(frame, screen);
     app.world.add(group);
-    const S3 = { file: null, url: null, at: 0, width: 6, shown: true, window: false, placed: false, aspect: 16 / 9, name: "" };
+    const S3 = { file: null, url: null, at: 0, width: 6, shown: true, window: false, placed: false, aspect: 16 / 9, name: "", kind: "Flat", eyes: "One picture", turn: 0, bare: true };
+    const sky = new Group();
+    sky.name = "picture sky";
+    sky.visible = false;
+    app.world.add(sky);
+    const eyes = [0, 1].map((i) => {
+      const m = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ map: new VideoTexture(el2), toneMapped: false, depthTest: false, depthWrite: false }));
+      m.material.map.colorSpace = SRGBColorSpace;
+      m.renderOrder = -10;
+      m.frustumCulled = false;
+      sky.add(m);
+      return m;
+    });
+    const shape = () => {
+      const half = S3.kind === "180", g = new SphereGeometry(80, 96, 48, half ? Math.PI : Math.PI / 2, half ? Math.PI : Math.PI * 2);
+      g.scale(-1, 1, 1);
+      eyes.forEach((m, i) => {
+        m.geometry.dispose();
+        m.geometry = g;
+        const t = m.material.map;
+        if (S3.eyes === "Top and bottom") {
+          t.repeat.set(1, 0.5);
+          t.offset.set(0, i ? 0 : 0.5);
+        } else if (S3.eyes === "Side by side") {
+          t.repeat.set(0.5, 1);
+          t.offset.set(i ? 0.5 : 0, 0);
+        } else {
+          t.repeat.set(1, 1);
+          t.offset.set(0, 0);
+        }
+      });
+    };
+    const guess2 = () => {
+      const n = S3.name.toLowerCase(), a = S3.aspect;
+      S3.kind = /180/.test(n) ? "180" : /360|equirect|vr/.test(n) || Math.abs(a - 2) < 0.05 || Math.abs(a - 1) < 0.05 ? "360" : "Flat";
+      S3.eyes = /_tb|[-_ ]tb\b|top.?bottom|over.?under|_ou\b/.test(n) ? "Top and bottom" : /_lr|sbs|side.?by.?side|180/.test(n) ? "Side by side" : S3.kind === "360" && Math.abs(a - 1) < 0.05 ? "Top and bottom" : "One picture";
+    };
     const fit = () => {
       const w = S3.width, h = w / S3.aspect;
       group.scale.set(w, h, 1);
@@ -53684,6 +53720,8 @@ body.console.tapehidden #tapeback{display:inline-flex}
         el2.onerror = () => no(new Error("this browser cannot play that video"));
       });
       S3.aspect = el2.videoWidth && el2.videoHeight ? el2.videoWidth / el2.videoHeight : 16 / 9;
+      guess2();
+      shape();
       fit();
       if (!S3.placed) {
         place3();
@@ -53691,7 +53729,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
       group.visible = S3.shown;
       el2.hidden = !S3.window;
       app.picturing = true;
-      app.say(`${file.name}: ${Math.round(el2.duration)} seconds of picture, standing in front of you. It follows the song from ${S3.at.toFixed(1)} seconds.`);
+      app.say(`${file.name}: ${Math.round(el2.duration)} seconds of picture, ${S3.kind === "Flat" ? "standing in front of you" : S3.kind === "360" ? "all the way round you" : "across the front of you"}. It follows the song from ${S3.at.toFixed(1)} seconds.`);
       app.paneStale = true;
     };
     const choose = () => {
@@ -53720,6 +53758,8 @@ body.console.tapehidden #tapeback{display:inline-flex}
       }
     };
     const remove = () => {
+      sky.visible = false;
+      bareRoom(false);
       el2.pause();
       el2.removeAttribute("src");
       el2.load();
@@ -53733,12 +53773,52 @@ body.console.tapehidden #tapeback{display:inline-flex}
       app.picturing = false;
       app.paneStale = true;
     };
+    let bared = false;
+    const bareRoom = (on2) => {
+      if (on2 === bared && !on2) {
+        return;
+      }
+      bared = on2;
+      for (const k of ["space", "platform", "walls", "hall", "guideFloor"]) {
+        const m = app[k];
+        if (m && on2) {
+          m.visible = false;
+        }
+      }
+      if (!on2) {
+        app.shown = null;
+        app.showSpace?.();
+      }
+    };
     const frameTick = () => {
       if (!S3.file || !el2.duration) {
         return;
       }
-      group.visible = S3.shown;
+      const round2 = S3.kind !== "Flat";
+      group.visible = S3.shown && !round2;
       el2.hidden = !S3.window;
+      sky.visible = S3.shown && round2;
+      if (sky.visible) {
+        app.camera.getWorldPosition(sky.position);
+        sky.rotation.set(0, S3.turn * Math.PI / 180, 0);
+        const xr = app.renderer?.xr?.isPresenting, stereo = S3.eyes !== "One picture";
+        eyes[0].visible = true;
+        eyes[1].visible = xr && stereo;
+        if (xr && stereo) {
+          eyes[0].layers.set(1);
+          eyes[1].layers.set(2);
+        } else {
+          eyes[0].layers.set(0);
+          eyes[0].layers.enable(5);
+        }
+        if (S3.bare) {
+          bareRoom(true);
+        } else if (bared) {
+          bareRoom(false);
+        }
+      } else if (bared) {
+        bareRoom(false);
+      }
       const t = app.now() - S3.at, inside2 = t >= 0 && t < el2.duration;
       if (!inside2) {
         if (!el2.paused) {
@@ -53769,6 +53849,28 @@ body.console.tapehidden #tapeback{display:inline-flex}
     };
     const rows = () => {
       const out = [{ t: "buttons", opts: [{ name: S3.file ? "Choose another video" : "Choose a video to watch with the mix", do: choose }] }];
+      if (S3.file) {
+        out.push({ t: "choice", label: "Kind of picture", get: () => S3.kind, set: (v) => {
+          S3.kind = v;
+          shape();
+          app.paneStale = true;
+        }, opts: [{ v: "Flat", name: "A screen", say: "an ordinary video on a screen in the room" }, { v: "360", name: "360, all round you", say: "place each sound where its thing is in the picture" }, { v: "180", name: "180, across the front", say: "the half UHJ carries most clearly; behind you stays open, dark, for sounds of your own" }] });
+        if (S3.kind !== "Flat") {
+          out.push(
+            { t: "choice", label: "Its eyes", get: () => S3.eyes, set: (v) => {
+              S3.eyes = v;
+              shape();
+            }, opts: [{ v: "One picture", name: "One picture" }, { v: "Top and bottom", name: "Top and bottom", say: "a stereo picture, left eye above" }, { v: "Side by side", name: "Side by side", say: "a stereo picture, left eye on the left" }] },
+            { t: "slider", k: "vturn", label: "Turn the picture", min: -180, max: 180, get: () => S3.turn, set: (v) => {
+              S3.turn = v;
+            }, fmt: (v) => `${Math.round(v)}°`, mid: 1, say: "so its front is the front of the mix" },
+            { t: "toggle", label: "Hide the ground and walls", say: "the sounds, the desk and the guide lines stay", get: () => S3.bare, set: (v) => {
+              S3.bare = v;
+            } },
+            { t: "note", text: S3.kind === "180" ? "Place each sound where its thing is in the picture. The front half is what UHJ carries most clearly; behind you is open for sounds you add in the dark." : "Place each sound where its thing is in the picture: the guide lines on the floor show how each place will print." }
+          );
+        }
+      }
       if (!S3.file) {
         out.push({ t: "note", text: "Or drop a video file on the room. It plays on a screen in the room, in step with the song." });
         return out;
@@ -53783,7 +53885,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
           app.paneStale = true;
           app.say(`The picture starts at ${S3.at.toFixed(1)} seconds.`);
         } }, { name: "Its sound as a sound", do: takeSound }] },
-        { t: "toggle", label: "Screen in the room", get: () => S3.shown, set: (v) => {
+        { t: "toggle", label: "Show the picture in the room", get: () => S3.shown, set: (v) => {
           S3.shown = v;
           group.visible = v;
         } },
@@ -53791,25 +53893,31 @@ body.console.tapehidden #tapeback{display:inline-flex}
           S3.window = v;
           el2.hidden = !v;
         } },
-        { t: "slider", k: "vwide", label: "Screen size", min: 1, max: 30, get: () => S3.width, set: (v) => {
-          S3.width = v;
-          fit();
-        }, fmt: (v) => `${v.toFixed(1)} m wide`, log: 1 },
-        { t: "slider", k: "vfar", label: "How far away", min: 2, max: 60, get: () => -group.position.z, set: (v) => {
-          group.position.z = -v;
-        }, fmt: (v) => `${v.toFixed(1)} m`, log: 1 },
-        { t: "slider", k: "vhigh", label: "How high", min: 0, max: 20, get: () => group.position.y, set: (v) => {
-          group.position.y = v;
-        }, fmt: (v) => `${v.toFixed(1)} m` },
-        { t: "buttons", opts: [{ name: "Put it back in front", do: () => {
-          place3();
-          fit();
-        } }, { name: "Remove the picture", do: remove }] }
+        ...S3.kind !== "Flat" ? [] : [
+          { t: "slider", k: "vwide", label: "Screen size", min: 1, max: 30, get: () => S3.width, set: (v) => {
+            S3.width = v;
+            fit();
+          }, fmt: (v) => `${v.toFixed(1)} m wide`, log: 1 },
+          { t: "slider", k: "vfar", label: "How far away", min: 2, max: 60, get: () => -group.position.z, set: (v) => {
+            group.position.z = -v;
+          }, fmt: (v) => `${v.toFixed(1)} m`, log: 1 },
+          { t: "slider", k: "vhigh", label: "How high", min: 0, max: 20, get: () => group.position.y, set: (v) => {
+            group.position.y = v;
+          }, fmt: (v) => `${v.toFixed(1)} m` },
+          { t: "buttons", opts: [{ name: "Put it back in front", do: () => {
+            place3();
+            fit();
+          } }] }
+        ],
+        { t: "buttons", opts: [{ name: "Remove the picture", do: remove }] }
       );
       return out;
     };
     const pick = (ray) => {
       if (!group.visible) {
+        return null;
+      }
+      if (S3.kind !== "Flat") {
         return null;
       }
       const h = ray.intersectObjects([screen, frame], false)[0];
