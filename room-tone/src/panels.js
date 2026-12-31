@@ -1,5 +1,5 @@
 // One description of every control. The page draws it as HTML, the headset draws it on the slate.
-import {SHAPES, MATERIALS, TEXTURES, MOTIONS, PROPS, LININGS, ROOMS, roomTail, SPACES, SEAT, clamp, yawTimes, ground, newObject, newProp, newScene} from "./field.js"
+import {SHAPES, MATERIALS, TEXTURES, MOTIONS, PROPS, DRIFT_FORMS, LININGS, ROOMS, roomTail, SPACES, SEAT, clamp, yawTimes, ground, newObject, newProp, newScene} from "./field.js"
 import {SETUPS, SONGS, EVERY} from "./setups.js"
 import {effectRows} from "./advice.js"
 import {split, swarmRows, newSwarm, allSplit} from "./swarm.js"
@@ -69,9 +69,9 @@ const panelOf = (app, mode) => {
     if (mode === "sound") {
         if (!o) {return {title: "Pick a sound", say: "Click one in the room, on the desk, or in the list.", rows: []}}
         // the channel strip belongs to the console: it is in Console only, beside the desk, and not among the sound's tabs
-        if (app.tab === "Strip" && !document.body.classList.contains("console")) {app.tab = "Place"}
+        if (app.tab === "Strip" && !document.body.classList.contains("console")) {app.tab = "Place"} if (app.tab === "Effects") {app.tab = "Place"}
         const tab = app.tab
-        rows.push({t: "tabs", get: () => app.tab, set: v => {app.tab = v}, opts: ["Place", "Shape", "Body", "Forces", "Effects", "Many", "Flight"]})
+        rows.push({t: "tabs", get: () => app.tab, set: v => {app.tab = v}, opts: ["Place", "Shape", "Body", "Forces", "Many", "Flight"]})
         if (tab === "Place") {
             if (hasMoves(o)) {rows.push({t: "note", text: app.armed ? "Recording: whatever you change while it plays is kept." : "This sound has recorded moves. Changing it here sets a point at the line."}, {t: "buttons", opts: [{name: "Forget its moves", do: () => {o.auto = null}}]})}
             if (app.guide.on) {rows.push({t: "read", label: "stereo", get: () => app.stereoOf(o)})}
@@ -158,29 +158,39 @@ const panelOf = (app, mode) => {
             {t: "toggle", label: "Show the buses and master", say: "the desk's rack, below the room", get: () => !app.rack?.closed, set: v => {if (app.rack) {app.rack.closed = !v; app.rack.mode = null}}})
         rows.push(...waveRows(app))
         rows.push({t: "note", text: "Quiet sound comes out as loud as it went in, apart from the lift tape gives the deep bass, so Straight wire is a fair comparison. To hear one sound break up, open it and turn up Pushed into the desk."}, {t: "note", text: "Stereo prints carry the strips and the tape. Ambisonic prints carry the strips only, because bending those channels would smear where things are."})
-        rows.push({t: "note", text: "The room: open ground, with the mix held still in the circle."}, slide("air", "Thickness of the air", 0, 1, () => scene.air, v => {scene.air = v}, pct, {ends: ["clear", "fog"]}), ...seeing)
+        rows.push({t: "note", text: "The mix is always held still in the circle. The place it is in is under Setups › Spaces; clean open ground to start."}, slide("air", "Thickness of the air", 0, 1, () => scene.air, v => {scene.air = v}, pct, {ends: ["clear", "fog"]}), ...seeing)
         return {title: "The desk", say: DESKS[d.type].say, rows}
     }
     if (mode === "way") {
         const kind = item && PROPS[item.type].kind, some = f => names(Object.fromEntries(Object.entries(PROPS).filter(([, p]) => f(p.group)))), pick = {icons: 1, get: () => app.drawing, set: v => app.choose(v)}
         if (item) {
-            const wide = kind === "pocket" || kind === "hush" ? 100 : 200
+            const wide = kind === "pocket" || kind === "hush" || kind === "drift" ? 100 : 200
             if (kind === "pocket") {
                 rows.push({t: "choice", label: "Shape", icons: 1, get: () => item.shape ?? "Box", set: v => {item.shape = v}, opts: names(ROOMS)}, {t: "choice", label: "Lined with", get: () => item.room, set: v => {item.room = v}, opts: names(LININGS, false)}, slide("open", "Doorway", 0, 1, () => item.open, v => {item.open = v}, v => v < .02 ? "shut" : v > .97 ? "whole front open" : pct(v)),
                     slide("pwet", "How much it answers", 0, 1.5, () => item.wet, v => {item.wet = v}, v => pct(v / 1.5)), slide("ptail", "Length of its tail", .2, 4, () => item.tail, v => {item.tail = v}, () => `${roomTail(item, scene.props).rt.toFixed(1)} seconds`, {log: 1}),
                     slide("pbaf", "Baffles hung inside", 0, 1, () => item.baffles ?? 0, v => {item.baffles = v < .03 ? 0 : v}, v => v ? pct(v) : "none"),
                     {t: "read", label: "soaked", get: () => {const r = roomTail(item, scene.props); return r.soaked < .005 && !r.pieces ? "Stand curtains, foam or diffusers inside it to tame the echo." : `${r.pieces ? `${r.pieces} ${r.pieces === 1 ? "piece" : "pieces"} standing inside. ` : ""}${pct(r.soaked)} of the echo is soaked up: ${r.bare.toFixed(1)} seconds bare, ${r.rt.toFixed(1)} now.`}})
             }
-            if (kind !== "tube") {rows.push(slide("dens", kind === "pocket" ? "How solid its walls" : kind === "hush" ? "How deep the silence" : "How solid", 0, 1, () => item.density, v => {item.density = v}))} else {rows.push(slide("dens", "How well it carries", 0, 1, () => item.density, v => {item.density = v}), {t: "buttons", opts: [{name: "Show me the other mouth", do: () => app.select(item.mate)}]})}
+            if (kind === "drift") {
+                // an element in the air: which one, how it hangs or moves, how scattered, how fast the wind
+                const airs = Object.keys(PROPS).filter(k => PROPS[k].kind === "drift"), forms = DRIFT_FORMS[item.form] ?? DRIFT_FORMS.Hanging
+                rows.push({t: "choice", label: "Element", get: () => item.type, set: v => {item.type = v}, opts: airs.map(v => ({v, name: v, say: PROPS[v].say}))},
+                    {t: "choice", label: "How it moves", get: () => item.form, set: v => {item.form = v; item.pattern = DRIFT_FORMS[v][0]; item.spin = v === "Blowing" ? item.wind : 0}, opts: [{v: "Hanging", name: "Hanging in the air", say: "still shapes that only breathe"}, {v: "Blowing", name: "Blowing", say: "carried by the wind in a pattern"}]},
+                    {t: "choice", label: item.form === "Blowing" ? "Pattern" : "Shape", get: () => item.pattern, set: v => {item.pattern = v}, opts: forms.map(v => ({v, name: v}))},
+                    slide("dscat", "How scattered", 0, 1, () => item.scatter ?? .5, v => {item.scatter = v}, pct, {ends: ["packed close", "far apart"], say: "packed close, it catches more; far apart, it is a sheen"}))
+                if (item.form === "Blowing") {rows.push(slide("dwind", "Wind", 0, 2, () => item.wind ?? .4, v => {item.wind = v; item.spin = v}, v => v < .02 ? "still" : pct(v / 2), {ends: ["a breath", "a gale"], say: "faster wind, faster shimmer in what it throws back"}))}
+                rows.push({t: "note", text: `${item.type}: ${PROPS[item.type].say}. Small grains let the lows by and catch the highs, so what passes is duller and what comes back is a scattered hiss from all of it at once.`})
+            }
+            if (kind !== "tube") {rows.push(slide("dens", kind === "pocket" ? "How solid its walls" : kind === "hush" ? "How deep the silence" : kind === "drift" ? "How thick" : "How solid", 0, 1, () => item.density, v => {item.density = v}))} else {rows.push(slide("dens", "How well it carries", 0, 1, () => item.density, v => {item.density = v}), {t: "buttons", opts: [{name: "Show me the other mouth", do: () => app.select(item.mate)}]})}
             rows.push(...["Width", "Height", "Depth"].map((label, i) => slide("p" + i, label, .1, wide, () => item.size[i], v => {const was = item.size[i]; item.size[i] = v; if (i === 1 && Math.abs(item.pos[1] - was / 2) < .3) {item.pos[1] = v / 2}}, metres, {log: 1})),
                 slide("pyaw", "Turned", -180, 180, () => facingOf(item), v => {turnBy(item, [0, 1, 0], (v - facingOf(item)) * Math.PI / 180)}, deg, {mid: 1}))
-            if (kind !== "pocket" && kind !== "tube" && kind !== "hush") {rows.push(slide("pspin", kind === "ball" ? "Swings" : "Keeps turning", -4, 4, () => item.spin, v => {item.spin = Math.abs(v) < .02 ? 0 : v}, v => v === 0 ? "still" : `${Math.abs(v).toFixed(2)} a second`, {mid: 1, cube: 1}), slide("pslide", "Slides side to side", 0, 20, () => item.slide, v => {item.slide = v < .05 ? 0 : v}, v => v === 0 ? "no" : metres(v), {curve: 2.5}))}
+            if (kind !== "pocket" && kind !== "tube" && kind !== "hush" && kind !== "drift") {rows.push(slide("pspin", kind === "ball" ? "Swings" : "Keeps turning", -4, 4, () => item.spin, v => {item.spin = Math.abs(v) < .02 ? 0 : v}, v => v === 0 ? "still" : `${Math.abs(v).toFixed(2)} a second`, {mid: 1, cube: 1}), slide("pslide", "Slides side to side", 0, 20, () => item.slide, v => {item.slide = v < .05 ? 0 : v}, v => v === 0 ? "no" : metres(v), {curve: 2.5}))}
             if (kind !== "pocket") {rows.push({t: "choice", many: 1, label: "Works on", get: () => item.only?.length ? item.only : [""], set: v => {const on = new Set(item.only ?? []); v === "" ? on.clear() : on.has(v) ? on.delete(v) : on.add(v); item.only = [...on]}, opts: [{v: "", name: "Everything"}, ...scene.objects.map(q => ({v: q.id, name: q.name}))]})}
             rows.push({t: "buttons", opts: [{name: "Another like it", do: () => app.again()}, {name: "Remove it", do: () => app.removeSelected()}]}, {t: "buttons", opts: [{name: "Build something else", do: () => app.select(null)}]})
         } else {
             rows.push({t: "toggle", label: "Draw it on the floor", say: "Choose a piece, then drag where it goes. Walls join end to end.", get: () => app.sketch, set: v => {app.sketch = v; app.drawing = null}})
             if (app.drawing) {rows.push({t: "note", text: `Drawing: ${app.drawing.toLowerCase()}. Drag on the floor. Escape stops.`}, {t: "buttons", opts: [{name: "Stop drawing", do: () => app.choose(null)}]})}
-            rows.push({t: "choice", label: "Rooms, each with its own echo", ...pick, opts: some(g => g === "room")}, {t: "choice", label: "Structures that ring", ...pick, opts: some(g => g === "built")}, {t: "choice", label: "Send it or silence it", ...pick, opts: some(g => g === "steer")}, {t: "choice", label: "Walls and screens", ...pick, opts: names(Object.fromEntries(Object.entries(PROPS).filter(([, p]) => p.kind === "panel" && p.group !== "steer")))}, {t: "choice", label: "Things that move", ...pick, opts: names(Object.fromEntries(Object.entries(PROPS).filter(([, p]) => !p.group && p.kind !== "panel")))})
+            rows.push({t: "choice", label: "Rooms, each with its own echo", ...pick, opts: some(g => g === "room")}, {t: "choice", label: "Structures that ring", ...pick, opts: some(g => g === "built")}, {t: "choice", label: "Elements in the air", ...pick, opts: some(g => g === "air")}, {t: "choice", label: "Send it or silence it", ...pick, opts: some(g => g === "steer")}, {t: "choice", label: "Walls and screens", ...pick, opts: names(Object.fromEntries(Object.entries(PROPS).filter(([, p]) => p.kind === "panel" && p.group !== "steer")))}, {t: "choice", label: "Things that move", ...pick, opts: names(Object.fromEntries(Object.entries(PROPS).filter(([, p]) => !p.group && p.kind !== "panel")))})
             if (scene.props.length) {rows.push({t: "choice", label: "Already built", get: () => null, set: v => app.select(v), opts: scene.props.map((p, i) => ({v: p.id, name: `${p.type} ${i + 1}`}))})}
         }
         return {title: item ? item.type : "Build", say: item ? PROPS[item.type].say : "Walls, rooms and tubes that decide where sound can go.", rows}
@@ -199,7 +209,20 @@ const panelOf = (app, mode) => {
     if (mode === "lab") {return {title: "Lab", say: "See what sound does to real things.", rows: app.lab.rows()}}
     if (mode === "match") {return {title: "Match", say: "Bring your mix toward one you like, by moving things first.", rows: matchRows(app)}}
     if (mode === "setups") {
-        const part = app.setupTab ?? "Places"; rows.push({t: "tabs", get: () => part, set: v => {app.setupTab = v; if (v === "Packages") {app.listenAll()}}, opts: ["Places", "Packages", "Arrangements"]}, {t: "toggle", label: "Every sound in particles", say: "off: every sound is whole again, where it stands", get: () => allSplit(scene), set: v => app.dust(v)})
+        const part = app.setupTab ?? "Places"; rows.push({t: "tabs", get: () => part, set: v => {app.setupTab = v; if (v === "Packages") {app.listenAll()}}, opts: ["Places", "Spaces", "Effects", "Packages", "Arrangements"]})
+        // the place the whole mix is in: clean open ground unless you choose another
+        if (part === "Spaces") {
+            const keep = new Set(["Guide floor", "Hold the mix still in the circle", "Glass round the desk", "Far sounds stay in time", "Thickness of the air"])
+            rows.push(...panelOf(app, "space").rows.filter(r => !keep.has(r.label)), {t: "buttons", opts: [{name: "Back to clean open ground", do: () => app.setSpace("Open ground")}]})
+            return {title: "Setups", say: `${scene.space}: ${SPACES[scene.space].say}`, rows}
+        }
+        // each sound's effects live here, a track at a time
+        if (part === "Effects") {
+            const list = scene.objects; if (!list.length) {return {title: "Setups", say: "Add a sound first.", rows}}
+            const pick = app.selected ?? list.find(q => q.id === app.lastSound) ?? list[0]
+            rows.push({t: "choice", label: "Track", get: () => pick.id, set: v => {app.select(v, true); app.paneStale = true}, opts: list.map(q => ({v: q.id, name: q.name}))}, ...effectRows(app, pick))
+            return {title: "Setups", say: `${pick.name}: low cut, top cut, EQ, de-ess, limit and echo.`, rows}
+        }
         if (part === "Packages") {return {title: "Setups", say: "One press treats a whole group, or the whole mix.", rows: [...rows, ...packRows(app)]}}
         if (part === "Arrangements") {
             rows.push({t: "note", text: "Start from a finished arrangement:"}); if (scene.song) {rows.push({t: "card", name: `${EVERY[scene.song]?.title ?? "The song"}, as placed`, say: "every part back where the song put it", do: () => app.asPlaced()})}

@@ -1,7 +1,8 @@
-// The song bar as a strip of tape: it runs off the left reel, past a fixed head, through the capstan and pinch roller,
-// onto the right reel. The head is now: tape left of it has yet to play, tape right of it has played. The reels empty and
-// fill with the song. Drag the tape (or wheel over it) to rock it past the head, as you would rock reels by hand to find
-// an edit. The range input stays underneath for the keyboard and screen readers.
+// The song bar as a strip of tape between two reels. Standing, it shows the whole song from start (left) to end (right)
+// with the head where you are: click anywhere to go there. Ctrl or Cmd and the wheel zoom in round the pointer, a sideways
+// scroll then moves along, a double-click shows the whole song again. Click and drag, and it turns into running tape: the
+// head stays put and the tape rocks past it under your hand, as you would rock reels to find an edit. The range input stays
+// underneath for the keyboard and screen readers.
 const IPS = 22                                                  // pixels of tape per second of song
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`
 
@@ -17,7 +18,11 @@ export function installTapeBar(app) {
 #tapebar:has(#scrub:focus-visible){outline:2px solid var(--lamp,#ffd9a0);outline-offset:2px;border-radius:8px}`
     document.head.append(style)
     const g = canvas.getContext("2d")
-    let w = 0, h = 0, dpr = 1, last = null, spinL = 0, spinR = 0, spinC = 0, held = null
+    let w = 0, h = 0, dpr = 1, last = null, spinL = 0, spinR = 0, spinC = 0, held = null, view = null
+    // what the standing bar shows: the whole song, or a stretch of it when zoomed in
+    const span = total => {if (!view) {return [0, total]} const len = Math.min(total, Math.max(1, view[1] - view[0])), a = Math.min(Math.max(0, view[0]), Math.max(0, total - len)); return [a, a + len]}
+    const geom = () => {const R = h / 2 - 1; return {x0: R + 1 + R + 4, x1: w - R - 1 - R - 4}}
+    const timeAt = x => {const total = app.seconds || 0, [a, b] = span(total), {x0, x1} = geom(); return Math.min(Math.max(a + (x - x0) / Math.max(1, x1 - x0) * (b - a), 0), total)}
     const size = () => {dpr = Math.min(2, devicePixelRatio || 1); w = wrap.clientWidth; h = wrap.clientHeight; canvas.width = Math.max(1, w * dpr); canvas.height = Math.max(1, h * dpr)}
     new ResizeObserver(size).observe(wrap); size()
 
@@ -60,6 +65,8 @@ export function installTapeBar(app) {
         g.beginPath(); g.moveTo(rx, cy + rR); g.lineTo(x1, ty - tapeH / 2); g.lineTo(x1, ty + tapeH / 2); g.lineTo(rx - 2, cy + rR + 1.5); g.fill()
         const tape = g.createLinearGradient(0, ty - tapeH / 2, 0, ty + tapeH / 2); tape.addColorStop(0, "#6b4128"); tape.addColorStop(.5, "#5a3520"); tape.addColorStop(1, "#40251a")
         g.fillStyle = tape; g.fillRect(x0, ty - tapeH / 2, x1 - x0, tapeH)
+        const running = !!held?.dragging
+        if (!running) {standing(t, total, x0, x1, ty, tapeH); reel(lx, cy, rHub, rL, -spinL, 1 - f); reel(rx, cy, rHub, rR, -spinR, f); return}
         // marks on the tape, written in grease pencil: every 15 seconds a tick, every minute its time. The tape moves left
         // to right, so what is to the left of the head is still to come.
         g.save(); g.beginPath(); g.rect(x0, 0, x1 - x0, h); g.clip()
@@ -92,20 +99,55 @@ export function installTapeBar(app) {
         g.textAlign = "left"; g.fillText(`${clock(t)} played`, headX + 18, 3)
         g.textAlign = "right"; g.fillText(`${clock(total - t)} to come`, headX - 18, 3)
     }
+    // the standing bar: the whole song (or the zoomed stretch) left to right, played tape a shade darker, the head at now
+    const standing = (t, total, x0, x1, ty, tapeH) => {
+        let [a, b] = span(total)
+        if (view && app.isPlaying && (t < a || t > b)) {const len = b - a; view = [t - len * .1, t + len * .9]; [a, b] = span(total)}
+        const X = s => x0 + (s - a) / Math.max(1e-6, b - a) * (x1 - x0)
+        g.save(); g.beginPath(); g.rect(x0, 0, x1 - x0, h); g.clip()
+        const px = X(t); g.fillStyle = "rgba(0,0,0,.28)"; g.fillRect(x0, ty - tapeH / 2, Math.max(0, px - x0), tapeH)
+        const loop = app.scene?.loop; if (loop) {g.fillStyle = app.sound?.loop ? "rgba(127,224,255,.35)" : "rgba(127,224,255,.14)"; g.fillRect(X(loop[0]), ty - tapeH / 2, X(loop[1]) - X(loop[0]), tapeH)}
+        const per = (x1 - x0) / Math.max(1e-6, b - a), step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find(q => q * per >= 34) ?? 600, label = [5, 10, 15, 30, 60, 120, 300, 600, 1200].find(q => q >= step && q * per >= 70) ?? 1200
+        g.strokeStyle = "#f3ead6cc"; g.fillStyle = "#f3ead6"; g.lineWidth = 1.4; g.font = "italic 600 11px 'Barlow Semi Condensed', system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "bottom"
+        for (let s0 = Math.ceil(a / step) * step; s0 <= b; s0 += step) {const x = X(s0); g.beginPath(); g.moveTo(x, ty - tapeH / 2 + 1); g.lineTo(x + 1.2, ty + tapeH / 2 - 1); g.stroke(); if (s0 % label === 0) {g.fillText(clock(s0), x, ty - tapeH / 2 - 2)}}
+        g.restore()
+        // the head, standing where the song is now
+        if (px >= x0 - 1 && px <= x1 + 1) {
+            const head = g.createLinearGradient(px - 7, 0, px + 7, 0); head.addColorStop(0, "#80898e"); head.addColorStop(.5, "#eef1f2"); head.addColorStop(1, "#80898e")
+            g.fillStyle = head; g.beginPath(); g.roundRect(px - 6, ty - tapeH / 2 - 9, 12, 10, [5, 5, 1, 1]); g.fill()
+            g.fillStyle = app.isPlaying ? "#ff5a4a" : "#c8372d"; g.fillRect(px - 1, ty - tapeH / 2 - 1, 2, tapeH + 2)
+        }
+        g.fillStyle = "#ece6d4cc"; g.font = "600 10px 'Barlow Semi Condensed', system-ui, sans-serif"; g.textBaseline = "top"; g.textAlign = "left"; g.fillText(view ? `${clock(a)} to ${clock(b)}  ·  double-click for the whole song` : `${clock(t)} of ${clock(total)}  ·  click to go there, drag to rock the tape`, x0, 3)
+    }
     requestAnimationFrame(draw)
 
     // rock the tape by hand
     const seekBy = dx => {const total = app.seconds || 0; if (!total) {return} const t = Math.min(Math.max((held?.t ?? app.now()) + dx / IPS, 0), total); app.seek(t); scrub.value = t / total * 1000}
     wrap.addEventListener("pointerdown", e => {
         if (e.button !== 0) {return}
-        e.preventDefault(); wrap.setPointerCapture(e.pointerId); wrap.classList.add("held"); app.scrubbing = true; held = {x: e.clientX, t: app.now()}
-        // a click on a reel jumps: the left reel to the start, the right reel to the end
-        const r = wrap.getBoundingClientRect(), x = e.clientX - r.left
-        if (x < h) {held.t = 0; seekBy(0)} else if (x > w - h) {held.t = app.seconds; seekBy(0)}
+        e.preventDefault(); wrap.setPointerCapture(e.pointerId); wrap.classList.add("held")
+        // a click goes to that point; on a reel, to the start or the end
+        const r = wrap.getBoundingClientRect(), x = e.clientX - r.left, to = x < h ? 0 : x > w - h ? app.seconds : timeAt(x)
+        app.seek(to); scrub.value = to / Math.max(.1, app.seconds) * 1000; held = {x: e.clientX, t: to, dragging: false}
     })
-    wrap.addEventListener("pointermove", e => {if (held) {seekBy(e.clientX - held.x)}})
-    const let_go = () => {if (held) {held = null; wrap.classList.remove("held"); app.scrubbing = false}}
+    wrap.addEventListener("pointermove", e => {
+        if (!held) {return}
+        // dragging turns the bar into running tape that rocks past the head
+        if (!held.dragging && Math.abs(e.clientX - held.x) > 4) {held.dragging = true; held.x = e.clientX; held.t = app.now(); app.scrubbing = true}
+        if (held.dragging) {seekBy(e.clientX - held.x)}
+    })
+    const let_go = () => {if (held) {const was = held.dragging; held = null; wrap.classList.remove("held"); if (was) {app.scrubbing = false}}}
     wrap.addEventListener("pointerup", let_go); wrap.addEventListener("pointercancel", let_go)
-    wrap.addEventListener("wheel", e => {const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0; if (!d) {return} e.preventDefault(); held = null; seekBy(-d * .6)}, {passive: false})
+    wrap.addEventListener("dblclick", () => {view = null})
+    // Ctrl or Cmd and the wheel zoom round the pointer; once zoomed, a sideways scroll moves along. An ordinary scroll does nothing here.
+    wrap.addEventListener("wheel", e => {
+        const total = app.seconds || 0; if (!total) {return}
+        if (e.ctrlKey || e.metaKey) {
+            e.preventDefault(); const r = wrap.getBoundingClientRect(), at = timeAt(e.clientX - r.left), [a, b] = span(total), k = Math.exp(e.deltaY * .004), len = Math.min(total, Math.max(1, (b - a) * k))
+            view = len >= total - 1e-3 ? null : [at - (at - a) / (b - a) * len, at - (at - a) / (b - a) * len + len]; return
+        }
+        const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0; if (!d || !view) {return}
+        e.preventDefault(); const [a, b] = span(total), by = d / Math.max(1, geom().x1 - geom().x0) * (b - a); view = [a + by, b + by]
+    }, {passive: false})
     return {wrap}
 }

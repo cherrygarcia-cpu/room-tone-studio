@@ -59,7 +59,23 @@ export const PROPS = {
     "Boulder": {l: .3, h: .02, back: .4, size: [1.8, 1.8, 1.8], kind: "ball", slide: 2.4, spin: .25, say: "swings through the path"},
     "Revolving door": {l: .45, h: .04, back: .35, size: [2.2, 2.6, 2.2], kind: "door", spin: .35, say: "opens and shuts as it turns"},
     "Great fan": {l: .5, h: .05, back: .2, size: [3, 3, .3], kind: "fan", spin: 1.6, say: "chops the sound with its blades"},
-    "Cliff face": {l: .1, h: .01, back: .95, size: [70, 45, 6], kind: "panel", far: 1, say: "answers with an echo"}
+    "Cliff face": {l: .1, h: .01, back: .95, size: [70, 45, 6], kind: "panel", far: 1, say: "answers with an echo"},
+    // Elements in the air: a cloud of grains. Each grain is far smaller than most of a sound's waves, so it lets the lows by
+    // and catches the highs, the smaller the more so: what passes is duller, and what comes back is a bright, scattered hiss
+    // from all of it at once. l and h: what passes, low and high; backL and backH: what it throws back.
+    "Sand": {l: .96, h: .5, back: 0, backL: .04, backH: .55, size: [3, 2.4, 3], kind: "drift", group: "air", color: "#d8b779", grain: .03, say: "throws back a bright, dry hiss and dulls what passes through"},
+    "Snow": {l: .9, h: .28, back: 0, backL: .02, backH: .07, size: [4, 3, 4], kind: "drift", group: "air", color: "#f4f8ff", grain: .045, say: "the hush of a snowfall: swallows the top and gives almost nothing back"},
+    "Mist": {l: .99, h: .82, back: 0, backL: .01, backH: .06, size: [5, 2.6, 5], kind: "drift", group: "air", color: "#cfdde4", grain: .16, soft: 1, say: "barely there: a faint softening of the top"},
+    "Spray": {l: .93, h: .48, back: 0, backL: .05, backH: .4, size: [2.4, 2.6, 2.4], kind: "drift", group: "air", color: "#bfe6ff", grain: .025, say: "water in the air: a wet, glittering wash of highs"},
+    "Leaves": {l: .84, h: .58, back: 0, backL: .14, backH: .3, size: [3.4, 3, 3.4], kind: "drift", group: "air", color: "#b5652c", grain: .07, flat: 1, say: "big flat flakes: they catch the middle too, and rustle what they throw back"},
+    "Feathers": {l: .8, h: .34, back: 0, backL: .03, backH: .05, size: [3, 2.6, 3], kind: "drift", group: "air", color: "#f1ece2", grain: .08, flat: 1, say: "soft and slow: soaks up the highs, gives back nothing"},
+    "Glass dust": {l: .97, h: .72, back: 0, backL: .1, backH: .85, size: [2.6, 2.4, 2.6], kind: "drift", group: "air", color: "#e8fbff", grain: .018, glint: 1, say: "hard little mirrors: a shimmering glint thrown back from everywhere in it"},
+    "Ash": {l: .86, h: .3, back: 0, backL: .02, backH: .06, size: [3.4, 3, 3.4], kind: "drift", group: "air", color: "#6e6a66", grain: .03, say: "dark and dry: takes the air out of the top"}
+}
+// How a cloud of an element can hang or move. Hanging shapes stay put and breathe; blowing ones move with the wind.
+export const DRIFT_FORMS = {
+    Hanging: ["Cloud", "Ring", "Spiral", "Sheet", "Column", "Waves"],
+    Blowing: ["Drift", "Swirl", "Gusts", "Figure eight", "Rising", "Falling"]
 }
 // What a pocket of space is lined with: how long a middling room of it rings, how bright, how strongly.
 export const LININGS = {
@@ -100,7 +116,7 @@ export const newObject = (name, extra = {}) => ({
     spring: 0, weight: .3, door: 0, shovedBy: "", shove: .5, motion: "Still", speed: .1, reach: 1, spin: 0, path: null, clips: [], auto: null, mute: false, solo: false, fx: {...NONE}, ...extra
 })
 export const newProp = (type, extra = {}) => ({
-    id: uid("p"), type, pos: [0, 1.4, -1.4], rot: [0, 0, 0, 1], size: [...PROPS[type].size], density: PROPS[type].solid ?? 1, only: [], ...(PROPS[type].kind === "pocket" ? {open: PROPS[type].open, room: PROPS[type].room, shape: PROPS[type].shape ?? "Box", baffles: 0, tail: 1, wet: .6} : {}), spin: PROPS[type].spin ?? 0, slide: PROPS[type].slide ?? 0, ...extra
+    id: uid("p"), type, pos: [0, 1.4, -1.4], rot: [0, 0, 0, 1], size: [...PROPS[type].size], density: PROPS[type].solid ?? 1, only: [], ...(PROPS[type].kind === "drift" ? {form: "Hanging", pattern: "Cloud", scatter: .5, wind: .4, density: .6} : {}), ...(PROPS[type].kind === "pocket" ? {open: PROPS[type].open, room: PROPS[type].room, shape: PROPS[type].shape ?? "Box", baffles: 0, tail: 1, wet: .6} : {}), spin: PROPS[type].spin ?? 0, slide: PROPS[type].slide ?? 0, ...extra
 })
 export const newScene = () => ({version: 1, space: "Open ground", picture: null, apart: true, clear: true, roomSize: 1, softness: .5, answer: .5, air: .25, keepTime: true, bpm: 120, loop: null, desk: newDesk(), objects: [], props: []})
 
@@ -216,6 +232,12 @@ export const obstruct = (p, pose, ax, ay, az, bx, by, bz, gains) => {
     }
     switch (T.kind) {
         case "tube": break
+        case "drift": {
+            // grains thin the highs of what passes through them, more where they are packed close
+            const cut = pierce("Box", w, h, d, A, ux, uy, uz); if (!cut) {return}
+            const deep = (cut.t1 - cut.t0) * Math.hypot(ux, uy, uz) / (Math.cbrt(w * h * d) / 2), packed = density * (1.4 - (p.scatter ?? .5))
+            gains.low *= Math.exp(-packed * (1 - T.l) * 3 * deep); gains.high *= Math.exp(-packed * (1 - T.h) * 3 * deep); return
+        }
         case "hush": case "pocket": {
             const shape = p.shape ?? "Box", cut = pierce(shape, w, h, d, A, ux, uy, uz); if (!cut) {return} const {t0, in: ein, t1, out: eout} = cut, reach = Math.hypot(ux, uy, uz)
             if (T.kind === "hush") {const deep = (t1 - t0) * reach / (Math.cbrt(w * h * d) / 2); gains.low *= Math.exp(-density * 5.5 * deep); gains.high *= Math.exp(-density * 7 * deep); return}
@@ -257,6 +279,14 @@ export const obstruct = (p, pose, ax, ay, az, bx, by, bz, gains) => {
 // Mirror image of a point in a flat obstacle, or null when the bounce would miss it.
 export const mirror = (p, pose, s, l) => {
     const T = PROPS[p.type]
+    if (T.kind === "drift") {
+        // the whole cloud answers at once, from its middle: highs far more than lows. Blowing, it shimmers.
+        const c = pose.pos, a = Math.hypot(s[0] - c[0], s[1] - c[1], s[2] - c[2]), b = Math.hypot(l[0] - c[0], l[1] - c[1], l[2] - c[2]); if (b < .05) {return null}
+        const reach = Math.cbrt(p.size[0] * p.size[1] * p.size[2]), packed = p.density * (1.4 - (p.scatter ?? .5)), near = clamp(reach / (a + .6)) * packed
+        const shimmer = p.form === "Blowing" ? .7 + .3 * Math.sin(pose.phase * 3.1) * Math.sin(pose.phase * 1.7 + 1) : 1, k = (a + b) / b
+        const at = [l[0] + (c[0] - l[0]) * k, l[1] + (c[1] - l[1]) * k, l[2] + (c[2] - l[2]) * k]
+        return near * T.backH > .004 ? {pos: at, gain: Math.min(.6, near * T.backL * shimmer), high: Math.min(.8, near * T.backH * shimmer)} : null
+    }
     if (T.kind !== "panel" || T.back < .3) {return null}
     unrotate(pose.rot, s[0] - pose.pos[0], s[1] - pose.pos[1], s[2] - pose.pos[2], A)
     unrotate(pose.rot, l[0] - pose.pos[0], l[1] - pose.pos[1], l[2] - pose.pos[2], Bv)
@@ -291,7 +321,7 @@ export const roomTail = (p, props, c = 343) => {
     const [w, h, d] = p.size, S = ROOMS[p.shape ?? "Box"], L = LININGS[p.room], V = w * h * d * S.full, skin = 2 * (w * h + w * d + h * d) * S.skin, bare = clamp(L.rt * Math.pow(Math.cbrt(V) / 6, .6) * p.tail, .05, 14), A = .161 * V / bare, b = p.baffles ?? 0
     let low = b * .55 * skin * .35, high = b * .55 * skin * .95, scatter = b, pieces = 0
     for (const q of props) {
-        const T = PROPS[q.type]; if (q === p || !["panel", "shutter", "fan", "pillar", "ball"].includes(T.kind) || q.only?.length || inside(p, p, q.pos).depth < 0) {continue}
+        const T = PROPS[q.type]; if (q === p || !["panel", "shutter", "fan", "pillar", "ball", "drift"].includes(T.kind) || q.only?.length || inside(p, p, q.pos).depth < 0) {continue}
         const area = 2 * q.size[0] * q.size[1] * q.density; pieces++; low += area * (1 - T.back) * (1 - T.l); high += area * (1 - T.back) * (1 - T.h); scatter += area * (T.scatter ?? T.back * .4) / (skin * .25)
     }
     const soaked = (low + high) / 2 / (A + (low + high) / 2)

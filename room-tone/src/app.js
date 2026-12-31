@@ -145,10 +145,10 @@ class App {
             const side = a > 0 ? -1 : 1, turn = -side * 1.2; mate.pos = [side * 1.3, 1.5, -.5]; mate.rot = [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)]
             p.lead = true; p.mate = mate.id; mate.mate = p.id; this.setDown(p); this.setDown(mate); this.select(mate.id); this.say("One mouth is by the sound, the other by you. Move either."); return
         }
-        if (kind === "pocket" || kind === "hush") {
+        if (kind === "pocket" || kind === "hush" || kind === "drift") {
             // it goes round the chosen sound, but never round you
-            const [, h, dp] = p.size, d = s ? Math.hypot(s.pos[0], s.pos[2]) : 5, half = dp / 2, mid = kind === "hush" ? d : Math.max(d, half + Math.min(1.1, d * .6))
-            p.pos = [Math.sin(r) * mid, kind === "hush" ? Math.max(s?.pos[1] ?? 1.4, h * .3) : h / 2, -Math.cos(r) * mid]; p.rot = turned; this.setDown(p); this.select(p.id)
+            const [, h, dp] = p.size, d = s ? Math.hypot(s.pos[0], s.pos[2]) : 5, half = dp / 2, mid = kind === "hush" || kind === "drift" ? d : Math.max(d, half + Math.min(1.1, d * .6))
+            p.pos = [Math.sin(r) * mid, kind === "hush" || kind === "drift" ? Math.max(s?.pos[1] ?? 1.4, h * .3) : h / 2, -Math.cos(r) * mid]; p.rot = turned; this.setDown(p); this.select(p.id)
             if (kind === "pocket" && this.scene.space === "Control room" && p.size[0] > 2.5) {this.say("This is bigger than the control room. Choose a larger space to see it whole.")} return
         }
         if (type !== "Cliff face") {const k = Math.min(1, Math.max(.35, room * 1.15 / p.size[0])); p.size = p.size.map(v => v * k); p.slide *= k}
@@ -182,20 +182,19 @@ class App {
         } else if (["Cone", "Pipe"].includes(p.shape)) {
             // drawn along its length: from the back of the horn to its mouth
             const L = Math.max(1, Math.hypot(dx, dz)), wide = p.shape === "Cone" ? L * .62 : Math.min(3, Math.max(.8, L * .25)); p.size = [wide, wide, L]; p.pos = [k.x + dx / 2, wide / 2, k.z + dz / 2]; p.rot = yaw(Math.atan2(dx, dz))
-        } else if (kind === "pocket" || kind === "hush") {
+        } else if (kind === "pocket" || kind === "hush" || kind === "drift") {
             // the doorway goes on whichever side looks toward the chair
             const mx = k.x + dx / 2, mz = k.z + dz / 2, side = Math.abs(mx) > Math.abs(mz)
-            p.size[0] = Math.max(.6, Math.abs(side ? dz : dx)); p.size[2] = Math.max(.6, Math.abs(side ? dx : dz)); p.size[1] = kind === "hush" ? Math.min(p.size[0], p.size[2]) : clamp(Math.max(p.size[0], p.size[2]) * (p.shape === "Tower" ? 2.4 : .75), 2.4, 60)
+            p.size[0] = Math.max(.6, Math.abs(side ? dz : dx)); p.size[2] = Math.max(.6, Math.abs(side ? dx : dz)); p.size[1] = kind === "hush" || kind === "drift" ? Math.min(p.size[0], p.size[2]) : clamp(Math.max(p.size[0], p.size[2]) * (p.shape === "Tower" ? 2.4 : .75), 2.4, 60)
             p.pos = [mx, p.size[1] / 2, mz]; p.rot = yaw(side ? (mx > 0 ? -Math.PI / 2 : Math.PI / 2) : mz > 0 ? Math.PI : 0)
         } else {p.pos = [k.x + dx, p.size[1] / 2, k.z + dz]}
         this.touch(true)
     }
     drawEnd() {const k = this.stroke; this.stroke = null; if (k && !k.p) {this.past.pop()} this.touch(true)}
     floorAt(ray) {const {origin: o, direction: d} = ray.ray; if (d.y > -.01) {return null} const k = -o.y / d.y; return k > 300 ? null : [o.x + d.x * k, o.z + d.z * k]}
-    // There is one place: open ground, clean, with the mix held still in the circle. A session or setup that names
-    // another is opened here all the same.
-    setSpace() {this.cleanSpace()}
-    cleanSpace() {const sc = this.scene; if (!sc) {return} if (sc.space !== "Open ground") {sc.space = "Open ground"; this.changeSpace()} if (sc.still === false) {sc.still = true}}
+    // The place starts as clean open ground; other places are under Setups › Spaces. The mix is always held still in the circle.
+    setSpace(name) {if (this.scene.space !== name) {this.scene.space = name; this.changeSpace(); this.touch()}}
+    cleanSpace() {const sc = this.scene; if (sc && sc.still === false) {sc.still = true}}
     asPlaced() {const key = this.scene.song; this.mark(); placeSong(this.scene, key); this.selectedId = this.scene.objects[0]?.id ?? null; this.changeSpace(); this.touch(true); this.say("As the song was placed")}
     useSetup(name) {this.mark(); applySetup(this.scene, name); if (SETUPS[name].guide) {this.setGuide(true)} this.selectedId = this.scene.objects[0]?.id ?? null; this.changeSpace(); this.touch(true); this.say(name)}
     recordFlight() {
@@ -702,11 +701,11 @@ class App {
         for (const p of this.scene.props) {
             const g = this.props.get(p.id); if (!g) {continue}
             const {pos, rot, phase} = propPose(p, t); g.position.set(...pos); g.quaternion.set(...rot); const u = g.userData
-            if (u.hub) {u.hub.rotation.z = phase} if (u.slats) {const open = clamp(.5 + 1.4 * Math.sin(phase)); u.slats.forEach(s => {s.rotation.y = open * 1.45})} if (u.cloud) {const q = 1 + .04 * Math.sin(performance.now() * .0011); g.scale.set(p.size[0] * q, p.size[1] * q, p.size[2] * q)} if (u.air) {const lv = this.sound.state.rooms?.[p.id] ?? 0; u.air.material.opacity += ((.03 + Math.min(.3, lv * 1.6)) - u.air.material.opacity) * .2} if (u.flow) {u.flow.offset.y = (performance.now() * .00045) % 1}
+            if (u.drift) {u.drift(p, performance.now() / 1000)} if (u.hub) {u.hub.rotation.z = phase} if (u.slats) {const open = clamp(.5 + 1.4 * Math.sin(phase)); u.slats.forEach(s => {s.rotation.y = open * 1.45})} if (u.cloud) {const q = 1 + .04 * Math.sin(performance.now() * .0011); g.scale.set(p.size[0] * q, p.size[1] * q, p.size[2] * q)} if (u.air) {const lv = this.sound.state.rooms?.[p.id] ?? 0; u.air.material.opacity += ((.03 + Math.min(.3, lv * 1.6)) - u.air.material.opacity) * .2} if (u.flow) {u.flow.offset.y = (performance.now() * .00045) % 1}
             u.frame.visible = p.id === this.selectedId
         }
         if (this.guideFloor) {this.guideFloor.visible = this.scene.guideFloor !== false; const k = this.scene.floorTint ?? .4; if (this.guideFloor.userData.k !== k) {this.guideFloor.userData.k = k; this.guideFloor.traverse(m => {if (m.material) {m.material.opacity = Math.min(1, m.userData.solid * (m.userData.line ? .35 + k * 1.1 : k * 2.2))}})}}
-        this.drawPipes(); this.drawWay(t); this.guide.group.parent ?? this.things.add(this.guide.group, this.picture.group); this.picture.show(this.view === "above" && !this.renderer.xr.isPresenting); this.guide.lines = !this.scene.picture; this.guide.show(this.selected ? {...this.selected, ...objectPose(this.seen(this.selected), t)} : null, this.view === "above" && !this.renderer.xr.isPresenting)
+        this.drawPipes(); this.drawWay(t); this.guide.group.parent ?? this.things.add(this.guide.group, this.picture.group); this.picture.show(this.view === "above" && !this.renderer.xr.isPresenting); this.guide.lines = true; this.guide.show(this.selected ? {...this.selected, ...objectPose(this.seen(this.selected), t)} : null, this.view === "above" && !this.renderer.xr.isPresenting)
         if (this.motes) {this.motes.position.y = -(performance.now() * .00006 % 2)}
     }
     // the brass between a tube's two mouths
@@ -768,7 +767,7 @@ class App {
         if (c.strip < 0) {if (c.key === "drive" || c.key === "tape") {this.scene.desk[c.key] = c.key === "drive" ? Math.max(.05, v * 1.5) : v} else {this.scene[c.key] = c.key === "roomSize" ? .4 * Math.pow(7.5, v) : v} return}
         const o = this.scene.objects[c.strip]; if (!o) {return}
         switch (c.key) {
-            case "fader": setDistance(o, .4 * Math.pow(750, 1 - v)); break
+            case "fader": setDistance(o, .4 * Math.pow(750, 1 - v)); o.faderAt = Date.now(); break
             case "pan": setAzimuth(o, (v - .5) * 359.9); break
             case "height": o.pos[1] = heightFrom(v * 2 - 1); break
             case "turn": turnBy(o, [0, 1, 0], (v - this.knobValue(o, "turn")) * 2 * Math.PI); break

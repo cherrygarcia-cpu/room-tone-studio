@@ -180,6 +180,7 @@ class Field extends AudioWorkletProcessor {
             case "ear": if (m.pos.every(Number.isFinite) && m.basis.every(Number.isFinite)) {this.ear = m.pos; this.basis.set(m.basis)}
         }
     }
+    riding(o) {return !!o?.faderAt && Date.now() - o.faderAt < 4000}
     get heard() {return this.playing || !!this.scrub}
     wake() {for (const v of this.voices.values()) {if (v.lead > 0) {v.prime = true}}}
     // copies that come before the sound need its next few seconds. Starting in the middle, those are run through quickly first
@@ -250,7 +251,7 @@ class Field extends AudioWorkletProcessor {
         const [L, R] = v.x, {o} = v, sr = this.sr, at = v.pose.rest
         const dist = Math.hypot(at[0] - this.earNow[0], at[1] - this.earNow[1], at[2] - this.earNow[2]), wantAdvance = this.scene.keepTime ? dist / this.space.c * sr : 0
         if (v.advance < 0) {v.advance = wantAdvance}
-        const slope = clamp((wantAdvance - v.advance) * .06 / N, -.6, .6), begin = v.advance + (v.lead ?? 0) * sr; v.advance += slope * N
+        const lim = this.riding(o) ? .0015 : .6, slope = clamp((wantAdvance - v.advance) * .06 / N, -lim, lim), begin = v.advance + (v.lead ?? 0) * sr; v.advance += slope * N
         const want = this.heard && !v.silent ? 1 : 0, step = (want - v.fade) / N * .25, fade = v.fade
         L.fill(0); R.fill(0); v.active = false
         if (fade < 1e-4 && want === 0) {v.fade = 0; return}
@@ -456,7 +457,7 @@ class Field extends AudioWorkletProcessor {
             const image = this.touches(S.props[k], o) ? mirror(S.props[k], poses[k], src, e) : null
             if (image) {
                 const boost = S.props[k].type === "Cliff face" ? 4.5 * (S.props[k].loud ?? 1) : 1, nrm = rotate(poses[k].rot, 0, 0, 1, [0, 0, 0]), keep = S.answer
-                S.answer = .62; refl(w[used++], image.pos[0], image.pos[1], image.pos[2], image.gain * boost, image.gain * boost * .9, nrm[0], nrm[1], nrm[2], false); S.answer = keep
+                S.answer = .62; refl(w[used++], image.pos[0], image.pos[1], image.pos[2], image.gain * boost, (image.high ?? image.gain * .9) * boost, nrm[0], nrm[1], nrm[2], false); S.answer = keep
             }
         }
         while (used < 8) {kill(w[used++])}
@@ -533,7 +534,9 @@ class Field extends AudioWorkletProcessor {
     }
     emit(v, path, out, chans, lo, hi) {
         const p = this.p, w = v.w
-        const dStep = clamp((path.delayTo - path.delay) * .06 / N, -.6, .6)
+        // a fader on the desk moves the sound nearer or further, but is heard as level only: while it rides, the time sound takes
+        // to arrive catches up too slowly to bend the pitch (no Doppler), and goes back to gliding freely a few seconds after
+        const lim = this.riding(v.o) ? .0015 : .6, dStep = clamp((path.delayTo - path.delay) * .06 / N, -lim, lim)
         let gl = path.low, gh = path.high, lp = path.lp, d = path.delay, a = path.a
         const sl = (path.lowTo - gl) / N, sh = (path.highTo - gh) / N, sa = (path.aTo - a) / N
         const open = a >= .999 && path.aTo >= .999, from = w - d + LINE, first = from | 0, part = from - first

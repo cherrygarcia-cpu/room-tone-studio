@@ -191,6 +191,49 @@ const pocket = p => {
     return g
 }
 export const propKey = p => PROPS[p.type].kind === "pocket" ? [p.type, p.room, p.shape, Math.round((p.baffles ?? 0) * 16), p.open.toFixed(2), p.density.toFixed(2)].join() : p.type
+// An element hanging or blowing in the air: grains drawn as points in the prop's own box, moved every frame by its form.
+const DOT = canvasTexture(64, 64, (c, w, h) => {const r = c.createRadialGradient(w / 2, h / 2, 1, w / 2, h / 2, w / 2); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(.55, "rgba(255,255,255,.6)"); r.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = r; c.fillRect(0, 0, w, h)})
+const frac = x => x - Math.floor(x)
+const driftCloud = (p, g) => {
+    const P = PROPS[p.type], n = P.soft ? 500 : 1600, seeds = new Float32Array(n * 4), at = new Float32Array(n * 3)
+    for (let i = 0; i < n * 4; i++) {seeds[i] = rnd()}
+    const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.BufferAttribute(at, 3))
+    const mat = new T.PointsMaterial({color: P.color, size: P.grain, map: DOT, transparent: true, opacity: P.soft ? .22 : P.glint ? .95 : .85, depthWrite: false, sizeAttenuation: true, blending: P.glint ? T.AdditiveBlending : T.NormalBlending})
+    const pts = new T.Points(geo, mat); pts.frustumCulled = false
+    const TAU = Math.PI * 2
+    g.userData.drift = (q, t) => {
+        // the grains live in a unit box; the box is the prop, scaled to its size
+        const sc = q.scatter ?? .5, wind = q.wind ?? .4, blow = q.form === "Blowing", pat = q.pattern ?? (blow ? "Drift" : "Cloud"), shown = Math.max(40, Math.round(n * Math.min(1, .15 + (q.density ?? .6) * .85)))
+        geo.setDrawRange(0, shown); mat.size = P.grain * 1.6
+        for (let i = 0; i < shown; i++) {
+            const u = seeds[i * 4], v = seeds[i * 4 + 1], w = seeds[i * 4 + 2], z = seeds[i * 4 + 3], j = (z - .5) * sc
+            let x = 0, y = 0, d = 0
+            if (!blow) {
+                const breathe = Math.sin(t * .6 + u * TAU) * .012
+                if (pat === "Ring") {const a = u * TAU + t * .03, r = .36 + j * .25; x = Math.cos(a) * r; d = Math.sin(a) * r; y = (v - .5) * .08 * (1 + sc * 4)}
+                else if (pat === "Spiral") {const a = u * TAU * 3 + t * .05, r = .12 + u * .28; x = Math.cos(a) * r; d = Math.sin(a) * r; y = u - .5}
+                else if (pat === "Sheet") {x = u - .5; y = (v - .5) * .9; d = Math.sin(u * 9 + t * .4) * .05 + j * .3}
+                else if (pat === "Column") {const a = u * TAU, r = Math.sqrt(v) * (.08 + sc * .3); x = Math.cos(a) * r; d = Math.sin(a) * r; y = w - .5}
+                else if (pat === "Waves") {x = u - .5; d = v - .5; y = Math.sin(u * 12 + t * .8) * Math.cos(v * 9 + t * .5) * .18 + j * .2}
+                else {const r = Math.cbrt(v) * (.18 + sc * .32), a = u * TAU, b = Math.acos(2 * w - 1); x = r * Math.sin(b) * Math.cos(a); y = r * Math.cos(b); d = r * Math.sin(b) * Math.sin(a)}
+                x += breathe; y += breathe * .6
+            } else {
+                const go = t * wind
+                if (pat === "Swirl") {const r = .05 + v * .42, a = u * TAU + go * 1.2 / (r + .15); x = Math.cos(a) * r; d = Math.sin(a) * r; y = (w - .5) * .9 + Math.sin(a * 2) * .04}
+                else if (pat === "Gusts") {const s = frac(u + go * .12 + .08 * Math.pow(Math.sin(go * 1.3 + v * 2), 3)); x = s - .5; y = (v - .5) * .8 + Math.sin(s * 9 + go) * .05; d = (w - .5) * .9}
+                else if (pat === "Figure eight") {const s = (u + go * .05) * TAU, k = 1 / (1 + Math.sin(s) ** 2); x = .42 * Math.cos(s) * k; d = .42 * Math.sin(s) * Math.cos(s) * k; y = (v - .5) * .5}
+                else if (pat === "Rising") {y = frac(v + go * .08) - .5; const a = u * TAU + y * 6; x = Math.cos(a) * (.1 + w * .3); d = Math.sin(a) * (.1 + w * .3)}
+                else if (pat === "Falling") {y = .5 - frac(v + go * .06); x = u - .5 + Math.sin(go * .7 + w * 9) * .05; d = w - .5}
+                else {x = frac(u + go * .1) - .5; y = (v - .5) * .8 + Math.sin(go * .9 + u * 14) * .05; d = (w - .5) * .9 + Math.cos(go * .6 + v * 11) * .05}
+                x += j * .3; y += (frac(z * 7.3) - .5) * sc * .25; d += (frac(z * 3.1) - .5) * sc * .3
+            }
+            at[i * 3] = x; at[i * 3 + 1] = y; at[i * 3 + 2] = d
+        }
+        geo.attributes.position.needsUpdate = true
+    }
+    g.userData.drift(p, 0)
+    return pts
+}
 export const buildProp = p => {
     const type = p.type, g = new T.Group(), P = PROPS[type]
     const add = (...m) => g.add(...m)
@@ -204,6 +247,7 @@ export const buildProp = p => {
         case "Speaking tube": {const m = plain("#d9a441", .28, .9, {side: T.DoubleSide, envMapIntensity: 2.4}); add(new T.Mesh(new T.LatheGeometry(Array.from({length: 16}, (_, i) => {const u = i / 15; return new T.Vector2(.14 + .36 * u ** 2.6, -.5 + u)}), 36).rotateX(Math.PI / 2), m), new T.Mesh(new T.TorusGeometry(.5, .025, 8, 40).translate(0, 0, .5), m)); break}
         case "Hush": {const m = new T.MeshStandardMaterial({color: "#cfd6dc", roughness: 1, transparent: true, opacity: .2, depthWrite: false}); for (let i = 0; i < 26; i++) {const b = new T.Mesh(new T.IcosahedronGeometry(.13 + rnd() * .12, 2), m), a = rnd() * 6.283, y = rnd() * 2 - 1, r = Math.sqrt(1 - y * y) * .34 * Math.cbrt(rnd()); b.position.set(Math.cos(a) * r, y * .33, Math.sin(a) * r); add(b)} g.userData.cloud = true; break}
         case "Quiet booth": case "Side chapel": case "Grotto": case "Tiled passage": case "Iron chamber": case "Open pocket": case "Metal cone": case "Whisper dome": case "Steel pipe": case "Silo": case "Glass house": {const room = pocket(p); add(room); g.userData.air = room.userData.air; break}
+        case "Sand": case "Snow": case "Mist": case "Spray": case "Leaves": case "Feathers": case "Glass dust": case "Ash": add(driftCloud(p, g)); break
         case "Brick wall": add(slab(1, 1, 1, plain("#fff", .95, 0, {map: brickMap()}))); break
         case "Curtain": {
             const m = plain("#8a1c22", .95, 0, {side: T.DoubleSide}), sheet = new T.Mesh(bend(new T.PlaneGeometry(1, 1, 90, 1), v => {v.z = Math.sin(v.x * 46) * .34 + Math.sin(v.x * 19) * .16}), m); add(sheet, slab(1.05, .02, .5, plain("#c9a24a", .3, .9), 0, .51, 0)); break

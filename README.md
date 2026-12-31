@@ -67,7 +67,13 @@ Only paired headsets can reach the room. To forget them all, delete `paired-head
 
 ## The room
 
-There is one place: open ground, clean, with the mix always held still in the circle (inside the glass you hear it from the chair, as it will print). The top bar is Sound, Play, Build, Setups, Session, Print and Particles. **Particles** has every sound at once, or choose a track and set its own particles. **Match** is in Session. The desk belongs to the console: Console only › **Desk** has how it is built, strip drive, tape, crosstalk, the thickness of the air, the guide floor, the glass and far sounds staying in time; Console only › **Strip** is each track's channel strip. The Space and Lab tabs are gone.
+The room starts as clean open ground, and the mix is always held still in the circle (inside the glass you hear it from the chair, as it will print). Other places are under Setups › Spaces. The UHJ guide lines are on from the start; G turns them off. The top bar is Sound, Play, Build, Setups, Session, Print and Particles. **Particles** has every sound at once, or choose a track and set its own particles. **Match** is in Session. The desk belongs to the console: Console only › **Desk** has how it is built, strip drive, tape, crosstalk, the thickness of the air, the guide floor, the glass and far sounds staying in time; Console only › **Strip** is each track's channel strip. Each sound's effects are under Setups › Effects. The Space and Lab tabs are gone.
+
+**Elements in the air** (Build): sand, snow, mist, spray, leaves, feathers, glass dust and ash. Each answers as that material would: small grains let the lows by and catch the highs, so what passes is duller and what comes back is a scattered hiss (bright for sand and glass dust, almost nothing for snow and feathers). Choose how it moves — hanging in the air (a cloud, ring, spiral, sheet, column or waves) or blowing (drifting, swirling, in gusts, in a figure eight, rising or falling) — how scattered it is, how thick, and the wind. Blowing, what it throws back shimmers with the wind.
+
+**The song bar** shows the whole song, start to end, with the head where you are. Click anywhere to go there. Click and drag, and it turns into running tape that rocks past the head (heard, with Scrub sound on). Ctrl or Cmd and the wheel zoom in; a sideways scroll then moves along; double-click shows the whole song again.
+
+**Console faders** turn the level without bending the pitch: a sound pulled nearer or further by a fader arrives at its new distance too slowly to be heard as a Doppler slide.
 
 ## Moving round the room
 
