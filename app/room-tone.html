@@ -28,8 +28,8 @@ button:hover{background:#546b76}button[aria-pressed=true]{background:var(--ink);
 .snd img{width:32px;height:32px;margin:-3px -3px -3px -5px;flex:none}.snd i{width:7px;height:24px;border-radius:2px;background:var(--c);transform-origin:50% 100%;transform:scaleY(0);box-shadow:none;flex:none}.snd{border-bottom:3px solid var(--c)}
 </style>
 <nav id="bar" aria-label="Studio"><h1>Room Tone</h1>
-<button type="button" data-m="sound">Sound</button><button type="button" data-m="play">Play</button><button type="button" data-m="desk">Desk</button><button type="button" data-m="way">Build</button><button type="button" data-m="setups">Setups</button><button type="button" data-m="match">Match</button><button type="button" data-m="files">Session</button><button type="button" data-m="export">Print</button>
-<button type="button" id="dust" aria-pressed="false" title="P. Every sound into particles, and back to whole sounds"></button><span class="gap"></span><button type="button" id="save" title="Ctrl or Cmd S. Add Shift to save as a new file"></button><button type="button" id="saveas" title="Ctrl or Cmd, Shift and S. Keeps this one and carries on in a new file"></button><button type="button" id="undo" aria-label="Undo"></button><button type="button" id="viewbtn"></button><button type="button" id="vr2" hidden>Headset</button><button type="button" id="ar2" hidden>My room</button></nav>
+<button type="button" data-m="sound">Sound</button><button type="button" data-m="play">Play</button><button type="button" data-m="way">Build</button><button type="button" data-m="setups">Setups</button><button type="button" data-m="files">Session</button><button type="button" data-m="export">Print</button>
+<button type="button" id="dust" aria-pressed="false" title="P. Particles: every sound at once, or each track's own. Shift P puts every sound into particles and back"></button><span class="gap"></span><button type="button" id="save" title="Ctrl or Cmd S. Add Shift to save as a new file"></button><button type="button" id="saveas" title="Ctrl or Cmd, Shift and S. Keeps this one and carries on in a new file"></button><button type="button" id="undo" aria-label="Undo"></button><button type="button" id="viewbtn"></button><button type="button" id="vr2" hidden>Headset</button><button type="button" id="ar2" hidden>My room</button></nav>
 <div id="list" aria-label="Sounds"></div>
 
 <style>
@@ -43353,8 +43353,7 @@ void main() {
       } else if (tab === "Many") {
         rows.push(...troupeRows(app, o));
       } else if (tab === "Shape") {
-        rows.push({ t: "toggle", label: "Every sound in particles", say: "off: every sound is whole again, where it stands", get: () => allSplit(scene), set: (v) => app.dust(v) }, { t: "toggle", label: "Split it into particles", say: o.swarm ? null : "each speck carries its own slice of pitch and holds its own place", get: () => !!o.swarm, set: (v) => split(o, v) }, ...swarmRows(app, o));
-        rows.push({ t: "buttons", opts: [{ name: "Change its picture or name", do: () => app.changeLook() }] });
+        rows.push({ t: "buttons", opts: [{ name: "Change its picture or name", do: () => app.changeLook() }, { name: o.swarm ? "Its particles…" : "Split it into particles…", do: () => app.open("particles", false) }] });
         rows.push(
           { t: "choice", label: "Shape", icons: 1, get: () => o.shape, set: (v) => {
             o.shape = v;
@@ -43631,6 +43630,27 @@ void main() {
     if (mode === "play") {
       return { title: "Play", say: "An instrument in the air, and the tone it plays with.", rows: playRows(app) };
     }
+    if (mode === "particles") {
+      const list = scene.objects;
+      if (!list.length) {
+        return { title: "Particles", say: "Add a sound first.", rows };
+      }
+      const pick = app.selected ?? list.find((q) => q.id === app.lastSound) ?? list[0];
+      rows.push(
+        { t: "toggle", label: "Every sound in particles", say: "off: every sound is whole again, where it stands", get: () => allSplit(scene), set: (v) => app.dust(v) },
+        { t: "choice", label: "Track", get: () => pick.id, set: (v) => {
+          app.select(v, true);
+          app.paneStale = true;
+        }, opts: list.map((q) => ({ v: q.id, name: `${q.name}${q.swarm ? " ·" : ""}` })) },
+        { t: "toggle", label: `${pick.name} in particles`, say: pick.swarm ? null : "each speck carries its own slice of pitch and holds its own place", get: () => !!pick.swarm, set: (v) => {
+          split(pick, v);
+          app.paneStale = true;
+        } },
+        ...pick.swarm ? swarmRows(app, pick) : []
+      );
+      const n = list.filter((q) => q.swarm).length;
+      return { title: "Particles", say: n ? `${n} of ${list.length} tracks are in particles. Choose a track to set its own.` : "Choose a track and split it, or put every sound in particles at once.", rows };
+    }
     if (mode === "lab") {
       return { title: "Lab", say: "See what sound does to real things.", rows: app.lab.rows() };
     }
@@ -43688,6 +43708,7 @@ void main() {
       for (const r of app.recents) {
         rows.push({ t: "card", name: r.name, say: `opened or saved ${ago(r.at)}`, do: () => app.openRecent(r.handle) });
       }
+      rows.push({ t: "note", text: "Match: bring your mix toward one you like, by moving things first." }, ...matchRows(app));
       rows.push(
         { t: "file", label: "Drop or choose sounds, or a project", say: "WAV, MP3, FLAC, OGG, a zip of stems, .dawproject, a .mogg multitrack, openDAW .od and .odb, or a saved .room" },
         { t: "file", folder: 1, label: "Choose a session folder", say: "REAPER, Logic or Pro Tools: the whole folder, so the recordings come too. You can also drop it on the room" },
@@ -50178,7 +50199,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     "m:files": { t: "Session", does: "The song you are working on: its name, saving and opening, and bringing sounds in.", how: "Drop audio files, a zip of stems or a session folder (REAPER, Logic, Pro Tools) on the room, or choose them here.", daw: "File: new, open, save, import audio.", words: ["Stem"] },
     "m:export": { t: "Print", does: "Writes the finished mix to a file: UHJ stereo for release, binaural for headphones, ambisonics to keep, or a Dolby Atmos master.", how: "UHJ stereo is the one for music releases: it plays on any stereo and a UHJ decoder opens it back into surround.", daw: "Bounce Mix, or Export.", tape: "Printing the mix down to a two-track master tape.", words: ["UHJ", "Bounce", "Dither", "Ambisonics"] },
     "#tipsbtn": { t: "Tips", does: "Switches these cards on and off.", how: "Press H at any time. Press ? to open the guide: How do I…, the words of sound, and every key." },
-    "#dust": { t: "Particles", does: "Splits every sound into a cloud of particles, each carrying its own slice of pitch and holding its own place. Press it again and they are whole.", how: "Press P. Drag particles to spread a sound round you.", daw: "Granular processing, or a wide pad made by effects.", words: ["Granular"] },
+    "#dust": { t: "Particles", does: "The particles tab: every sound at once, or choose a track and set its own particles: how many, how they spread, how they hold together.", how: "P opens it. Shift P puts every sound into particles, and back", daw: "Granular processing, or a wide pad made by effects.", words: ["Granular"] },
     "#save": { t: "Save", does: "Saves the session.", how: "Ctrl or Cmd and S. Add Shift to save it as a new file.", daw: "File › Save." },
     "#saveas": { t: "Save as", does: "Keeps this file as it is and carries on in a new one.", how: "Ctrl or Cmd, Shift and S.", daw: "File › Save As (or Save Copy In)." },
     "#undo": { t: "Undo", does: "Takes back the last change, recorded moves included.", how: "Ctrl or Cmd and Z. In a headset, steeple your hands (fingertips together) for half a second.", daw: "Edit › Undo." },
@@ -50356,8 +50377,8 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     { g: "Mute or solo a sound", steps: [{ s: "Click it, then M to mute, O to solo." }] },
     { g: "Undo a mistake", steps: [{ s: "Ctrl or Cmd and Z. In a headset: steeple your hands for half a second.", show: "#undo" }] },
     { g: "Lay out the whole song in one go", steps: [{ s: "Setups › Places: press a composition and each sound goes where its instrument belongs.", open: "setups" }] },
-    { g: "Sound more like a record I like", steps: [{ s: "Match: choose that song, and it suggests moves before effects.", open: "match" }] },
-    { g: "Give it the warmth of a console or tape", steps: [{ s: "Desk: Built with Solid state or Class A iron, a little Strip drive, and Tape on the whole mix.", open: "desk" }] },
+    { g: "Sound more like a record I like", steps: [{ s: "Session › Match: choose that song, and it suggests moves before effects.", open: "files" }] },
+    { g: "Give it the warmth of a console or tape", steps: [{ s: "Console › Desk: Built with Solid state or Class A iron, a little Strip drive, and Tape on the whole mix.", open: "desk" }] },
     { g: "Bring my own tracks in", steps: [{ s: "Drop files or a session folder on the room, or Session › Drop or choose sounds.", open: "files" }] },
     { g: "Save my work", steps: [{ s: "Ctrl or Cmd and S.", show: "#save" }] },
     { g: "Finish and export the mix", steps: [{ s: "Print: UHJ stereo for a release, Binaural for headphones only, Ambisonic to keep a master you can open into surround later.", open: "export" }] },
@@ -50392,7 +50413,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     "DI": ["Direct injection: a guitar or bass plugged straight into the desk, no room.", "A humming blue trapdoor that bypasses the air."],
     "Headroom": ["The space between the loudest peak and the point where it clips.", "Analogue has a soft honey cushion above 0 VU; digital has a razor-thin crimson ceiling at 0 dBFS."],
     "Clipping": ["Distortion when a signal goes past the top. Gentle in analogue, ugly in digital.", "The crimson iron ceiling of the digital valley."],
-    "Saturation": ["The warm distortion of tubes, transformers and tape driven a little hot.", "Sacred fire, not a serpent: harmonics that flatter the wave.", "Desk › Strip drive, and Pushed into the desk."],
+    "Saturation": ["The warm distortion of tubes, transformers and tape driven a little hot.", "Sacred fire, not a serpent: harmonics that flatter the wave.", "Console › Desk › Strip drive, and Pushed into the desk."],
     "Room modes": ["Notes that boom or vanish because of a room's size.", "Glowing arches locked between parallel walls."],
     "Comb filtering": ["The hollow, phasey sound when two copies of a sound arrive a little apart.", "Zebra stripes carved across a creature by its own reflection.", "Walls you Build can cause it; move them."],
     "Absorber": ["Soft material that soaks up sound, especially bass.", "Velvet sponges drinking the bass fog.", "Build › Curtain, Foam baffle."],
@@ -50459,7 +50480,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     "Punch-in": ["Recording over just one part of a take.", "A glass guillotine swapping a bruised bar for a new one."],
     "Mastering": ["The last polish of a finished mix for release.", "Master jewellers in a hushed observatory."],
     "Solo": ["Hearing one track alone.", "A theatrical beam on one creature while the world goes dark.", "O."],
-    "Tape": ["Magnetic tape: warm, compresses peaks gently, wobbles a little.", "Two spinning reels pulling a ribbon of rust-oxide taffy.", "Desk › Tape."],
+    "Tape": ["Magnetic tape: warm, compresses peaks gently, wobbles a little.", "Two spinning reels pulling a ribbon of rust-oxide taffy.", "Console › Desk › Tape."],
     "Resonance": ["How much a body rings at its own notes.", "", "Body › Made of, How much it rings."],
     "Gain staging": ["Setting each stage's level so the next one gets what it was designed for: not so low it is noisy, not so high it distorts.", "", "Every strip is set for 0 VU (−18 dBFS); Set to 0 VU on the Input."],
     "VU": ["A meter with a heavy needle that reads average loudness, as ears do, rather than peaks.", "", "On every strip's Input; 0 VU is −18 dBFS here."],
@@ -50653,6 +50674,10 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
       if (st.open) {
         if (st.open === "sound" && !app.selected && app.scene?.objects?.[0]) {
           app.select?.(app.scene.objects[0].id);
+        }
+        if (st.open === "desk" && !document.body.classList.contains("console")) {
+          app.consoleOnly?.set(true);
+          document.body.classList.add("paneopen");
         }
         app.open?.(st.open, false);
         if (st.tab) {
@@ -52651,6 +52676,16 @@ body.console.tapehidden #tapeback{display:inline-flex}
       document.body.classList.add("paneopen");
       app.open?.("sound", false);
       app.paneStale = true;
+      const pane = $4("pane");
+      if (pane) {
+        pane.hidden = false;
+      }
+    });
+    tool("Desk", "How the desk is built (solid state, Class A iron, straight wire), strip drive, tape on the whole mix, crosstalk, the thickness of the air, the guide floor and the glass", () => {
+      app.consoleRack = null;
+      rackShown();
+      document.body.classList.add("paneopen");
+      app.open?.("desk", false);
       const pane = $4("pane");
       if (pane) {
         pane.hidden = false;
@@ -56542,7 +56577,11 @@ body.console.tapehidden #tapeback{display:inline-flex}
         } else if (e.code === "KeyG") {
           this.setGuide();
         } else if (e.code === "KeyP") {
-          this.dust();
+          if (e.shiftKey) {
+            this.dust();
+          } else {
+            this.open("particles");
+          }
         } else if (e.code === "KeyR") {
           this.arm();
         } else if (e.code === "KeyF") {
@@ -56702,6 +56741,10 @@ body.console.tapehidden #tapeback{display:inline-flex}
       for (const b of document.querySelectorAll("#bar [data-m]")) {
         b.ariaPressed = b.dataset.m === this.mode && !pane.hidden;
       }
+      const dust = $3("dust");
+      if (dust) {
+        dust.ariaPressed = this.mode === "particles" && !pane.hidden;
+      }
       this.playing_.show(this.mode === "play" && !pane.hidden);
     }
     drawList() {
@@ -56764,7 +56807,6 @@ body.console.tapehidden #tapeback{display:inline-flex}
       const dust = allSplit(this.scene);
       if (dust !== this.dustShown) {
         this.dustShown = dust;
-        $3("dust").ariaPressed = dust;
       }
       if (text3 !== this.apartText) {
         this.apartText = text3;
@@ -57168,7 +57210,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
         this.touch(true);
       };
       $3("dust").innerHTML = icon("Cloud") + "<span>Particles</span>";
-      $3("dust").onclick = () => this.dust();
+      $3("dust").onclick = () => this.open("particles");
       $3("weaveback").onclick = () => {
         this.mark();
         this.selected.fx.threads = null;

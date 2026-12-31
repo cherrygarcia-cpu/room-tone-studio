@@ -50,7 +50,7 @@ The first time the room joins a session it sets the main output to third-order a
 
 In the recording window, **Window › Console Only** (or the button on the DESK bar) brings the Mix window forward with only the plug-in inserts (so amps, pedals and every other unit open from the board), the console strips, pans and faders, and the multitrack running on a reel above them: a lane per track past the head, the reels turning, a counter in hours, minutes and seconds. Drag the tape to scrub. With **Scrub sound** on (on the DESK bar), dragging plays the song at the speed you pull it; backwards plays in short pieces stepping back.
 
-In the room, Console only has its own row of tools: **Record moves** (fader moves are only a ride, not kept, unless this is on), **Scrub sound**, **Effects** (the chosen track's effects), **Mutes off**, **Solos off**, **Gang all**, **Strip** and **Buses and master** (the rack beside the desk), **Set every track to 0 VU**, **Sort into buses**, the **Room** switch (on, its backdrop alone, or darkness: only the desk and the tape stay), **Put the tape away**, and **Leave**.
+In the room, Console only has its own row of tools: **Record moves** (fader moves are only a ride, not kept, unless this is on), **Scrub sound**, **Effects** (the chosen track's effects), **Desk**, **Mutes off**, **Solos off**, **Gang all**, **Strip** and **Buses and master** (the rack beside the desk), **Set every track to 0 VU**, **Sort into buses**, the **Room** switch (on, its backdrop alone, or darkness: only the desk and the tape stay), **Put the tape away**, and **Leave**.
 
 In the headset, the tape machine stands in the room. Squeeze it to carry it anywhere. Squeeze it with both hands and pull them apart to make it, and its waveforms, as big as you like (or point at it and push the stick up and down; sideways zooms the tape). Wave an open hand left or right in front of the tape to rock it past the head; circle the hand to roll it, clockwise forward, the faster you circle the faster it goes. Its buttons switch the room and put it away; a TAPE tab on the desk brings it back.
 
@@ -67,7 +67,7 @@ Only paired headsets can reach the room. To forget them all, delete `paired-head
 
 ## The room
 
-There is one place: open ground, clean, with the mix always held still in the circle (inside the glass you hear it from the chair, as it will print). Thickness of the air, the guide floor, the glass round the desk and far sounds staying in time are under Desk. The channel strip is part of the console: Console only › Strip. The Lab is gone.
+There is one place: open ground, clean, with the mix always held still in the circle (inside the glass you hear it from the chair, as it will print). The top bar is Sound, Play, Build, Setups, Session, Print and Particles. **Particles** has every sound at once, or choose a track and set its own particles. **Match** is in Session. The desk belongs to the console: Console only › **Desk** has how it is built, strip drive, tape, crosstalk, the thickness of the air, the guide floor, the glass and far sounds staying in time; Console only › **Strip** is each track's channel strip. The Space and Lab tabs are gone.
 
 ## Moving round the room
 

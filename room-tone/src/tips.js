@@ -19,7 +19,7 @@ export const TIPS = {
     "m:files": {t: "Session", does: "The song you are working on: its name, saving and opening, and bringing sounds in.", how: "Drop audio files, a zip of stems or a session folder (REAPER, Logic, Pro Tools) on the room, or choose them here.", daw: "File: new, open, save, import audio.", words: ["Stem"]},
     "m:export": {t: "Print", does: "Writes the finished mix to a file: UHJ stereo for release, binaural for headphones, ambisonics to keep, or a Dolby Atmos master.", how: "UHJ stereo is the one for music releases: it plays on any stereo and a UHJ decoder opens it back into surround.", daw: "Bounce Mix, or Export.", tape: "Printing the mix down to a two-track master tape.", words: ["UHJ", "Bounce", "Dither", "Ambisonics"]},
     "#tipsbtn": {t: "Tips", does: "Switches these cards on and off.", how: "Press H at any time. Press ? to open the guide: How do I…, the words of sound, and every key."},
-    "#dust": {t: "Particles", does: "Splits every sound into a cloud of particles, each carrying its own slice of pitch and holding its own place. Press it again and they are whole.", how: "Press P. Drag particles to spread a sound round you.", daw: "Granular processing, or a wide pad made by effects.", words: ["Granular"]},
+    "#dust": {t: "Particles", does: "The particles tab: every sound at once, or choose a track and set its own particles: how many, how they spread, how they hold together.", how: "P opens it. Shift P puts every sound into particles, and back", daw: "Granular processing, or a wide pad made by effects.", words: ["Granular"]},
     "#save": {t: "Save", does: "Saves the session.", how: "Ctrl or Cmd and S. Add Shift to save it as a new file.", daw: "File › Save."},
     "#saveas": {t: "Save as", does: "Keeps this file as it is and carries on in a new one.", how: "Ctrl or Cmd, Shift and S.", daw: "File › Save As (or Save Copy In)."},
     "#undo": {t: "Undo", does: "Takes back the last change, recorded moves included.", how: "Ctrl or Cmd and Z. In a headset, steeple your hands (fingertips together) for half a second.", daw: "Edit › Undo."},
@@ -200,8 +200,8 @@ export const GOALS = [
     {g: "Mute or solo a sound", steps: [{s: "Click it, then M to mute, O to solo."}]},
     {g: "Undo a mistake", steps: [{s: "Ctrl or Cmd and Z. In a headset: steeple your hands for half a second.", show: "#undo"}]},
     {g: "Lay out the whole song in one go", steps: [{s: "Setups › Places: press a composition and each sound goes where its instrument belongs.", open: "setups"}]},
-    {g: "Sound more like a record I like", steps: [{s: "Match: choose that song, and it suggests moves before effects.", open: "match"}]},
-    {g: "Give it the warmth of a console or tape", steps: [{s: "Desk: Built with Solid state or Class A iron, a little Strip drive, and Tape on the whole mix.", open: "desk"}]},
+    {g: "Sound more like a record I like", steps: [{s: "Session › Match: choose that song, and it suggests moves before effects.", open: "files"}]},
+    {g: "Give it the warmth of a console or tape", steps: [{s: "Console › Desk: Built with Solid state or Class A iron, a little Strip drive, and Tape on the whole mix.", open: "desk"}]},
     {g: "Bring my own tracks in", steps: [{s: "Drop files or a session folder on the room, or Session › Drop or choose sounds.", open: "files"}]},
     {g: "Save my work", steps: [{s: "Ctrl or Cmd and S.", show: "#save"}]},
     {g: "Finish and export the mix", steps: [{s: "Print: UHJ stereo for a release, Binaural for headphones only, Ambisonic to keep a master you can open into surround later.", open: "export"}]},
@@ -239,7 +239,7 @@ export const WORDS = {
     "DI": ["Direct injection: a guitar or bass plugged straight into the desk, no room.", "A humming blue trapdoor that bypasses the air."],
     "Headroom": ["The space between the loudest peak and the point where it clips.", "Analogue has a soft honey cushion above 0 VU; digital has a razor-thin crimson ceiling at 0 dBFS."],
     "Clipping": ["Distortion when a signal goes past the top. Gentle in analogue, ugly in digital.", "The crimson iron ceiling of the digital valley."],
-    "Saturation": ["The warm distortion of tubes, transformers and tape driven a little hot.", "Sacred fire, not a serpent: harmonics that flatter the wave.", "Desk › Strip drive, and Pushed into the desk."],
+    "Saturation": ["The warm distortion of tubes, transformers and tape driven a little hot.", "Sacred fire, not a serpent: harmonics that flatter the wave.", "Console › Desk › Strip drive, and Pushed into the desk."],
     "Room modes": ["Notes that boom or vanish because of a room's size.", "Glowing arches locked between parallel walls."],
     "Comb filtering": ["The hollow, phasey sound when two copies of a sound arrive a little apart.", "Zebra stripes carved across a creature by its own reflection.", "Walls you Build can cause it; move them."],
     "Absorber": ["Soft material that soaks up sound, especially bass.", "Velvet sponges drinking the bass fog.", "Build › Curtain, Foam baffle."],
@@ -306,7 +306,7 @@ export const WORDS = {
     "Punch-in": ["Recording over just one part of a take.", "A glass guillotine swapping a bruised bar for a new one."],
     "Mastering": ["The last polish of a finished mix for release.", "Master jewellers in a hushed observatory."],
     "Solo": ["Hearing one track alone.", "A theatrical beam on one creature while the world goes dark.", "O."],
-    "Tape": ["Magnetic tape: warm, compresses peaks gently, wobbles a little.", "Two spinning reels pulling a ribbon of rust-oxide taffy.", "Desk › Tape."],
+    "Tape": ["Magnetic tape: warm, compresses peaks gently, wobbles a little.", "Two spinning reels pulling a ribbon of rust-oxide taffy.", "Console › Desk › Tape."],
     "Resonance": ["How much a body rings at its own notes.", "", "Body › Made of, How much it rings."],
     "Gain staging": ["Setting each stage's level so the next one gets what it was designed for: not so low it is noisy, not so high it distorts.", "", "Every strip is set for 0 VU (−18 dBFS); Set to 0 VU on the Input."],
     "VU": ["A meter with a heavy needle that reads average loudness, as ears do, rather than peaks.", "", "On every strip's Input; 0 VU is −18 dBFS here."],
@@ -394,6 +394,8 @@ export function installTips(app) {
     const doStep = st => {
         if (st.open) {
             if ((st.open === "sound") && !app.selected && app.scene?.objects?.[0]) {app.select?.(app.scene.objects[0].id)}
+            // the desk lives in Console only now
+            if (st.open === "desk" && !document.body.classList.contains("console")) {app.consoleOnly?.set(true); document.body.classList.add("paneopen")}
             app.open?.(st.open, false)
             if (st.tab) {setTimeout(() => {const b = [...document.querySelectorAll(".row.tabs button")].find(b => textOf(b) === st.tab); b?.click(); setTimeout(() => pulse(".row.tabs"), 50)}, 120)}
         }

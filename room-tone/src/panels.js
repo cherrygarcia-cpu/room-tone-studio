@@ -96,8 +96,8 @@ const panelOf = (app, mode) => {
                 {t: "buttons", opts: [{name: "Flatten the strip", do: () => {o.strip = {...newStrip(), bus: S.bus}; if (app.rack) {app.rack.mode = null}}}]})
         } else if (tab === "Many") {rows.push(...troupeRows(app, o))
         } else if (tab === "Shape") {
-            rows.push({t: "toggle", label: "Every sound in particles", say: "off: every sound is whole again, where it stands", get: () => allSplit(scene), set: v => app.dust(v)}, {t: "toggle", label: "Split it into particles", say: o.swarm ? null : "each speck carries its own slice of pitch and holds its own place", get: () => !!o.swarm, set: v => split(o, v)}, ...swarmRows(app, o))
-            rows.push({t: "buttons", opts: [{name: "Change its picture or name", do: () => app.changeLook()}]})
+            // particles have a tab of their own (Particles, in the top bar)
+            rows.push({t: "buttons", opts: [{name: "Change its picture or name", do: () => app.changeLook()}, {name: o.swarm ? "Its particles…" : "Split it into particles…", do: () => app.open("particles", false)}]})
             rows.push({t: "choice", label: "Shape", icons: 1, get: () => o.shape, set: v => {o.shape = v}, opts: names(SHAPES)},
                 slide("whole", "Whole size", .04, 200, () => meanSize(app.seen(o)), v => scaleTo(o, v), metres, {log: 1, ends: ["a coin", "a mountain"]}),
                 ...["Width", "Height", "Depth"].map((label, i) => slide("s" + i, label, .03, 250, () => o.size[i], v => {o.size[i] = v}, metres, {log: 1})), {t: "buttons", opts: [{name: "Reset size", do: () => putBack(o, "Stretch")}]})
@@ -186,6 +186,16 @@ const panelOf = (app, mode) => {
         return {title: item ? item.type : "Build", say: item ? PROPS[item.type].say : "Walls, rooms and tubes that decide where sound can go.", rows}
     }
     if (mode === "play") {return {title: "Play", say: "An instrument in the air, and the tone it plays with.", rows: playRows(app)}}
+    if (mode === "particles") {
+        const list = scene.objects
+        if (!list.length) {return {title: "Particles", say: "Add a sound first.", rows}}
+        const pick = app.selected ?? list.find(q => q.id === app.lastSound) ?? list[0]
+        rows.push({t: "toggle", label: "Every sound in particles", say: "off: every sound is whole again, where it stands", get: () => allSplit(scene), set: v => app.dust(v)},
+            {t: "choice", label: "Track", get: () => pick.id, set: v => {app.select(v, true); app.paneStale = true}, opts: list.map(q => ({v: q.id, name: `${q.name}${q.swarm ? " ·" : ""}`}))},
+            {t: "toggle", label: `${pick.name} in particles`, say: pick.swarm ? null : "each speck carries its own slice of pitch and holds its own place", get: () => !!pick.swarm, set: v => {split(pick, v); app.paneStale = true}}, ...(pick.swarm ? swarmRows(app, pick) : []))
+        const n = list.filter(q => q.swarm).length
+        return {title: "Particles", say: n ? `${n} of ${list.length} tracks are in particles. Choose a track to set its own.` : "Choose a track and split it, or put every sound in particles at once.", rows}
+    }
     if (mode === "lab") {return {title: "Lab", say: "See what sound does to real things.", rows: app.lab.rows()}}
     if (mode === "match") {return {title: "Match", say: "Bring your mix toward one you like, by moving things first.", rows: matchRows(app)}}
     if (mode === "setups") {
@@ -207,6 +217,8 @@ const panelOf = (app, mode) => {
             {t: "read", label: "state", get: () => app.unsaved ? app.kept === null ? "Not saved to a file, and this browser is not keeping a copy. Save before you leave." : "Changes are not in a file yet. This browser is keeping a safety copy." : app.file ? `Everything is in ${app.file.name}.` : "Nothing new to save."})
         if (app.hasLast) {rows.push({t: "card", name: "Bring back the last session", say: "what was open and unsaved before this one", do: () => app.bringBack()})}
         for (const r of app.recents) {rows.push({t: "card", name: r.name, say: `opened or saved ${ago(r.at)}`, do: () => app.openRecent(r.handle)})}
+        // matching a mix you like is part of the session
+        rows.push({t: "note", text: "Match: bring your mix toward one you like, by moving things first."}, ...matchRows(app))
         rows.push({t: "file", label: "Drop or choose sounds, or a project", say: "WAV, MP3, FLAC, OGG, a zip of stems, .dawproject, a .mogg multitrack, openDAW .od and .odb, or a saved .room"}, {t: "file", folder: 1, label: "Choose a session folder", say: "REAPER, Logic or Pro Tools: the whole folder, so the recordings come too. You can also drop it on the room"}, {t: "note", text: "REAPER comes in with its edits, fades, levels and pans. Logic and Pro Tools keep their edits in closed formats: their recordings come in at the times stamped in them. For Pro Tools edits, first use File, Export, Session Info as Text and save it in the folder. For Logic edits, use File, Export, All Tracks as Audio Files."}, {t: "buttons", opts: [{name: app.recording ? "Stop recording" : "Record in the booth", on: app.recording, do: () => app.recordVoice()}]},
             {t: "buttons", opts: [{name: "Empty the room", do: () => app.clear()}]}, {t: "note", text: "openDAW projects are played by openDAW's own engine, one channel at a time, and each channel arrives as its own sound. A bare .od file holds no samples, so export a bundle (.odb) when the song uses any."},
             {t: "note", text: "A song to play with, from the album Everything is Free by Software-Entwicklungskit, given to the public domain (CC0), so anything you make from it is yours."}, ...songCards(app),
