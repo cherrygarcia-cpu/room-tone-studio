@@ -32,7 +32,7 @@ button:hover{background:#546b76}button[aria-pressed=true]{background:var(--ink);
 </style>
 <nav id="bar" aria-label="Studio"><h1>EARLIFTER</h1>
 <button type="button" data-m="sound">Sound</button><button type="button" data-m="play">Play</button><button type="button" data-m="way">Build</button><button type="button" data-m="setups">Setups</button><button type="button" data-m="effects">Effects</button><button type="button" data-m="files">Session</button><button type="button" data-m="export">Print</button>
-<button type="button" id="dust" aria-pressed="false" title="P. Particles: every sound at once, or each track's own. Shift P puts every sound into particles and back"></button><span class="gap"></span><button type="button" id="save" title="Ctrl or Cmd S. Add Shift to save as a new file"></button><button type="button" id="saveas" title="Ctrl or Cmd, Shift and S. Keeps this one and carries on in a new file"></button><button type="button" id="undo" aria-label="Undo"></button><button type="button" id="viewbtn"></button><button type="button" id="centrebtn" title="Home. Back to the chair, looking straight ahead at the middle of the mix"></button><button type="button" id="vr2" hidden>Headset</button><button type="button" id="ar2" hidden>My room</button></nav>
+<button type="button" id="dust" aria-pressed="false" title="P. Particles: every sound at once, or each track's own. Shift P puts every sound into particles and back"></button><span class="gap"></span><button type="button" id="newsession" title="A new, empty session. What is open and unsaved is kept a step back: Session › Bring back the last session"></button><button type="button" id="save" title="Ctrl or Cmd S. Add Shift to save as a new file"></button><button type="button" id="saveas" title="Ctrl or Cmd, Shift and S. Keeps this one and carries on in a new file"></button><button type="button" id="undo" aria-label="Undo"></button><button type="button" id="viewbtn"></button><button type="button" id="centrebtn" title="Home. Back to the chair, looking straight ahead at the middle of the mix"></button><button type="button" id="vr2" hidden>Headset</button><button type="button" id="ar2" hidden>My room</button></nav>
 <div id="list" aria-label="Sounds"></div>
 
 <style>
@@ -44473,7 +44473,7 @@ void main() {
         { t: "text", label: "Name", get: () => app.title, set: (v) => {
           app.title = v || "Untitled";
         } },
-        { t: "buttons", opts: [{ name: "Save", do: () => app.saveSession() }, { name: "Save as", do: () => app.saveSession(true) }, { name: "Open", do: () => app.openPicker() }] },
+        { t: "buttons", opts: [{ name: "New session", do: () => app.newSession() }, { name: "Save", do: () => app.saveSession() }, { name: "Save as", do: () => app.saveSession(true) }, { name: "Open", do: () => app.openPicker() }] },
         { t: "read", label: "state", get: () => app.unsaved ? app.kept === null ? "Not saved to a file, and this browser is not keeping a copy. Save before you leave." : "Changes are not in a file yet. This browser is keeping a safety copy." : app.file ? `Everything is in ${app.file.name}.` : "Nothing new to save." }
       );
       if (app.hasLast) {
@@ -58545,6 +58545,41 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
         return { ...newObject(o.name), ...o, track, clips };
       }) };
     }
+    // a new, empty session: no sounds, nothing built, the clean open ground. What was open and unsaved goes one step back
+    // first, so Session › Bring back the last session fetches it again.
+    async newSession() {
+      if (this.ready && this.scene.objects.length) {
+        try {
+          await this.keepNow();
+          await this.shelf.turn();
+          this.hasLast = true;
+        } catch (_) {
+          if (!await this.setAside()) {
+            return;
+          }
+        }
+      }
+      const was = this.isPlaying;
+      this.play(false);
+      this.dropAll();
+      this.scene = newScene();
+      this.isDemo = false;
+      this.seconds = 0.1;
+      this.title = "Untitled";
+      this.file = null;
+      this.selectedId = null;
+      this.also?.clear();
+      this.past = [];
+      this.seek(0);
+      this.settled();
+      this.changeSpace?.();
+      this.touch(true);
+      this.paneStale = true;
+      this.say(this.hasLast ? "A new session. What was open is kept: Session › Bring back the last session fetches it." : "A new session: drop sounds in, or choose them in Session.");
+      if (was) {
+        this.play(false);
+      }
+    }
     async clear() {
       if (!await this.setAside()) {
         return;
@@ -61287,6 +61322,10 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
       };
       put3("save", "Save", "Save");
       $3("save").onclick = () => this.saveSession();
+      if ($3("newsession")) {
+        $3("newsession").innerHTML = "<span>New</span>";
+        $3("newsession").onclick = () => this.newSession();
+      }
       $3("saveas").innerHTML = "<span>Save as</span>";
       $3("saveas").onclick = () => this.saveSession(true);
       document.addEventListener("visibilitychange", () => {

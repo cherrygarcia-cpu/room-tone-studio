@@ -257,7 +257,7 @@ const panelOf = (app, mode) => {
     if (mode === "files") {
         const ago = at => {const m = (Date.now() - at) / 60000; return m < 2 ? "just now" : m < 60 ? `${Math.round(m)} minutes ago` : m < 1440 ? `${Math.round(m / 60)} hours ago` : `${Math.round(m / 1440)} days ago`}
         rows.push({t: "text", label: "Name", get: () => app.title, set: v => {app.title = v || "Untitled"}},
-            {t: "buttons", opts: [{name: "Save", do: () => app.saveSession()}, {name: "Save as", do: () => app.saveSession(true)}, {name: "Open", do: () => app.openPicker()}]},
+            {t: "buttons", opts: [{name: "New session", do: () => app.newSession()}, {name: "Save", do: () => app.saveSession()}, {name: "Save as", do: () => app.saveSession(true)}, {name: "Open", do: () => app.openPicker()}]},
             {t: "read", label: "state", get: () => app.unsaved ? app.kept === null ? "Not saved to a file, and this browser is not keeping a copy. Save before you leave." : "Changes are not in a file yet. This browser is keeping a safety copy." : app.file ? `Everything is in ${app.file.name}.` : "Nothing new to save."})
         if (app.hasLast) {rows.push({t: "card", name: "Bring back the last session", say: "what was open and unsaved before this one", do: () => app.bringBack()})}
         for (const r of app.recents) {rows.push({t: "card", name: r.name, say: `opened or saved ${ago(r.at)}`, do: () => app.openRecent(r.handle)})}

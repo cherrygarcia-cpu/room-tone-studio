@@ -454,6 +454,18 @@ class App {
             return {...newObject(o.name), ...o, track, clips}
         })}
     }
+    // a new, empty session: no sounds, nothing built, the clean open ground. What was open and unsaved goes one step back
+    // first, so Session › Bring back the last session fetches it again.
+    async newSession() {
+        // the session that is open, saved or not, is kept a step back, so it can always be fetched again
+        if (this.ready && this.scene.objects.length) {
+            try {await this.keepNow(); await this.shelf.turn(); this.hasLast = true} catch (_) {if (!(await this.setAside())) {return}}
+        }
+        const was = this.isPlaying; this.play(false); this.dropAll(); this.scene = newScene(); this.isDemo = false; this.seconds = .1; this.title = "Untitled"; this.file = null
+        this.selectedId = null; this.also?.clear(); this.past = []; this.seek(0); this.settled(); this.changeSpace?.(); this.touch(true); this.paneStale = true
+        this.say(this.hasLast ? "A new session. What was open is kept: Session › Bring back the last session fetches it." : "A new session: drop sounds in, or choose them in Session.")
+        if (was) {this.play(false)}
+    }
     async clear() {if (!(await this.setAside())) {return} this.play(false); this.dropAll(); this.scene.props = []; this.title = "Untitled"; this.file = null; this.settled(); this.touch(true)}
 
     // ---------------------------------------------------------------- keeping it
@@ -1136,7 +1148,7 @@ class App {
     }
     bindPage() {
         const put = (id, name, label = "") => {$(id).innerHTML = icon(name) + (label ? `<span>${label}</span>` : "")}
-        put("save", "Save", "Save"); $("save").onclick = () => this.saveSession(); $("saveas").innerHTML = "<span>Save as</span>"; $("saveas").onclick = () => this.saveSession(true); document.addEventListener("visibilitychange", () => {if (document.hidden) {this.keepNow().catch(() => {})}}); addEventListener("beforeunload", e => {if (this.unsaved && !this.isDemo && this.kept === null) {e.preventDefault()}}); put("home", "Start"); put("centrebtn", "Chair", "Centre me"); $("centrebtn").onclick = () => this.centreView(); put("play", "Play"); put("loop", "Loop"); put("undo", "Undo"); put("viewbtn", "Above", "From above")
+        put("save", "Save", "Save"); $("save").onclick = () => this.saveSession(); if ($("newsession")) {$("newsession").innerHTML = "<span>New</span>"; $("newsession").onclick = () => this.newSession()} $("saveas").innerHTML = "<span>Save as</span>"; $("saveas").onclick = () => this.saveSession(true); document.addEventListener("visibilitychange", () => {if (document.hidden) {this.keepNow().catch(() => {})}}); addEventListener("beforeunload", e => {if (this.unsaved && !this.isDemo && this.kept === null) {e.preventDefault()}}); put("home", "Start"); put("centrebtn", "Chair", "Centre me"); $("centrebtn").onclick = () => this.centreView(); put("play", "Play"); put("loop", "Loop"); put("undo", "Undo"); put("viewbtn", "Above", "From above")
         $("home").onclick = () => this.seek(0); $("play").onclick = () => this.play(); $("loop").onclick = () => this.toggleLoop(); $("undo").onclick = () => this.undo(); $("viewbtn").onclick = () => this.setView(this.view === "seat" ? "above" : "seat")
         $("scrub").oninput = e => {this.scrubbing = true; this.seek(e.target.value / 1000 * this.seconds)}; $("scrub").onchange = () => {this.scrubbing = false}
         $("vol").oninput = e => {if (this.sound.volume) {this.sound.volume.gain.value = Math.pow(e.target.value / 100, 2) * 2}}
