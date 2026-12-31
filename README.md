@@ -41,9 +41,12 @@ The first time the room joins a session it sets the main output to third-order a
 - **On the master,** every plug-in shows Mastering readouts in place of the room picture: loudness over the whole song and the last 3 seconds, true peak, punch (peak to loudness), gain reduction, K-14 and mono safety, each with its target, a good/fix mark and what to do. Its knobs explain themselves with mastering numbers.
 - Each track's lane in the edit window looks like a track on tape, with a splice mark where each clip begins and ends.
 - **Window › Loudness, K-14 and Correlation**: the loudness readings, with a K-14 meter and a correlation meter read from what you hear (the UHJ fold of the Ambisonics mix).
+- **The Mix window is a console.** Every strip has a CONSOLE section: EQ and filters (insert H, its curve drawn on the strip), dynamics (insert I: leveller, FET or VCA, with an amber bar for how far it is turning the sound down) and tape (insert J: drag sideways to push it). Click a part to open it as hardware; an empty part fills itself with a flat EQ, a gentle leveller or lightly pushed tape. The master's section adds K-14 and correlation. The DESK bar over the strips has *Strip on every track*, *Tape on buses and master*, *Set every track to 0 VU* (the Gain Staging window opens to show what moved) and *Console only*. Shift-click a fader to gang it; moving any ganged fader moves them all, in one Undo step. Strips have brushed-metal faceplates, ridged fader caps and walnut end cheeks. View › Mix Window › *Console Strip* and *Tape Reel* turn the section and the reel on and off.
 - The room's channel strips, desk drive, bus tape, master section and master tape go to SoundCraft's own plug-ins in insert slots 8 to 10 of each track (and of the master), so the Mac's sound follows them. Leave those three slots to the room.
 
 ## Console only
+
+In the recording window, **Window › Console Only** (or the button on the DESK bar) brings the Mix window forward with only the console strips, pans and faders, and the multitrack running on a reel above them: a lane per track past the head, the reels turning, a counter in hours, minutes and seconds. Drag the tape to scrub.
 
 In the room, **Console** (or K) shows just the mixing board, with the whole multitrack running on a reel of tape above it. Each lane has M (mute), S (solo) and G (gang). Shift-click a fader to gang it: moving any ganged fader moves them all together. Drag the tape to move through the song.
 

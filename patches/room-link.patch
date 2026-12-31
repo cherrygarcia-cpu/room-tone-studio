@@ -1893,10 +1893,10 @@ index 99eae3e..02c036a 100644
  
 diff --git a/crates/ui-egui/examples/hardware_shots.rs b/crates/ui-egui/examples/hardware_shots.rs
 new file mode 100644
-index 0000000..852d2ff
+index 0000000..82c8d9c
 --- /dev/null
 +++ b/crates/ui-egui/examples/hardware_shots.rs
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,196 @@
 +//! Pictures of every built-in plug-in drawn as hardware, one PNG each, rendered offscreen.
 +//!
 +//! `cargo run -p soundcraft-ui-egui --example hardware_shots -- OUT_DIR`
@@ -1973,6 +1973,44 @@ index 0000000..852d2ff
 +        Err(e) => eprintln!("render failed: {e}"),
 +    };
 +    shoot(&mut harness, format!("{dir}/edit-window.png"));
++    // the console in the Mix window: strips with EQ, dynamics and tape, two faders ganged, Console Only with the reel
++    {
++        let app = harness.state_mut();
++        let tracks: Vec<(u64, soundcraft_model::TrackKind, String)> =
++            app.engine.session().tracks.iter().map(|t| (t.id.0, t.kind, t.name.clone())).collect();
++        for (n, (id, kind, _)) in tracks.iter().enumerate() {
++            use soundcraft_model::TrackKind as K;
++            if matches!(kind, K::Audio | K::Instrument | K::Aux) {
++                let lift = [3.0, -4.0, 2.0, 5.0, -2.0][n % 5];
++                let _ = app.engine.execute("mix.insert", &serde_json::json!({"track": id, "slot": 7, "plugin": "eq_7band", "params": {"hpf_on": 1, "hpf_freq": 90, "mid_gain": lift, "high_shelf_gain": -lift * 0.6}}));
++                if n % 2 == 0 {
++                    let _ = app.engine.execute("mix.insert", &serde_json::json!({"track": id, "slot": 8, "plugin": "compressor", "params": {"threshold": -18, "ratio": 2, "attack": 10, "release": 450, "knee": 10}}));
++                }
++            }
++            if matches!(kind, K::Aux | K::Master) {
++                let _ = app
++                    .engine
++                    .execute("mix.insert", &serde_json::json!({"track": id, "slot": 9, "plugin": "saturator", "params": {"drive": 6, "mix": 100}}));
++            }
++        }
++        let audio: Vec<u64> = tracks.iter().filter(|t| t.1 == soundcraft_model::TrackKind::Audio).map(|t| t.0).take(2).collect();
++        let _ = app.run("mix.gang_faders", serde_json::json!({"tracks": audio}));
++        let _ = app.run("window.console_only", serde_json::json!({"value": true}));
++        let sr = app.engine.session().sample_rate.hz() as i64;
++        let _ = app.engine.execute("transport.locate", &serde_json::json!({"at": sr * 6}));
++    }
++    for _ in 0..30 {
++        step(&mut harness);
++    }
++    shoot(&mut harness, format!("{dir}/mix-console.png"));
++    {
++        let app = harness.state_mut();
++        let _ = app.run("window.console_only", serde_json::json!({"value": false}));
++        let _ = app.run("window.edit", serde_json::json!({}));
++    }
++    if std::env::var_os("ONLY_MIX").is_some() {
++        return;
++    }
 +    // takes: two more passes on the bass, shown as lanes, one rated, part of the first used
 +    {
 +        let app = harness.state_mut();
@@ -1995,7 +2033,10 @@ index 0000000..852d2ff
 +        let app = harness.state_mut();
 +        let _ = app.engine.execute("track.view", &serde_json::json!({"tracks": [], "view": "waveform"}));
 +        if let Some(m) = app.engine.session().tracks.iter().find(|t| t.kind == soundcraft_model::TrackKind::Master).map(|t| t.id) {
-+            let _ = app.engine.execute("mix.insert", &serde_json::json!({"track": m.0, "slot": 0, "plugin": "maximizer", "params": {"threshold": -4, "ceiling": -1}}));
++            let _ = app.engine.execute(
++                "mix.insert",
++                &serde_json::json!({"track": m.0, "slot": 0, "plugin": "maximizer", "params": {"threshold": -4, "ceiling": -1}}),
++            );
 +            app.ui.plugin_windows = vec![(m, 0)];
 +        }
 +    }
@@ -2066,10 +2107,10 @@ index 815c45a..ed7916b 100644
          Some(Gesture::Block(drag)) => super::folder_block::release(app, &drag),
          Some(Gesture::Fade { clip, fade_in, to, .. }) => {
 diff --git a/crates/ui-egui/src/edit_window/header.rs b/crates/ui-egui/src/edit_window/header.rs
-index 90a590f..f626c1d 100644
+index 90a590f..7a43ed5 100644
 --- a/crates/ui-egui/src/edit_window/header.rs
 +++ b/crates/ui-egui/src/edit_window/header.rs
-@@ -397,9 +397,29 @@ fn view_selector(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect, ins
+@@ -397,9 +397,36 @@ fn view_selector(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect, ins
      let view_min_h = if is_master { 37.0 } else { 58.0 };
      // A basic folder has no clips and no audio path yet: no view to pick.
      if h >= view_min_h && track.kind != TrackKind::BasicFolder {
@@ -2085,7 +2126,14 @@ index 90a590f..f626c1d 100644
 +            let label = if takes > 1 { crate::localized_format!("Takes {n}", n = takes) } else { crate::localization::text("Takes").to_owned() };
 +            ui.painter().text(r.center(), Align2::CENTER_CENTER, &label, regular(9.5), if showing { t.text_on(t.accent) } else { t.text });
 +            show_focus(ui.painter(), r, &resp);
-+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, showing, crate::localized_format!("{label}: show the takes of {track} as lanes", label = label, track = track.name)));
++            resp.widget_info(|| {
++                egui::WidgetInfo::selected(
++                    egui::Role::CheckBox,
++                    true,
++                    showing,
++                    crate::localized_format!("{label}: show the takes of {track} as lanes", label = label, track = track.name),
++                )
++            });
 +            let clicked = resp.clicked();
 +            resp.on_hover_text(crate::localization::text("Show or hide this track's takes, one lane each, under what plays"));
 +            if clicked {
@@ -2101,18 +2149,19 @@ index 90a590f..f626c1d 100644
              crate::localization::text(&view_label(track, &track.view)),
              t.text,
 diff --git a/crates/ui-egui/src/edit_window/tracks.rs b/crates/ui-egui/src/edit_window/tracks.rs
-index d5e53e9..a52561e 100644
+index d5e53e9..9e12388 100644
 --- a/crates/ui-egui/src/edit_window/tracks.rs
 +++ b/crates/ui-egui/src/edit_window/tracks.rs
-@@ -10,6 +10,7 @@ use super::track_markers::{marker_lane, marker_lane_height};
+@@ -9,7 +9,7 @@ use super::layout::{Column, LANE_H, STRIP_W, is_insert_column, lane_rect, sample
+ use super::track_markers::{marker_lane, marker_lane_height};
  use super::{
      Align2, AutoParam, Clip, Gesture, Pos2, Range, Rect, Sense, Session, SoundApp, Stroke, Tokens, Tool, Track, TrackHeight, TrackId, TrackKind, Ui,
-     json, ops, pos2, regular, rgb, vec2,
-+    bold,
+-    json, ops, pos2, regular, rgb, vec2,
++    bold, json, ops, pos2, regular, rgb, vec2,
  };
  use soundcraft_model::TrackPlugins;
  
-@@ -384,6 +385,7 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
+@@ -384,6 +384,7 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
      ui.painter().vline(tl.min.x - 0.5, row.y_range(), Stroke::new(1.0, t.border));
      let painter = ui.painter().with_clip_rect(bounds);
      painter.rect_filled(lane, 0.0, lane_bg);
@@ -2120,23 +2169,30 @@ index d5e53e9..a52561e 100644
      let s = app.engine.session_arc();
      // Shown grid lines go over the clips; otherwise the bar lines stay behind them.
      if !s.edit.grid_lines {
-@@ -449,6 +451,9 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
+@@ -449,6 +450,15 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
      draw_live_take(app, &painter, &s, track, tl, lane);
      draw_live_midi_take(app, &painter, &s, track, tl, lane);
      crate::video_track::draw_lane(app, &painter, &s, &drawn, tl, lane);
 +    // over the clips: the tape's edges, its grain, and a splice where each clip begins and ends
-+    let cuts: Vec<f32> = drawn.iter().flat_map(|c| { let r = clip_rect(&s, tl, lane, c); [r.left(), r.right()] }).collect();
++    let cuts: Vec<f32> = drawn
++        .iter()
++        .flat_map(|c| {
++            let r = clip_rect(&s, tl, lane, c);
++            [r.left(), r.right()]
++        })
++        .collect();
 +    paint_tape_over(&painter, lane, &cuts);
      // A clip drag draws the clips it carries where the drop will leave them, waveform included,
      // see-through over everything the lane drew for the clips as they are now, video thumbnails
      // too. A video clip's preview is its body only.
-@@ -575,6 +580,38 @@ fn draw_selection_veil(painter: &egui::Painter, t: &Tokens, lane: Rect, (x0, x1)
+@@ -575,6 +585,42 @@ fn draw_selection_veil(painter: &egui::Painter, t: &Tokens, lane: Rect, (x0, x1)
  }
  
  /// Alternate playlists as lanes under the main one; dragging across one, or clicking a clip, promotes that part (comping).
 +/// The colour of take `i`: each take keeps its own, and so do the pieces of it that play.
 +fn take_color(i: usize) -> egui::Color32 {
-+    const C: [[u8; 3]; 8] = [[232, 168, 76], [110, 180, 226], [196, 120, 214], [120, 206, 140], [236, 112, 96], [226, 210, 104], [120, 150, 236], [230, 140, 180]];
++    const C: [[u8; 3]; 8] =
++        [[232, 168, 76], [110, 180, 226], [196, 120, 214], [120, 206, 140], [236, 112, 96], [226, 210, 104], [120, 150, 236], [230, 140, 180]];
 +    let [r, g, b] = C[i % C.len()];
 +    egui::Color32::from_rgb(r, g, b)
 +}
@@ -2148,7 +2204,10 @@ index d5e53e9..a52561e 100644
 +    track.playlists.iter().enumerate().filter(|(i, _)| *i != track.active_playlist).find_map(|(i, pl)| {
 +        pl.clips
 +            .iter()
-+            .any(|t| matches!(&t.content, soundcraft_model::ClipContent::Audio { source: s2, offset: o2 } if s2 == source && t.start - *o2 == align) && t.range().overlaps(&c.range()))
++            .any(|t| {
++                matches!(&t.content, soundcraft_model::ClipContent::Audio { source: s2, offset: o2 } if s2 == source && t.start - *o2 == align)
++                    && t.range().overlaps(&c.range())
++            })
 +            .then_some(i)
 +    })
 +}
@@ -2169,7 +2228,7 @@ index d5e53e9..a52561e 100644
  fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, main_h: f32, tl: Rect) {
      let t = Tokens::current();
      let s = app.engine.session_arc();
-@@ -584,23 +621,85 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
+@@ -584,23 +630,119 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
          Some(Gesture::Comp { track: from, playlist, to: Some(_), .. }) if from == track.id => Some(playlist),
          _ => None,
      };
@@ -2188,7 +2247,11 @@ index d5e53e9..a52561e 100644
 +                p.rect_filled(Rect::from_min_max(pos2(r.left(), main.top() + 1.0), pos2(r.right(), main.top() + 5.0)), 0.0, take_color(i));
 +            }
          }
-+        let tag = if listening.is_some() { crate::localization::text("LISTENING: BACK RETURNS TO THE TAKE THAT PLAYED") } else { crate::localization::text("PLAYS") };
++        let tag = if listening.is_some() {
++            crate::localization::text("LISTENING: BACK RETURNS TO THE TAKE THAT PLAYED")
++        } else {
++            crate::localization::text("PLAYS")
++        };
 +        let g = p.layout_no_wrap(tag.to_owned(), bold(10.0), egui::Color32::from_gray(20));
 +        let r = Rect::from_min_size(pos2(main.left() + 4.0, main.top() + 7.0), g.size() + vec2(10.0, 4.0));
 +        p.rect_filled(r, 3.0, if listening.is_some() { take_color(track.active_playlist) } else { egui::Color32::from_rgb(232, 222, 196) });
@@ -2212,7 +2275,13 @@ index d5e53e9..a52561e 100644
 +        let ink = take_color(i);
 +        ui.painter().rect_filled(Rect::from_min_max(head.min, pos2(head.min.x + 3.0, head.max.y)), 0.0, ink);
 +        let name = soundcraft_engine::cmd::take_name(&pl.name);
-+        ui.painter().text(pos2(head.min.x + 8.0, head.max.y - 3.0), Align2::LEFT_BOTTOM, format!("{} {number}", crate::localization::text("Take")), bold(11.0), ink);
++        ui.painter().text(
++            pos2(head.min.x + 8.0, head.max.y - 3.0),
++            Align2::LEFT_BOTTOM,
++            format!("{} {number}", crate::localization::text("Take")),
++            bold(11.0),
++            ink,
++        );
 +        ui.painter().text(pos2(head.min.x + 8.0, head.max.y - 16.0), Align2::LEFT_BOTTOM, name, regular(9.0), t.text_dim);
 +        let lefts = [18.0, 34.0, 52.0];
 +        let key = |k: usize, _w: f32| {
@@ -2223,7 +2292,9 @@ index d5e53e9..a52561e 100644
 +            let resp = ui.interact(r, ui.scope_id().with((salt, track.id.0, i)), Sense::click());
 +            ui.painter().rect_filled(r, 3.0, if on { ink } else { crate::widgets::shade(t.playlist_lane, if resp.hovered() { 0.25 } else { 0.12 }) });
 +            ui.painter().text(r.center(), Align2::CENTER_CENTER, label, bold(9.5), if on { egui::Color32::from_gray(20) } else { t.text });
-+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{tip}, {}", crate::localized_format!("Take {n}", n = number))));
++            resp.widget_info(|| {
++                egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{tip}, {}", crate::localized_format!("Take {n}", n = number)))
++            });
 +            let clicked = resp.clicked();
 +            resp.on_hover_text(tip);
 +            clicked
@@ -2231,11 +2302,25 @@ index d5e53e9..a52561e 100644
 +        if small(ui, key(0, 18.0), "×", false, "take_del", crate::localization::text("Delete this take")) {
 +            act = Some(("delete", i));
 +        }
-+        if small(ui, key(1, 34.0), crate::localization::text("Use"), false, "take_use", crate::localization::text("Put the selection from this take, or all of it, into what plays")) {
++        if small(
++            ui,
++            key(1, 34.0),
++            crate::localization::text("Use"),
++            false,
++            "take_use",
++            crate::localization::text("Put the selection from this take, or all of it, into what plays"),
++        ) {
 +            act = Some(("use", i));
 +        }
 +        let on = listening == Some(i);
-+        if small(ui, key(2, 52.0), if on { crate::localization::text("■ Back") } else { crate::localization::text("▶ Listen") }, on, "take_listen", crate::localization::text("Hear this take in place of what plays; press again to go back")) {
++        if small(
++            ui,
++            key(2, 52.0),
++            if on { crate::localization::text("■ Back") } else { crate::localization::text("▶ Listen") },
++            on,
++            "take_listen",
++            crate::localization::text("Hear this take in place of what plays; press again to go back"),
++        ) {
 +            act = Some(("listen", i));
 +        }
 +        // stars, under the buttons
@@ -2243,8 +2328,16 @@ index d5e53e9..a52561e 100644
 +        for k in 0..5 {
 +            let r = Rect::from_min_size(pos2(head.max.x - 4.0 - (5 - k) as f32 * 12.0, head.max.y - 15.0), vec2(11.0, 12.0));
 +            let resp = ui.interact(r, ui.scope_id().with(("take_star", track.id.0, i, k)), Sense::click());
-+            ui.painter().text(r.center(), Align2::CENTER_CENTER, if k < stars { "★" } else { "☆" }, regular(11.0), if k < stars { ink } else { t.text_dim });
-+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::localized_format!("{n} stars for take {t}", n = k + 1, t = number)));
++            ui.painter().text(
++                r.center(),
++                Align2::CENTER_CENTER,
++                if k < stars { "★" } else { "☆" },
++                regular(11.0),
++                if k < stars { ink } else { t.text_dim },
++            );
++            resp.widget_info(|| {
++                egui::WidgetInfo::labeled(egui::Role::Button, true, crate::localized_format!("{n} stars for take {t}", n = k + 1, t = number))
++            });
 +            if resp.clicked() {
 +                let to = if stars == k + 1 { 0 } else { k + 1 };
 +                let _ = app.run("track.playlist_rate", json!({"track": track.id.0, "index": i, "stars": to}));
@@ -2261,7 +2354,7 @@ index d5e53e9..a52561e 100644
          let other = source.is_some_and(|from| from != i);
          let span = selection_span(app, &s, track, tl, lane).filter(|_| !other);
          if let Some(span) = span {
-@@ -623,12 +722,23 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
+@@ -623,12 +765,36 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
              draw_clip(&clip_lane, c, cut_of(c), other);
              super::clips::describe_settled_clip(&clip_lane, ui, clip_list, Some(&pl.name), c);
          }
@@ -2272,10 +2365,23 @@ index d5e53e9..a52561e 100644
 +                painter.rect_stroke(r.shrink(1.0), 2.0, Stroke::new(2.0, ink), egui::StrokeKind::Inside);
 +            }
 +        }
-+        let cuts: Vec<f32> = pl.clips.iter().flat_map(|c| { let r = clip_rect(&s, tl, lane, c); [r.left(), r.right()] }).collect();
++        let cuts: Vec<f32> = pl
++            .clips
++            .iter()
++            .flat_map(|c| {
++                let r = clip_rect(&s, tl, lane, c);
++                [r.left(), r.right()]
++            })
++            .collect();
 +        paint_tape_over(&painter, lane, &cuts);
 +        // the take number in grease pencil, big, at the start of the visible tape
-+        painter.text(pos2(lane.left() + 8.0, lane.center().y), Align2::LEFT_CENTER, format!("{number}"), egui::FontId::new((LANE_H * 0.7).max(12.0), egui::FontFamily::Proportional), egui::Color32::from_rgba_unmultiplied(243, 234, 214, 70));
++        painter.text(
++            pos2(lane.left() + 8.0, lane.center().y),
++            Align2::LEFT_CENTER,
++            format!("{number}"),
++            egui::FontId::new((LANE_H * 0.7).max(12.0), egui::FontFamily::Proportional),
++            egui::Color32::from_rgba_unmultiplied(243, 234, 214, 70),
++        );
          if let Some(span) = span {
              draw_selection_edge(&painter, &t, lane, span);
          }
@@ -2286,7 +2392,7 @@ index d5e53e9..a52561e 100644
              egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name)
          });
          if resp.has_focus() {
-@@ -637,6 +747,16 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
+@@ -637,6 +803,16 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
          if drags && resp.hovered() {
              ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
          }
@@ -2303,7 +2409,7 @@ index d5e53e9..a52561e 100644
          if drags
              && resp.drag_started_by(egui::PointerButton::Primary)
              && let Some(p) = ui.input(|i| i.pointer.press_origin())
-@@ -646,20 +766,18 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
+@@ -646,20 +822,18 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
              app.gesture = Some(Gesture::Comp { track: track.id, main, playlist: i, clips, from_x: Some(p.x), from, anchor, to: None });
          }
          if resp.clicked() {
@@ -2332,7 +2438,7 @@ index d5e53e9..a52561e 100644
          }
          resp.ctx.accesskit_node_builder(resp.id, |node| node.set_description(hints.join(". ")));
          resp.on_hover_ui(|ui| {
-@@ -669,6 +787,38 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
+@@ -669,6 +843,38 @@ fn playlist_lanes(app: &mut SoundApp, ui: &mut Ui, track: &Track, row: Rect, mai
          });
          y += LANE_H;
      }
@@ -2371,7 +2477,7 @@ index d5e53e9..a52561e 100644
  }
  
  /// The name of `track`'s view `v`.
-@@ -982,3 +1132,48 @@ pub(crate) fn track_context_menu_among(app: &mut SoundApp, ui: &mut Ui, id: Trac
+@@ -982,3 +1188,51 @@ pub(crate) fn track_context_menu_among(app: &mut SoundApp, ui: &mut Ui, id: Trac
          }
      });
  }
@@ -2406,7 +2512,10 @@ index d5e53e9..a52561e 100644
 +    for &x in cuts {
 +        if x > lane.left() + 1.0 && x < lane.right() - 1.0 {
 +            let h = inner.height();
-+            painter.line_segment([pos2(x - h * 0.12, inner.bottom()), pos2(x + h * 0.12, inner.top())], Stroke::new(1.2, Color32::from_rgba_unmultiplied(240, 232, 214, 120)));
++            painter.line_segment(
++                [pos2(x - h * 0.12, inner.bottom()), pos2(x + h * 0.12, inner.top())],
++                Stroke::new(1.2, Color32::from_rgba_unmultiplied(240, 232, 214, 120)),
++            );
 +        }
 +    }
 +    // grain: fixed to the lane's own coordinates, so it does not crawl as you scroll
@@ -2422,10 +2531,10 @@ index d5e53e9..a52561e 100644
 +}
 diff --git a/crates/ui-egui/src/guide.rs b/crates/ui-egui/src/guide.rs
 new file mode 100644
-index 0000000..ca5ef11
+index 0000000..fd8dffb
 --- /dev/null
 +++ b/crates/ui-egui/src/guide.rs
-@@ -0,0 +1,500 @@
+@@ -0,0 +1,899 @@
 +//! The guide: what every built-in plug-in and AudioSuite process is for, in plain words, what each common knob does, and
 +//! "How do I…" goals that lead to a mix. Window > Guide (Cmd+Shift+H) opens it; Tips in it switches the longer hover tips on
 +//! the knobs and parameter names on or off. The words are our own.
@@ -2462,43 +2571,241 @@ index 0000000..ca5ef11
 +
 +/// Every built-in plug-in, in the order a console strip would use them.
 +pub const UNITS: &[Unit] = &[
-+    u("trim", "Trim", "Level", "Turns a track up or down before anything else.", "Set the loud parts around -18 dBFS on the meter, so every plug-in after it works at its sweet spot."),
++    u(
++        "trim",
++        "Trim",
++        "Level",
++        "Turns a track up or down before anything else.",
++        "Set the loud parts around -18 dBFS on the meter, so every plug-in after it works at its sweet spot.",
++    ),
 +    u("gain", "Gain", "Level", "A plain volume change, anywhere in the chain.", "Use it to match levels when you compare a plug-in on and off."),
-+    u("channel_strip", "Channel strip", "Strip", "A console's strip in one: input, gate, compressor, a three-band EQ with a high pass, and output.", "High pass at 80 Hz on anything that is not bass or kick, a little compression, then shape the tone."),
-+    u("eq_7band", "Seven-band EQ", "Tone", "Cuts and lifts parts of the frequency range, from rumble to air, with cut filters at both ends.", "Cut before you boost. Sweep a narrow boost to find what sounds bad, then cut it a little."),
++    u(
++        "channel_strip",
++        "Channel strip",
++        "Strip",
++        "A console's strip in one: input, gate, compressor, a three-band EQ with a high pass, and output.",
++        "High pass at 80 Hz on anything that is not bass or kick, a little compression, then shape the tone.",
++    ),
++    u(
++        "eq_7band",
++        "Seven-band EQ",
++        "Tone",
++        "Cuts and lifts parts of the frequency range, from rumble to air, with cut filters at both ends.",
++        "Cut before you boost. Sweep a narrow boost to find what sounds bad, then cut it a little.",
++    ),
 +    u("eq_1band", "One-band EQ", "Tone", "One filter or bell, for a single fix.", "Good for one notch on a ring, or one high pass."),
-+    u("cleanq", "Clean EQ", "Tone", "A detailed EQ with up to 24 bands, each with its own place in the stereo field and its own dynamics.", "Start with a high pass and one or two broad moves; add bands only for problems you can hear."),
-+    u("compressor", "Compressor", "Dynamics", "Turns the loud parts down so the level is steadier. Leveller, FET and VCA set it up the way those three kinds of compressor behave.", "Ratio 3 to 4, lower the threshold until the needle moves 3 to 6 dB on the loud parts, then make up the gain."),
-+    u("maximizer", "Peak limiter", "Dynamics", "Stops peaks at a ceiling, so a track or a mix can be louder without clipping.", "Ceiling at -1 dB. Push the input until it holds 2 to 3 dB on the loudest hits, no more."),
-+    u("expander_gate", "Gate", "Dynamics", "Shuts a track off between notes, to remove spill and noise.", "Set the threshold just above the noise; a little range (10 to 20 dB) sounds more natural than full silence."),
-+    u("de_esser", "De-esser", "Dynamics", "Tames harsh s and t sounds in a voice, only while they happen.", "Set the frequency where the s is loudest (5 to 8 kHz) and pull it down 3 to 6 dB."),
-+    u("saturator", "Tape and drive", "Colour", "Warm distortion, from a touch of tape to a fuzzed amp. Bias adds the even harmonics tape and valves have.", "A little drive (6 to 12 dB) with some bias on drums and bass glues them; more on guitars."),
-+    u("pedal_boost", "Clean boost", "Guitar and bass", "Turns the guitar up before the amp so the amp's first valve works harder.", "Before a crunch amp, Boost 6 to 12 dB: more sustain and grit from the amp itself."),
-+    u("pedal_overdrive", "Overdrive", "Guitar and bass", "Soft clipping of the mids and highs only, with clean blended in: a singing drive that keeps chords clear.", "Drive low and Level high into an amp already on the edge: the classic tight, mid-forward lead."),
-+    u("pedal_distortion", "Distortion", "Guitar and bass", "Hard clipping after a lot of gain: thick, buzzing, compressed.", "Drive 5 to 7 for riffs. Play fewer notes: big chords turn to mush."),
-+    u("pedal_fuzz", "Fuzz", "Guitar and bass", "A starved transistor: square, lopsided, sputtering.", "Fuzz high, then roll your guitar's volume back to clean it up. Bias up for gated, broken sounds."),
-+    u("guitar_amp", "Guitar amp", "Guitar and bass", "Valve preamp stages, the passive tone stack, a sagging power stage, and a cabinet with a microphone.", "Channel Crunch, Gain 5, all tone knobs at 5, then set Mid first: it moves where Bass and Treble act."),
-+    u("bass_amp", "Bass amp", "Guitar and bass", "Lows stay clean below the crossover, the rest is driven, then EQ, a cabinet and a blend with the clean DI.", "Blend 50 to 70 %, Drive 2 to 4, crossover around 200 Hz: solid bottom with growl on top."),
-+    u("captured_amp", "Captured amp", "Guitar and bass", "Plays a recording of a real amp or pedal (a .nam file), as a small neural network.", "Free captures of thousands of real amps and pedals are shared at tone3000.com: download a .nam file, load it here, and set Input so it reacts to how hard you play the way the real amp does. Put a cabinet after an amp capture unless it says it includes one."),
-+    u("lofi", "Lo-fi", "Colour", "Fewer bits and a lower sample rate, for crunchy, old-sampler sound.", "Mix it in under the clean sound rather than all the way."),
++    u(
++        "cleanq",
++        "Clean EQ",
++        "Tone",
++        "A detailed EQ with up to 24 bands, each with its own place in the stereo field and its own dynamics.",
++        "Start with a high pass and one or two broad moves; add bands only for problems you can hear.",
++    ),
++    u(
++        "compressor",
++        "Compressor",
++        "Dynamics",
++        "Turns the loud parts down so the level is steadier. Leveller, FET and VCA set it up the way those three kinds of compressor behave.",
++        "Ratio 3 to 4, lower the threshold until the needle moves 3 to 6 dB on the loud parts, then make up the gain.",
++    ),
++    u(
++        "maximizer",
++        "Peak limiter",
++        "Dynamics",
++        "Stops peaks at a ceiling, so a track or a mix can be louder without clipping.",
++        "Ceiling at -1 dB. Push the input until it holds 2 to 3 dB on the loudest hits, no more.",
++    ),
++    u(
++        "expander_gate",
++        "Gate",
++        "Dynamics",
++        "Shuts a track off between notes, to remove spill and noise.",
++        "Set the threshold just above the noise; a little range (10 to 20 dB) sounds more natural than full silence.",
++    ),
++    u(
++        "de_esser",
++        "De-esser",
++        "Dynamics",
++        "Tames harsh s and t sounds in a voice, only while they happen.",
++        "Set the frequency where the s is loudest (5 to 8 kHz) and pull it down 3 to 6 dB.",
++    ),
++    u(
++        "saturator",
++        "Tape and drive",
++        "Colour",
++        "Warm distortion, from a touch of tape to a fuzzed amp. Bias adds the even harmonics tape and valves have.",
++        "A little drive (6 to 12 dB) with some bias on drums and bass glues them; more on guitars.",
++    ),
++    u(
++        "pedal_boost",
++        "Clean boost",
++        "Guitar and bass",
++        "Turns the guitar up before the amp so the amp's first valve works harder.",
++        "Before a crunch amp, Boost 6 to 12 dB: more sustain and grit from the amp itself.",
++    ),
++    u(
++        "pedal_overdrive",
++        "Overdrive",
++        "Guitar and bass",
++        "Soft clipping of the mids and highs only, with clean blended in: a singing drive that keeps chords clear.",
++        "Drive low and Level high into an amp already on the edge: the classic tight, mid-forward lead.",
++    ),
++    u(
++        "pedal_distortion",
++        "Distortion",
++        "Guitar and bass",
++        "Hard clipping after a lot of gain: thick, buzzing, compressed.",
++        "Drive 5 to 7 for riffs. Play fewer notes: big chords turn to mush.",
++    ),
++    u(
++        "pedal_fuzz",
++        "Fuzz",
++        "Guitar and bass",
++        "A starved transistor: square, lopsided, sputtering.",
++        "Fuzz high, then roll your guitar's volume back to clean it up. Bias up for gated, broken sounds.",
++    ),
++    u(
++        "guitar_amp",
++        "Guitar amp",
++        "Guitar and bass",
++        "Valve preamp stages, the passive tone stack, a sagging power stage, and a cabinet with a microphone.",
++        "Channel Crunch, Gain 5, all tone knobs at 5, then set Mid first: it moves where Bass and Treble act.",
++    ),
++    u(
++        "bass_amp",
++        "Bass amp",
++        "Guitar and bass",
++        "Lows stay clean below the crossover, the rest is driven, then EQ, a cabinet and a blend with the clean DI.",
++        "Blend 50 to 70 %, Drive 2 to 4, crossover around 200 Hz: solid bottom with growl on top.",
++    ),
++    u(
++        "captured_amp",
++        "Captured amp",
++        "Guitar and bass",
++        "Plays a recording of a real amp or pedal (a .nam file), as a small neural network.",
++        "Free captures of thousands of real amps and pedals are shared at tone3000.com: download a .nam file, load it here, and set Input so it reacts to how hard you play the way the real amp does. Put a cabinet after an amp capture unless it says it includes one.",
++    ),
++    u(
++        "lofi",
++        "Lo-fi",
++        "Colour",
++        "Fewer bits and a lower sample rate, for crunchy, old-sampler sound.",
++        "Mix it in under the clean sound rather than all the way.",
++    ),
 +    u("rectifier", "Rectifier", "Colour", "Folds the wave over, adding a harsh octave-up buzz.", "Use small amounts in parallel."),
-+    u("subharmonic", "Sub bass", "Colour", "Makes new notes an octave below, for weight under a kick or bass.", "Keep it below 60 to 100 Hz and check it on small speakers."),
-+    u("plate_reverb", "Plate reverb", "Space", "A bright, smooth reverb like a big steel sheet set ringing. Lovely on vocals and snares.", "Decay 1.5 to 2.5 s, pre-delay 20 to 40 ms so the voice stays in front, low cut around 200 Hz."),
-+    u("room_reverb", "Room reverb", "Space", "A room, from a small booth to a hall, like an echo chamber.", "Small and short to make dry tracks sound recorded in one room; bigger for a sense of space."),
-+    u("ir_reverb", "Real-space reverb", "Space", "Reverb made from a recording of a real place's echo.", "Pick a space that suits the song; keep it on its own track so many tracks can share it."),
-+    u("mod_delay", "Tape echo", "Time", "Repeats, each a little darker, with optional tape wobble.", "Time on the beat (a quarter or a dotted eighth), repeats 20 to 40 %, tone down to keep them behind the voice."),
-+    u("chorus", "Doubling", "Time", "A second copy a few milliseconds late, gently wobbling, so one part sounds like two.", "Slow and shallow; widen it with spread. Too much sounds seasick."),
-+    u("flanger", "Flanger", "Time", "Two copies sweeping through each other, the jet sound of two tape machines.", "Short gap, slow sweep, some feedback for a stronger jet."),
++    u(
++        "subharmonic",
++        "Sub bass",
++        "Colour",
++        "Makes new notes an octave below, for weight under a kick or bass.",
++        "Keep it below 60 to 100 Hz and check it on small speakers.",
++    ),
++    u(
++        "plate_reverb",
++        "Plate reverb",
++        "Space",
++        "A bright, smooth reverb like a big steel sheet set ringing. Lovely on vocals and snares.",
++        "Decay 1.5 to 2.5 s, pre-delay 20 to 40 ms so the voice stays in front, low cut around 200 Hz.",
++    ),
++    u(
++        "room_reverb",
++        "Room reverb",
++        "Space",
++        "A room, from a small booth to a hall, like an echo chamber.",
++        "Small and short to make dry tracks sound recorded in one room; bigger for a sense of space.",
++    ),
++    u(
++        "ir_reverb",
++        "Real-space reverb",
++        "Space",
++        "Reverb made from a recording of a real place's echo.",
++        "Pick a space that suits the song; keep it on its own track so many tracks can share it.",
++    ),
++    u(
++        "mod_delay",
++        "Tape echo",
++        "Time",
++        "Repeats, each a little darker, with optional tape wobble.",
++        "Time on the beat (a quarter or a dotted eighth), repeats 20 to 40 %, tone down to keep them behind the voice.",
++    ),
++    u(
++        "chorus",
++        "Doubling",
++        "Time",
++        "A second copy a few milliseconds late, gently wobbling, so one part sounds like two.",
++        "Slow and shallow; widen it with spread. Too much sounds seasick.",
++    ),
++    u(
++        "flanger",
++        "Flanger",
++        "Time",
++        "Two copies sweeping through each other, the jet sound of two tape machines.",
++        "Short gap, slow sweep, some feedback for a stronger jet.",
++    ),
 +    u("phaser", "Phaser", "Time", "Moving notches that swirl through the sound.", "Slow rate on keys and guitars; more stages for a deeper swirl."),
-+    u("auto_pan", "Rotary pan", "Space", "Swings the sound left and right, like a rotating speaker throwing it round the room.", "Tie the speed to the tempo; narrow the throw for movement that does not distract."),
-+    u("pitch_shifter", "Harmonizer", "Pitch", "Plays the sound again at another pitch.", "A few cents up on one side and down on the other makes a wide double; +12 for an octave."),
-+    u("freq_shifter", "Frequency shifter", "Pitch", "Moves every frequency by the same number of hertz: metallic, spacey effects.", "Very small shifts (1 to 5 Hz) make a slow swirl."),
-+    u("ring_mod", "Ring modulator", "Pitch", "Multiplies the sound by a tone: bells, robots and science fiction.", "Use it on one word or note, not a whole track."),
-+    u("time_shift", "Time shift", "Utility", "Moves a track a few milliseconds earlier or later, to line it up with another.", "Zoom in on a kick in both microphones and line up their first peaks."),
-+    u("invert", "Polarity flip", "Utility", "Turns the wave upside down, to fix two microphones that cancel.", "Flip it and keep whichever sounds fuller in the low end."),
-+    u("dc_offset_removal", "DC offset removal", "Utility", "Removes a constant push away from zero that wastes headroom and clicks at edits.", "Run it once on recordings that show the wave sitting off the centre line."),
-+    u("dither", "Dither", "Utility", "A whisper of noise added when going down to 16 bits, so quiet fades stay smooth.", "Only on the very last stage, when making a 16-bit file."),
-+    u("signal_generator", "Tone generator", "Utility", "Makes test tones and noise, for checking levels and speakers.", "A 1 kHz tone at -18 dBFS should read 0 on a VU meter."),
++    u(
++        "auto_pan",
++        "Rotary pan",
++        "Space",
++        "Swings the sound left and right, like a rotating speaker throwing it round the room.",
++        "Tie the speed to the tempo; narrow the throw for movement that does not distract.",
++    ),
++    u(
++        "pitch_shifter",
++        "Harmonizer",
++        "Pitch",
++        "Plays the sound again at another pitch.",
++        "A few cents up on one side and down on the other makes a wide double; +12 for an octave.",
++    ),
++    u(
++        "freq_shifter",
++        "Frequency shifter",
++        "Pitch",
++        "Moves every frequency by the same number of hertz: metallic, spacey effects.",
++        "Very small shifts (1 to 5 Hz) make a slow swirl.",
++    ),
++    u(
++        "ring_mod",
++        "Ring modulator",
++        "Pitch",
++        "Multiplies the sound by a tone: bells, robots and science fiction.",
++        "Use it on one word or note, not a whole track.",
++    ),
++    u(
++        "time_shift",
++        "Time shift",
++        "Utility",
++        "Moves a track a few milliseconds earlier or later, to line it up with another.",
++        "Zoom in on a kick in both microphones and line up their first peaks.",
++    ),
++    u(
++        "invert",
++        "Polarity flip",
++        "Utility",
++        "Turns the wave upside down, to fix two microphones that cancel.",
++        "Flip it and keep whichever sounds fuller in the low end.",
++    ),
++    u(
++        "dc_offset_removal",
++        "DC offset removal",
++        "Utility",
++        "Removes a constant push away from zero that wastes headroom and clicks at edits.",
++        "Run it once on recordings that show the wave sitting off the centre line.",
++    ),
++    u(
++        "dither",
++        "Dither",
++        "Utility",
++        "A whisper of noise added when going down to 16 bits, so quiet fades stay smooth.",
++        "Only on the very last stage, when making a 16-bit file.",
++    ),
++    u(
++        "signal_generator",
++        "Tone generator",
++        "Utility",
++        "Makes test tones and noise, for checking levels and speakers.",
++        "A 1 kHz tone at -18 dBFS should read 0 on a VU meter.",
++    ),
 +];
 +
 +/// The AudioSuite processes that are not plug-ins, in plain words.
@@ -2541,7 +2848,9 @@ index 0000000..ca5ef11
 +        "delay" => "The gap between the two copies, in milliseconds.",
 +        "spread" => "How far apart the copies are in the stereo field.",
 +        "drive" => "How hard the sound is pushed into the circuit: more drive, more harmonics.",
-+        "bias" => "Leans the curve one way, adding the warm even harmonics of tape and valves.",
++        "bias" => {
++            "Leans the curve one way, adding the warm even harmonics of tape and valves. On a fuzz it starves the transistor: up, notes sputter and gate off as they die; down, smooth and full."
++        }
 +        "tone" => "Takes the top off the distortion, so it is warm rather than fizzy.",
 +        "output" | "output_gain" => "The level out of the plug-in.",
 +        "input_gain" => "The level into the plug-in.",
@@ -2553,15 +2862,26 @@ index 0000000..ca5ef11
 +        "mid_gain" => "Lifts or cuts the middle.",
 +        "high_gain" | "high_shelf_gain" => "Lifts or cuts the top.",
 +        "gate_threshold" => "Below this the gate shuts.",
-+        "gain" => "How hard the first valves are driven. Low: clean and dynamic. Middle: breaks up when you dig in. High: sustain and saturation all the time. More gain also means more noise and less punch: use the least that gives you the feel.",
-+        "presence" => "Lifts the top end in the power stage, around 3 to 5 kHz: the 'bite'. Up for cutting through a band, down if it hurts on headphones.",
-+        "master" => "How hard the power stage is driven. Up, the whole amp compresses and growls like a loud amp on stage; down, the preamp does all the work and it stays tighter.",
-+        "sag" => "How much the power supply dips when you hit hard. Up: chords squash then bloom, soft and alive. Down: tight and immediate, for fast riffs.",
++        "gain" => {
++            "How hard the first valves are driven. Low: clean and dynamic. Middle: breaks up when you dig in. High: sustain and saturation all the time. More gain also means more noise and less punch: use the least that gives you the feel."
++        }
++        "presence" => {
++            "Lifts the top end in the power stage, around 3 to 5 kHz: the 'bite'. Up for cutting through a band, down if it hurts on headphones."
++        }
++        "master" => {
++            "How hard the power stage is driven. Up, the whole amp compresses and growls like a loud amp on stage; down, the preamp does all the work and it stays tighter."
++        }
++        "sag" => {
++            "How much the power supply dips when you hit hard. Up: chords squash then bloom, soft and alive. Down: tight and immediate, for fast riffs."
++        }
 +        "blend" => "How much of the amp against the clean DI. The DI holds the low end and each note's attack; the amp gives the colour and growl.",
-+        "crossover" => "Below this the bass stays clean; above it is driven. Higher keeps more of the body clean; lower lets the drive reach further down.",
-+        "mid_freq" => "Where the mid knob acts: around 250 Hz is body and wool, 800 Hz is the growl that lets the bass be heard, 2 kHz is the clank of the strings.",
++        "crossover" => {
++            "Below this the bass stays clean; above it is driven. Higher keeps more of the body clean; lower lets the drive reach further down."
++        }
++        "mid_freq" => {
++            "Where the mid knob acts: around 250 Hz is body and wool, 800 Hz is the growl that lets the bass be heard, 2 kHz is the clank of the strings."
++        }
 +        "level" => "The pedal's output. With drive pedals, set it so on and off are equally loud, then judge the tone, not the volume.",
-+        "bias" => "Starves the fuzz's transistor: up, notes sputter, break up and gate off as they die; down, it is smooth and full.",
 +        _ => return None,
 +    })
 +}
@@ -2569,21 +2889,39 @@ index 0000000..ca5ef11
 +/// What a knob does on the master, with the numbers to aim for.
 +pub fn master_tip(id: &str) -> Option<&'static str> {
 +    Some(match id {
-+        "ceiling" => "On a master: -1.0 dB for streaming and anything that will be made into MP3 or AAC (the conversion adds peaks); -0.3 dB only for a CD. Watch True peak in the readouts: it must stay under this.",
-+        "threshold" => "On a master, lower it (or push Input) until Gain reduction reads 1 to 3 dB on the loudest bars and nothing at all in the quiet parts. Past 4 to 6 dB the drums lose their snap and the low end starts to distort.",
-+        "release" | "comp_release" => "On a master: 50 to 200 ms for a limiter, 100 to 300 ms for a compressor. Too fast and the bass distorts and the mix pumps; too slow and it stays turned down after each hit and the mix sounds smaller.",
-+        "attack" | "comp_attack" => "On a master: 10 to 30 ms, so the front of each drum hit gets through before it acts. Faster than 5 ms flattens the punch of the whole mix.",
++        "ceiling" => {
++            "On a master: -1.0 dB for streaming and anything that will be made into MP3 or AAC (the conversion adds peaks); -0.3 dB only for a CD. Watch True peak in the readouts: it must stay under this."
++        }
++        "threshold" => {
++            "On a master, lower it (or push Input) until Gain reduction reads 1 to 3 dB on the loudest bars and nothing at all in the quiet parts. Past 4 to 6 dB the drums lose their snap and the low end starts to distort."
++        }
++        "release" | "comp_release" => {
++            "On a master: 50 to 200 ms for a limiter, 100 to 300 ms for a compressor. Too fast and the bass distorts and the mix pumps; too slow and it stays turned down after each hit and the mix sounds smaller."
++        }
++        "attack" | "comp_attack" => {
++            "On a master: 10 to 30 ms, so the front of each drum hit gets through before it acts. Faster than 5 ms flattens the punch of the whole mix."
++        }
 +        "ratio" | "comp_ratio" => "On a master: 1.5 to 2. Higher ratios are for single tracks; on a whole mix they make it breathe in and out.",
 +        "knee" => "On a master, a soft knee (6 to 10 dB) so it eases in and is not heard working.",
-+        "makeup" | "comp_makeup" => "Turn up by about what the needle takes off, so you compare at the same loudness. Louder always sounds better at first: check it level-matched before you keep it.",
-+        "mix" => "On a master, 100 % for a limiter. For a compressor, 30 to 60 % mixes the squeezed mix under the open one: weight without losing the punch.",
++        "makeup" | "comp_makeup" => {
++            "Turn up by about what the needle takes off, so you compare at the same loudness. Louder always sounds better at first: check it level-matched before you keep it."
++        }
++        "mix" => {
++            "On a master, 100 % for a limiter. For a compressor, 30 to 60 % mixes the squeezed mix under the open one: weight without losing the punch."
++        }
 +        "drive" => "On a master, very little: 1 to 4 dB of drive adds glue and warmth. If you can hear distortion, it is far too much.",
 +        "bias" => "Adds even harmonics, which read as warmth. Small amounts on a master; listen for the low end getting thicker, not fuzzy.",
 +        "tone" => "Keeps the top of the saturation smooth. Pull it down if the cymbals start to sound brittle.",
-+        "output" | "output_gain" => "The level out. On a master, set the limiter's ceiling for the peak and use this only to level-match when you compare.",
++        "output" | "output_gain" => {
++            "The level out. On a master, set the limiter's ceiling for the peak and use this only to level-match when you compare."
++        }
 +        "input_gain" => "The level in. On a master, the mix should arrive with its peaks around -6 dB and no clipping before anything is added.",
-+        "low_shelf_gain" | "low_gain" => "On a master, moves of 0.5 to 2 dB only. A lift adds weight, but every dB of bass uses up headroom the limiter then has to take back.",
-+        "high_shelf_gain" | "high_gain" => "On a master, 0.5 to 2 dB of air at 10 to 12 kHz opens the mix; more makes the s sounds hiss on small speakers.",
++        "low_shelf_gain" | "low_gain" => {
++            "On a master, moves of 0.5 to 2 dB only. A lift adds weight, but every dB of bass uses up headroom the limiter then has to take back."
++        }
++        "high_shelf_gain" | "high_gain" => {
++            "On a master, 0.5 to 2 dB of air at 10 to 12 kHz opens the mix; more makes the s sounds hiss on small speakers."
++        }
 +        "hpf_freq" | "low_cut" => "On a master, a very low cut (20 to 30 Hz) clears rumble nobody hears but the limiter reacts to.",
 +        _ => return None,
 +    })
@@ -2611,19 +2949,118 @@ index 0000000..ca5ef11
 +}
 +
 +const GOALS: &[Goal] = &[
-+    Goal { goal: "Set up gain staging", steps: &["Window › Gain Staging, then Set every track to the sweet spot: each track's loud parts arrive at 0 VU (-18 dBFS) with peaks under -6 dBFS.", "Every plug-in here is built for that level, so their knobs then do what they say.", "New tracks are staged by themselves as soon as they have audio."], run: Some(("Open Gain Staging", "window.gain_staging")) },
-+    Goal { goal: "Start a mix", steps: &["Open the Mix window (Cmd+=).", "Set every fader to 0 and pull down what is too loud, starting from the drums and the voice.", "Put a high pass on every track that is not bass or kick (Seven-band EQ, Low Cut at 80 Hz)."], run: Some(("Open the Mix window", "window.mix")) },
-+    Goal { goal: "Make a voice sit in front", steps: &["Insert the Compressor and press Leveller: hold 3 to 6 dB.", "Insert the De-esser if the s sounds jump out.", "A little lift around 3 kHz on the EQ for presence; send it to a plate reverb with 30 ms pre-delay."], run: None },
-+    Goal { goal: "Make drums punch", steps: &["Compressor, FET: slow-ish attack (5 to 10 ms) lets the hit through, fast release.", "Tape and drive with a little bias on the drum bus.", "Gate the toms so they only sound when hit."], run: None },
-+    Goal { goal: "Stop two parts fighting", steps: &["Solo them together and find the range where they clash.", "Cut that range a little on the one that matters less.", "In the room, move one higher or further round: that separates them without EQ."], run: Some(("Open the room", "window.room")) },
-+    Goal { goal: "Add space without mud", steps: &["Put the reverb on its own track and send to it, so many tracks share one space.", "Low cut the reverb at 200 to 300 Hz.", "Use pre-delay to keep the dry sound in front."], run: None },
-+    Goal { goal: "Comp the best take", steps: &["Press Takes on the track header: each take gets its own lane under what plays, newest on top.", "Press Listen on a take to hear it in place of what plays; Back returns.", "Rate the good ones with stars as you go.", "Drag across the best part of a take, or click it and press Use: it goes into what plays, with a short crossfade at each join. The parts in use are lit in that take's colour."], run: None },
-+    Goal { goal: "Master the mix", steps: &["Put the plug-ins on the master track, in this order: EQ (broad moves of 1 to 2 dB), Compressor (ratio 1.5 to 2, 1 to 2 dB of gain reduction, attack 10 to 30 ms), Tape and drive (a touch), Peak limiter last (ceiling -1 dB).", "Every plug-in on the master shows Mastering readouts instead of the room picture: loudness, true peak, how squashed it is, mono safety, each with its target.", "Aim for about -14 LUFS integrated for streaming, true peak under -1 dB, a peak-to-loudness ratio of 8 or more, and correlation above 0.", "Compare level-matched: louder always sounds better at first."], run: None },
-+    Goal { goal: "Make it louder at the end", steps: &["Peak limiter on the master: ceiling -1 dB.", "Push until it holds 2 to 3 dB on the loudest hits.", "Watch K-14: around 0 is loud and still breathing."], run: Some(("Open Loudness, K-14 and correlation", "window.loudness")) },
-+    Goal { goal: "Check the mix holds up in mono", steps: &["Open the Loudness window and watch the correlation meter while it plays.", "Below -0.3, something cancels in mono: in a UHJ print that is usually a sound behind you; bring it round to the sides."], run: Some(("Open Loudness, K-14 and correlation", "window.loudness")) },
-+    Goal { goal: "Fix a level on one part of a clip", steps: &["Select the part.", "AudioSuite › Other › Gain, or Normalize to bring its peak to a set level."], run: None },
-+    Goal { goal: "Line up two microphones", steps: &["Zoom in on the first hit in both.", "Insert Time shift on the later one and move it until the peaks line up, or try Polarity flip if the low end gets thinner when both play."], run: None },
-+    Goal { goal: "Print the finished mix", steps: &["In the room: Print. It saves a UHJ stereo file for release and an Ambisonics master to keep.", "Or File › Bounce Mix here for a plain file."], run: Some(("Open the room", "window.room")) },
++    Goal {
++        goal: "Set up gain staging",
++        steps: &[
++            "Window › Gain Staging, then Set every track to the sweet spot: each track's loud parts arrive at 0 VU (-18 dBFS) with peaks under -6 dBFS.",
++            "Every plug-in here is built for that level, so their knobs then do what they say.",
++            "New tracks are staged by themselves as soon as they have audio.",
++        ],
++        run: Some(("Open Gain Staging", "window.gain_staging")),
++    },
++    Goal {
++        goal: "Start a mix",
++        steps: &[
++            "Open the Mix window (Cmd+=).",
++            "Set every fader to 0 and pull down what is too loud, starting from the drums and the voice.",
++            "Put a high pass on every track that is not bass or kick (Seven-band EQ, Low Cut at 80 Hz).",
++        ],
++        run: Some(("Open the Mix window", "window.mix")),
++    },
++    Goal {
++        goal: "Make a voice sit in front",
++        steps: &[
++            "Insert the Compressor and press Leveller: hold 3 to 6 dB.",
++            "Insert the De-esser if the s sounds jump out.",
++            "A little lift around 3 kHz on the EQ for presence; send it to a plate reverb with 30 ms pre-delay.",
++        ],
++        run: None,
++    },
++    Goal {
++        goal: "Make drums punch",
++        steps: &[
++            "Compressor, FET: slow-ish attack (5 to 10 ms) lets the hit through, fast release.",
++            "Tape and drive with a little bias on the drum bus.",
++            "Gate the toms so they only sound when hit.",
++        ],
++        run: None,
++    },
++    Goal {
++        goal: "Stop two parts fighting",
++        steps: &[
++            "Solo them together and find the range where they clash.",
++            "Cut that range a little on the one that matters less.",
++            "In the room, move one higher or further round: that separates them without EQ.",
++        ],
++        run: Some(("Open the room", "window.room")),
++    },
++    Goal {
++        goal: "Add space without mud",
++        steps: &[
++            "Put the reverb on its own track and send to it, so many tracks share one space.",
++            "Low cut the reverb at 200 to 300 Hz.",
++            "Use pre-delay to keep the dry sound in front.",
++        ],
++        run: None,
++    },
++    Goal {
++        goal: "Comp the best take",
++        steps: &[
++            "Press Takes on the track header: each take gets its own lane under what plays, newest on top.",
++            "Press Listen on a take to hear it in place of what plays; Back returns.",
++            "Rate the good ones with stars as you go.",
++            "Drag across the best part of a take, or click it and press Use: it goes into what plays, with a short crossfade at each join. The parts in use are lit in that take's colour.",
++        ],
++        run: None,
++    },
++    Goal {
++        goal: "Master the mix",
++        steps: &[
++            "Put the plug-ins on the master track, in this order: EQ (broad moves of 1 to 2 dB), Compressor (ratio 1.5 to 2, 1 to 2 dB of gain reduction, attack 10 to 30 ms), Tape and drive (a touch), Peak limiter last (ceiling -1 dB).",
++            "Every plug-in on the master shows Mastering readouts instead of the room picture: loudness, true peak, how squashed it is, mono safety, each with its target.",
++            "Aim for about -14 LUFS integrated for streaming, true peak under -1 dB, a peak-to-loudness ratio of 8 or more, and correlation above 0.",
++            "Compare level-matched: louder always sounds better at first.",
++        ],
++        run: None,
++    },
++    Goal {
++        goal: "Make it louder at the end",
++        steps: &[
++            "Peak limiter on the master: ceiling -1 dB.",
++            "Push until it holds 2 to 3 dB on the loudest hits.",
++            "Watch K-14: around 0 is loud and still breathing.",
++        ],
++        run: Some(("Open Loudness, K-14 and correlation", "window.loudness")),
++    },
++    Goal {
++        goal: "Check the mix holds up in mono",
++        steps: &[
++            "Open the Loudness window and watch the correlation meter while it plays.",
++            "Below -0.3, something cancels in mono: in a UHJ print that is usually a sound behind you; bring it round to the sides.",
++        ],
++        run: Some(("Open Loudness, K-14 and correlation", "window.loudness")),
++    },
++    Goal {
++        goal: "Fix a level on one part of a clip",
++        steps: &["Select the part.", "AudioSuite › Other › Gain, or Normalize to bring its peak to a set level."],
++        run: None,
++    },
++    Goal {
++        goal: "Line up two microphones",
++        steps: &[
++            "Zoom in on the first hit in both.",
++            "Insert Time shift on the later one and move it until the peaks line up, or try Polarity flip if the low end gets thinner when both play.",
++        ],
++        run: None,
++    },
++    Goal {
++        goal: "Print the finished mix",
++        steps: &[
++            "In the room: Print. It saves a UHJ stereo file for release and an Ambisonics master to keep.",
++            "Or File › Bounce Mix here for a plain file.",
++        ],
++        run: Some(("Open the room", "window.room")),
++    },
 +];
 +
 +/// A starting tone: what it is for, why the knobs sit where they do, and the chain that makes it.
@@ -2634,13 +3071,74 @@ index 0000000..ca5ef11
 +}
 +
 +const TONES: &[Tone] = &[
-+    Tone { name: "Blues, edge of breakup", why: "A crunch amp with Gain just at the point where soft playing stays clean and digging in breaks up: your hands become the gain knob. Mid at 6 keeps it vocal; Sag at 6 makes chords bloom.", chain: &[("guitar_amp", r#"{"channel": 1, "gain": 4, "bass": 4, "mid": 6, "treble": 6, "presence": 5, "master": 6, "sag": 6, "cab": 2, "mic": 0}"#)] },
-+    Tone { name: "Classic rock crunch", why: "An overdrive pushing a crunch amp: the pedal tightens the low end (it only clips above 720 Hz) and pushes the mids forward, the amp adds the roar. The 4x12 closed back gives the thump.", chain: &[("pedal_overdrive", r#"{"drive": 3, "tone": 5, "level": 0}"#), ("guitar_amp", r#"{"channel": 1, "gain": 6, "bass": 5, "mid": 6, "treble": 6, "presence": 6, "master": 5, "sag": 3, "cab": 3, "mic": 0}"#)] },
-+    Tone { name: "Tight modern high gain", why: "High-gain channel with a boost in front: the boost is not for volume but to tighten the low end before three valve stages. Mid at 5, not scooped, so it survives in a mix; low Sag for fast riffs.", chain: &[("pedal_boost", r#"{"gain": 9, "treble": 2, "level": 0}"#), ("guitar_amp", r#"{"channel": 2, "gain": 6, "bass": 5, "mid": 5, "treble": 6, "presence": 6, "master": 4, "sag": 1, "cab": 3, "mic": 1}"#)] },
-+    Tone { name: "Funk clean", why: "Clean channel with low gain and Treble up for snap; a compressor first evens the strums; the open-back 1x12 keeps the low end light so it sits above the bass.", chain: &[("compressor", r#"{"threshold": -24, "ratio": 4, "attack": 5, "release": 120}"#), ("guitar_amp", r#"{"channel": 0, "gain": 3, "bass": 3, "mid": 5, "treble": 7, "presence": 6, "master": 3, "sag": 2, "cab": 1, "mic": 0}"#)] },
-+    Tone { name: "Vintage fuzz lead", why: "Fuzz into a clean-ish amp: the fuzz does the distortion, the amp just makes it big. Roll your guitar's volume back for a glassy clean from the same setting.", chain: &[("pedal_fuzz", r#"{"drive": 8, "bias": 2, "tone": 6, "level": -9}"#), ("guitar_amp", r#"{"channel": 0, "gain": 4, "bass": 5, "mid": 6, "treble": 5, "presence": 5, "master": 6, "sag": 5, "cab": 2, "mic": 1}"#)] },
-+    Tone { name: "Motown bass", why: "Mostly DI with a warm amp under it, no drive, a gentle cut in the top: round and deep, every note clear. The 1x15 rolls the highs off like an old cabinet.", chain: &[("bass_amp", r#"{"blend": 40, "drive": 0.5, "crossover": 220, "bass": 3, "mid": 0, "mid_freq": 500, "treble": -6, "cab": 2, "mic": 0}"#)] },
-+    Tone { name: "Rock bass with grit", why: "Drive above the crossover only, so the low end stays as solid as a DI while the growl helps it be heard on small speakers; a lift near 800 Hz keeps it in front of the guitars.", chain: &[("bass_amp", r#"{"blend": 70, "drive": 5, "crossover": 200, "bass": 2, "mid": 3, "mid_freq": 800, "treble": 1, "cab": 3, "mic": 0}"#), ("compressor", r#"{"threshold": -22, "ratio": 4, "attack": 10, "release": 150}"#)] },
++    Tone {
++        name: "Blues, edge of breakup",
++        why: "A crunch amp with Gain just at the point where soft playing stays clean and digging in breaks up: your hands become the gain knob. Mid at 6 keeps it vocal; Sag at 6 makes chords bloom.",
++        chain: &[(
++            "guitar_amp",
++            r#"{"channel": 1, "gain": 4, "bass": 4, "mid": 6, "treble": 6, "presence": 5, "master": 6, "sag": 6, "cab": 2, "mic": 0}"#,
++        )],
++    },
++    Tone {
++        name: "Classic rock crunch",
++        why: "An overdrive pushing a crunch amp: the pedal tightens the low end (it only clips above 720 Hz) and pushes the mids forward, the amp adds the roar. The 4x12 closed back gives the thump.",
++        chain: &[
++            ("pedal_overdrive", r#"{"drive": 3, "tone": 5, "level": 0}"#),
++            (
++                "guitar_amp",
++                r#"{"channel": 1, "gain": 6, "bass": 5, "mid": 6, "treble": 6, "presence": 6, "master": 5, "sag": 3, "cab": 3, "mic": 0}"#,
++            ),
++        ],
++    },
++    Tone {
++        name: "Tight modern high gain",
++        why: "High-gain channel with a boost in front: the boost is not for volume but to tighten the low end before three valve stages. Mid at 5, not scooped, so it survives in a mix; low Sag for fast riffs.",
++        chain: &[
++            ("pedal_boost", r#"{"gain": 9, "treble": 2, "level": 0}"#),
++            (
++                "guitar_amp",
++                r#"{"channel": 2, "gain": 6, "bass": 5, "mid": 5, "treble": 6, "presence": 6, "master": 4, "sag": 1, "cab": 3, "mic": 1}"#,
++            ),
++        ],
++    },
++    Tone {
++        name: "Funk clean",
++        why: "Clean channel with low gain and Treble up for snap; a compressor first evens the strums; the open-back 1x12 keeps the low end light so it sits above the bass.",
++        chain: &[
++            ("compressor", r#"{"threshold": -24, "ratio": 4, "attack": 5, "release": 120}"#),
++            (
++                "guitar_amp",
++                r#"{"channel": 0, "gain": 3, "bass": 3, "mid": 5, "treble": 7, "presence": 6, "master": 3, "sag": 2, "cab": 1, "mic": 0}"#,
++            ),
++        ],
++    },
++    Tone {
++        name: "Vintage fuzz lead",
++        why: "Fuzz into a clean-ish amp: the fuzz does the distortion, the amp just makes it big. Roll your guitar's volume back for a glassy clean from the same setting.",
++        chain: &[
++            ("pedal_fuzz", r#"{"drive": 8, "bias": 2, "tone": 6, "level": -9}"#),
++            (
++                "guitar_amp",
++                r#"{"channel": 0, "gain": 4, "bass": 5, "mid": 6, "treble": 5, "presence": 5, "master": 6, "sag": 5, "cab": 2, "mic": 1}"#,
++            ),
++        ],
++    },
++    Tone {
++        name: "Motown bass",
++        why: "Mostly DI with a warm amp under it, no drive, a gentle cut in the top: round and deep, every note clear. The 1x15 rolls the highs off like an old cabinet.",
++        chain: &[(
++            "bass_amp",
++            r#"{"blend": 40, "drive": 0.5, "crossover": 220, "bass": 3, "mid": 0, "mid_freq": 500, "treble": -6, "cab": 2, "mic": 0}"#,
++        )],
++    },
++    Tone {
++        name: "Rock bass with grit",
++        why: "Drive above the crossover only, so the low end stays as solid as a DI while the growl helps it be heard on small speakers; a lift near 800 Hz keeps it in front of the guitars.",
++        chain: &[
++            ("bass_amp", r#"{"blend": 70, "drive": 5, "crossover": 200, "bass": 2, "mid": 3, "mid_freq": 800, "treble": 1, "cab": 3, "mic": 0}"#),
++            ("compressor", r#"{"threshold": -22, "ratio": 4, "attack": 10, "release": 150}"#),
++        ],
++    },
 +];
 +
 +#[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -2818,7 +3316,14 @@ index 0000000..ca5ef11
 +pub fn auto_stage(app: &mut SoundApp, ctx: &egui::Context) {
 +    let id = egui::Id::unique("gain_staging_state");
 +    let mut st: Staged = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
-+    let tracks: Vec<(u64, bool)> = app.engine.session().tracks.iter().filter(|t| t.kind == soundcraft_model::TrackKind::Audio).map(|t| (t.id.0, !t.clips().is_empty())).collect();
++    let tracks: Vec<(u64, bool)> = app
++        .engine
++        .session()
++        .tracks
++        .iter()
++        .filter(|t| t.kind == soundcraft_model::TrackKind::Audio)
++        .map(|t| (t.id.0, !t.clips().is_empty()))
++        .collect();
 +    if !st.started {
 +        // what was there when the session opened is left as its maker set it
 +        st.known = tracks.iter().map(|(t, _)| *t).collect();
@@ -2829,7 +3334,10 @@ index 0000000..ca5ef11
 +            if let Ok(v) = app.run("mix.gain_stage", json!({"tracks": fresh})) {
 +                remember(&mut st, &v);
 +                let n = fresh.len();
-+                app.ui.say(crate::localized_format!("Set the gain staging of {n} new track(s): loud parts at 0 VU (-18 dBFS), peaks under -6 dBFS. Window › Gain Staging shows why.", n = n));
++                app.ui.say(crate::localized_format!(
++                    "Set the gain staging of {n} new track(s): loud parts at 0 VU (-18 dBFS), peaks under -6 dBFS. Window › Gain Staging shows why.",
++                    n = n
++                ));
 +            }
 +            st.known.extend(fresh);
 +        }
@@ -2940,22 +3448,31 @@ index 98f22e6..b4ce615 100644
  
      /// What the pointer, the keyboard and assistive technology did to the knob this pass.
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
-index 67a028c..96dde20 100644
+index 67a028c..de504e0 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
-@@ -27,6 +27,7 @@ pub mod docking;
- pub mod edit_window;
- mod export;
+@@ -29,6 +29,7 @@ mod export;
  pub mod fonts;
-+pub mod guide;
  pub mod framework;
  mod freeze;
++pub mod guide;
  pub mod icons;
+ pub mod import;
+ pub mod input_quantize;
+@@ -388,7 +389,7 @@ impl Default for UiState {
+             show_midi_editor: false,
+             show_universe: false,
+             narrow_mix: false,
+-            mix_views: vec!["inserts_ae".into(), "sends_ae".into(), "io".into(), "color".into()],
++            mix_views: vec!["inserts_ae".into(), "sends_ae".into(), "io".into(), "color".into(), "console".into()],
+             edit_views: vec!["color".into()],
+             track_tint: 0.5,
+             plugin_windows: Vec::new(),
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
-index d6cb6d9..f665326 100644
+index d6cb6d9..c19decd 100644
 --- a/crates/ui-egui/src/menus.rs
 +++ b/crates/ui-egui/src/menus.rs
-@@ -89,7 +89,10 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
+@@ -89,7 +89,12 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
      ("window.config_update", "Update Active Configuration", "Window > Configurations > Update Active Configuration", None),
      ("window.config_auto_update", "Auto-Update Active Configuration", "Window > Configurations > Auto-Update Active Configuration", None),
      ("window.renderer", "Renderer", "Window > Renderer", None),
@@ -2963,11 +3480,37 @@ index d6cb6d9..f665326 100644
 +    ("window.loudness", "Loudness", "Window > Loudness, K-14 and Correlation", None),
 +    ("window.room", "Open the Room", "Window > Open the Room", Some("Cmd+Shift+R")),
 +    ("window.gain_staging", "Gain Staging", "Window > Gain Staging", None),
++    ("window.console_only", "Console Only", "Window > Console Only", None),
++    ("mix.gang_faders", "Gang Faders", "", None),
 +    ("window.guide", "Guide", "Window > Guide: How Do I…", Some("Cmd+Shift+H")),
      ("meters.loudness", "Read Loudness", "", None),
      ("meters.loudness_reset", "Reset Loudness", "", None),
      ("window.ui_customization", "UI Customization", "Window > UI Customization", None),
-@@ -333,6 +336,11 @@ pub fn tree() -> Vec<MenuNode> {
+@@ -166,8 +171,21 @@ const RULER_ITEMS: &[(&str, &str)] =
+ /// The Mix Window Views leaves the Mix window implements. Object, Analog Saturation and Delay
+ /// Compensation are left out: their menu items stay disabled until the behaviour exists.
+ /// The insert sections come from [`INSERT_SECTIONS`]; [`mix_view_labels`] lists both.
+-const MIX_VIEW_LABELS: &[&str] =
+-    &["Sends A-E", "Sends F-J", "I/O", "Track Color", "Comments", "EQ Curve", "Meters and Faders", "All", "Minimal", "Mic Preamps", "Instruments"];
++const MIX_VIEW_LABELS: &[&str] = &[
++    "Sends A-E",
++    "Sends F-J",
++    "I/O",
++    "Track Color",
++    "Comments",
++    "EQ Curve",
++    "Console Strip",
++    "Tape Reel",
++    "Meters and Faders",
++    "All",
++    "Minimal",
++    "Mic Preamps",
++    "Instruments",
++];
+ 
+ fn mix_view_labels() -> impl Iterator<Item = &'static str> {
+     INSERT_SECTIONS.iter().map(|s| s.label).chain(MIX_VIEW_LABELS.iter().copied())
+@@ -333,6 +351,12 @@ pub fn tree() -> Vec<MenuNode> {
      insert_path(&mut roots, "Window > Plugin Manager");
      insert_path(&mut roots, "Window > Plugin Browser");
      insert_path(&mut roots, "Window > Tuner");
@@ -2975,24 +3518,703 @@ index d6cb6d9..f665326 100644
 +    insert_path(&mut roots, "Window > Open the Room");
 +    insert_path(&mut roots, "Window > Guide: How Do I…");
 +    insert_path(&mut roots, "Window > Gain Staging");
++    insert_path(&mut roots, "Window > Console Only");
 +    insert_path(&mut roots, "Window > Loudness, K-14 and Correlation");
      // Not in the observed catalog either; Pro Tools lists it right under Identify Sync Point.
      if let Some(clip) = roots.iter_mut().find(|n| n.path == "Clip") {
          let at = clip.children.iter().position(|n| n.path == "Clip > Identify Sync Point").map_or(clip.children.len(), |i| i + 1);
+@@ -691,6 +715,8 @@ fn mix_section_id(label: &str) -> &'static str {
+         "Track Color" => "color",
+         "Comments" => "comments",
+         "EQ Curve" => "eq_curve",
++        "Console Strip" => "console",
++        "Tape Reel" => "reel",
+         "Meters and Faders" => "meters",
+         "All" => "all",
+         "Minimal" => "minimal",
+diff --git a/crates/ui-egui/src/mix_window.rs b/crates/ui-egui/src/mix_window.rs
+index 5498279..b76c08f 100644
+--- a/crates/ui-egui/src/mix_window.rs
++++ b/crates/ui-egui/src/mix_window.rs
+@@ -3,14 +3,15 @@
+ use crate::SoundApp;
+ use crate::theme::{Tokens, bold, regular, rgb};
+ use crate::widgets::{
+-    PannerEdit, PannerSpeaker, SelectorLabels, db_text, fader, fader_slot, groove, inset, meter, meter_scale, multi_meter, pan_knob, pan_text,
+-    raised_key, rec_toggle, record_safe_button, selector_box_hovering, selector_box_named, shade, surround_panner, text_toggle, vgradient,
++    PannerEdit, PannerSpeaker, SelectorLabels, db_text, fader, fader_slot, fader_with, groove, inset, meter, meter_scale, multi_meter, pan_knob,
++    pan_text, raised_key, rec_toggle, record_safe_button, selector_box_hovering, selector_box_named, shade, surround_panner, text_toggle, vgradient,
+ };
+ use egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+ use serde_json::json;
+ use soundcraft_engine::cmd::{INSERT_SECTIONS, SECTION_SLOTS};
+ use soundcraft_model::{AutoParam, ChannelFormat, INSERT_SLOTS, Route, Session, SurroundPan, Track, TrackId, TrackKind};
+ 
++pub(crate) mod console;
+ pub(crate) mod drop_notice;
+ mod find;
+ mod insert_drag;
+@@ -318,6 +319,13 @@ pub(crate) fn content(app: &mut SoundApp, ui: &mut Ui) {
+     let list_rows = least_list_rows(app);
+     let spare = if measured.is_some() { ((ui.available_height() - body) / 2.0 / SLOT_PITCH).max(0.0) as usize } else { 0 };
+     let list = ListRows { rows: (list_rows + if list_rows > 0 { spare } else { 0 }).min(INSERT_SLOTS), least: list_rows };
++    let desk = app.ui.mix_views.iter().any(|v| v == console::VIEW || v == "all") || console::CONSOLE_ONLY.load(std::sync::atomic::Ordering::Relaxed);
++    if desk {
++        console::desk_bar(app, ui);
++    }
++    if app.ui.mix_views.iter().any(|v| v == console::REEL_VIEW) || console::CONSOLE_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
++        console::reel(app, ui, &ids);
++    }
+     let tall = ui.available_height() < body;
+     let scroll = egui::ScrollArea::new([true, tall]).auto_shrink([false, false]).vertical_scroll_bar_label(crate::localization::text("Mix"));
+     scroll.show(ui, |ui| {
+@@ -325,6 +333,9 @@ pub(crate) fn content(app: &mut SoundApp, ui: &mut Ui) {
+         let h = if tall { body } else { ui.available_height().max(body) };
+         let strips = ui.horizontal_top(|ui| {
+             ui.spacing_mut().item_spacing.x = 1.0;
++            if desk {
++                console::cheek(ui, h);
++            }
+             // Looked up once a redraw, not per strip: a session can have hundreds of tracks, and every strip is
+             // drawn, those scrolled out of view too.
+             let session = app.engine.session_arc();
+@@ -339,6 +350,9 @@ pub(crate) fn content(app: &mut SoundApp, ui: &mut Ui) {
+                     strip(app, ui, *id, StripPlace { chain, frame_sides: *frame_sides, bands, list }, scroll_to == Some(*id), deep_top, h)
+                 })
+                 .collect();
++            if desk {
++                console::cheek(ui, h);
++            }
+             let columns: Vec<Rect> = drawn.iter().map(|d| d.column).collect();
+             let needed = drawn.iter().map(|d| d.needed).fold(0.0, f32::max);
+             if measured.is_none_or(|m| (needed - m).abs() > 0.5) {
+@@ -730,7 +744,7 @@ struct ListRows {
+ 
+ /// The rows a strip's insert list always has: as many as the insert sections the Mix shows would, up to ten.
+ fn least_list_rows(app: &SoundApp) -> usize {
+-    if app.ui.insert_slots != InsertLayout::List {
++    if app.ui.insert_slots != InsertLayout::List || console::CONSOLE_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
+         return 0;
+     }
+     let shown = INSERT_SECTIONS.iter().filter(|s| app.ui.mix_views.iter().any(|v| v == s.id || v == "all")).count();
+@@ -740,6 +754,10 @@ fn least_list_rows(app: &SoundApp) -> usize {
+ impl StripCtx<'_> {
+     /// Whether the mixer shows the section named `view`.
+     fn shows(&self, view: &str) -> bool {
++        // Console Only keeps the board: the console strip, the colours, the pans and the faders.
++        if console::CONSOLE_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
++            return matches!(view, "console" | "color" | "meters");
++        }
+         self.all || self.views.iter().any(|x| x == view)
+     }
+ 
+@@ -836,12 +854,16 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, place: StripPlace, scroll
+     y = preamp_section(app, ui, &cx, y);
+     y = instrument_section(app, ui, &cx, y);
+     y = slot_sections(app, ui, &cx, y);
++    y = console::section(app, ui, &cx, y);
+     y = eq_section(ui, &cx, app.engine.session().sample_rate.hz() as f32, y);
+     y = io_section(app, ui, &cx, y);
+     y = group_selector(app, ui, &cx, y);
+     y = pan_section(app, ui, &cx, y);
+     y = toggle_rows(app, ui, &cx, y);
+     let needed = y - r.min.y + MIN_FADER_H + cx.foot_h() - (list.rows - list.least) as f32 * SLOT_PITCH;
++    if cx.shows(console::VIEW) || console::CONSOLE_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
++        console::brushed(ui.painter(), Rect::from_min_max(pos2(column.min.x + 1.0, y), pos2(column.max.x, r.max.y - cx.foot_h())), id.0);
++    }
+     fader_and_meter(app, ui, &cx, y);
+     name_and_readout(app, ui, &cx);
+     // Drawn last so keyboard focus reaches it after the fader and the volume readout, as it sits under them.
+@@ -1473,8 +1495,16 @@ fn fader_and_meter(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) {
+     let wide_meter = (if track.kind == TrackKind::Master { app.engine.session().main_format() } else { track.format }).channels() > 2;
+     let fr = Rect::from_min_size(pos2(x0, y), vec2(inner_w * if wide_meter { 0.45 } else { 0.6 }, fh));
+     let display_db = mixer_display_volume_db(app, track, id);
+-    if let Some(db) = fader(ui, fr, display_db, ui.scope_id().with(("fader", id.0)), &format!("{} level", track.name)) {
++    let (moved, fader_resp) = fader_with(ui, fr, display_db, ui.scope_id().with(("fader", id.0)), &format!("{} level", track.name));
++    if fader_resp.clicked() && ui.input(|i| i.modifiers.shift) {
++        console::toggle_gang(app, id, &track.name);
++    }
++    if let Some(db) = moved {
+         move_track_fader(app, id, display_db, db);
++        console::move_gang(app, id, db - display_db);
++    }
++    if console::ganged(id) {
++        console::gang_mark(ui.painter(), fr, display_db);
+     }
+     let md = app.meters.get(&id).copied().unwrap_or_default();
+     let slot = fader_slot(fr);
+diff --git a/crates/ui-egui/src/mix_window/console.rs b/crates/ui-egui/src/mix_window/console.rs
+new file mode 100644
+index 0000000..7721557
+--- /dev/null
++++ b/crates/ui-egui/src/mix_window/console.rs
+@@ -0,0 +1,552 @@
++//! The console in the Mix window, as the room has it: a channel strip on every track (EQ and filters on insert H,
++//! dynamics on I, tape on J, the same slots the room's strip uses, so the two stay one strip), the desk bar (strip on
++//! every track, tape on the buses and master, every track set to 0 VU), ganged faders, the master's K-14 and
++//! correlation, wood and brushed metal, and Console Only: the board with the multitrack running on a reel above it.
++
++use std::collections::BTreeSet;
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicBool, Ordering};
++
++use egui::{Align2, Color32, Painter, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
++use serde_json::json;
++use soundcraft_model::{Track, TrackId, TrackKind};
++
++use super::StripCtx;
++use crate::SoundApp;
++use crate::theme::{Tokens, bold, regular, rgb};
++
++/// The room's strip lives on the last three inserts: H for EQ and filters, I for dynamics, J for tape.
++pub(crate) const EQ_SLOT: usize = 7;
++pub(crate) const DYN_SLOT: usize = 8;
++pub(crate) const TAPE_SLOT: usize = 9;
++/// The Mix view that shows the console strip (View › Mix Window › Console Strip).
++pub(crate) const VIEW: &str = "console";
++/// The Mix view that runs the multitrack on a reel over the strips (View › Mix Window › Tape Reel).
++pub(crate) const REEL_VIEW: &str = "reel";
++/// Window › Console Only: the Mix in the main window with the reel and the console strip, nothing else to learn.
++pub(crate) static CONSOLE_ONLY: AtomicBool = AtomicBool::new(false);
++/// The faders Shift-click has ganged: a move of one moves them all by the same amount.
++static GANG: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
++
++const ROW_H: f32 = 18.0;
++const ROW_GAP: f32 = 2.0;
++const HEAD_H: f32 = 14.0;
++/// The section's height: its label and four rows (EQ, dynamics, tape, and the master's meters).
++pub(crate) const SECTION_H: f32 = HEAD_H + 4.0 * (ROW_H + ROW_GAP) + 2.0;
++const REEL_H: f32 = 132.0;
++const AMBER: Color32 = Color32::from_rgb(236, 168, 64);
++/// How many points of tape go past the head in a second on the reel.
++const TAPE_PPS: f32 = 46.0;
++
++fn gang() -> std::sync::MutexGuard<'static, BTreeSet<u64>> {
++    GANG.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
++}
++
++pub(crate) fn ganged(id: TrackId) -> bool {
++    gang().contains(&id.0)
++}
++
++pub(crate) fn toggle_gang(app: &mut SoundApp, id: TrackId, name: &str) {
++    let mut g = gang();
++    let now = if g.remove(&id.0) { false } else { g.insert(id.0) };
++    let n = g.len();
++    drop(g);
++    app.ui.say(if now {
++        format!("{name} ganged: {n} faders move together. Shift-click it again to let it go.")
++    } else {
++        format!("{name} left the gang.")
++    });
++}
++
++/// Gang (`value` true or absent) or let go of (`value` false) the faders of `ids`; no ids lets every fader go.
++/// Answers the faders ganged now.
++pub(crate) fn set_gang(ids: &[u64], value: Option<bool>) -> Vec<u64> {
++    let mut g = gang();
++    if ids.is_empty() {
++        g.clear();
++    }
++    for id in ids {
++        if value.unwrap_or(true) {
++            g.insert(*id);
++        } else {
++            g.remove(id);
++        }
++    }
++    g.iter().copied().collect()
++}
++
++/// After the lead fader moved by `delta` dB, move the rest of its gang by the same amount, in the same Undo step.
++pub(crate) fn move_gang(app: &mut SoundApp, lead: TrackId, delta: f32) {
++    if !ganged(lead) || delta.abs() < 1e-4 || !delta.is_finite() {
++        return;
++    }
++    let others: Vec<u64> = gang().iter().copied().filter(|t| *t != lead.0 && app.engine.session().track(TrackId(*t)).is_some()).collect();
++    if !others.is_empty() {
++        let _ = app.engine.execute_merged("mix.volume", &json!({"tracks": others, "delta_db": delta}), &format!("fader:{}", lead.0));
++    }
++}
++
++/// An amber ring on a ganged fader's cap, as the room paints its ganged caps.
++pub(crate) fn gang_mark(p: &Painter, fr: Rect, db: f32) {
++    let slot = crate::widgets::fader_slot(fr);
++    let y = slot.max.y - slot.height() * soundcraft_model::fader_db_to_pos(db);
++    let cap_w = (fr.width() * 0.4).clamp(16.0, 18.0);
++    let cap = Rect::from_center_size(pos2(slot.center().x, y), vec2(cap_w, 40.0)).expand(1.5);
++    p.rect_stroke(cap, 4.0, Stroke::new(2.0, AMBER), egui::StrokeKind::Outside);
++    p.text(pos2(cap.max.x + 2.0, cap.min.y), Align2::LEFT_TOP, "G", bold(8.0), AMBER);
++}
++
++fn has_inserts(kind: TrackKind) -> bool {
++    matches!(kind, TrackKind::Audio | TrackKind::Aux | TrackKind::Master | TrackKind::Instrument)
++}
++
++fn insert(track: &Track, slot: usize) -> Option<&soundcraft_model::Insert> {
++    track.mixer.inserts.get(slot).and_then(Option::as_ref)
++}
++
++fn param(ins: &soundcraft_model::Insert, id: &str, or: f32) -> f32 {
++    ins.params.get(id).copied().unwrap_or(or)
++}
++
++/// The plug-in and starting settings each part of the strip begins with: a flat EQ, a gentle leveller that rides
++/// a track set to 0 VU by a dB or two, and tape barely pushed.
++fn start_of(slot: usize) -> (&'static str, serde_json::Value) {
++    match slot {
++        EQ_SLOT => ("eq_7band", json!({})),
++        DYN_SLOT => ("compressor", json!({"threshold": -18.0, "ratio": 2.0, "attack": 10.0, "release": 450.0, "knee": 10.0})),
++        _ => ("saturator", json!({"drive": 3.0, "mix": 100.0})),
++    }
++}
++
++/// Put the strip's own plug-in on `slot` when the slot is empty. A slot already used by any plug-in is kept as it is.
++fn ensure(app: &mut SoundApp, id: TrackId, slot: usize) -> bool {
++    let used = app.engine.session().track(id).is_some_and(|t| insert(t, slot).is_some());
++    if used {
++        return true;
++    }
++    let (plugin, params) = start_of(slot);
++    app.run("mix.insert", json!({"track": id.0, "slot": slot, "plugin": plugin, "params": params})).is_ok()
++}
++
++fn row(ui: &mut Ui, r: Rect, id: egui::Id, label: &str, on: bool, name: String, tip: &'static str) -> Response {
++    let t = Tokens::current();
++    let resp = ui.interact(r, id, Sense::click_and_drag());
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &name));
++    let p = ui.painter();
++    p.rect_filled(r, 2.0, if on { t.counter_bg } else { t.slot_empty });
++    p.rect_stroke(r, 2.0, Stroke::new(1.0, if resp.hovered() { t.accent } else { Color32::from_black_alpha(90) }), egui::StrokeKind::Inside);
++    p.text(pos2(r.min.x + 3.0, r.center().y), Align2::LEFT_CENTER, label, bold(8.0), if on { AMBER } else { t.text_dim });
++    resp.on_hover_text(crate::localization::text(tip))
++}
++
++/// The console strip on one Mix strip. Every strip keeps the section's height, so the sections line up; tracks
++/// without inserts (MIDI, VCA, folders, picture) leave it empty.
++pub(super) fn section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) -> f32 {
++    if !(cx.shows(VIEW) || CONSOLE_ONLY.load(Ordering::Relaxed)) {
++        return y;
++    }
++    let StripCtx { track, id, x0, inner_w, narrow, .. } = *cx;
++    let t = Tokens::current();
++    let sec = Rect::from_min_size(pos2(x0, y), vec2(inner_w, SECTION_H));
++    crate::widgets::inset(ui.painter(), sec, t.strip_section);
++    if !has_inserts(track.kind) || track.inactive {
++        return sec.max.y + 4.0;
++    }
++    super::section_label(ui, sec, "CONSOLE", narrow);
++    let sr = app.engine.session().sample_rate.hz() as f32;
++    let row_at = |k: usize| Rect::from_min_size(pos2(x0 + 2.0, sec.min.y + HEAD_H + k as f32 * (ROW_H + ROW_GAP)), vec2(inner_w - 4.0, ROW_H));
++    let scope = ui.scope_id();
++
++    // EQ and filters.
++    let r = row_at(0);
++    let eq = insert(track, EQ_SLOT).cloned();
++    let resp = row(
++        ui,
++        r,
++        scope.with(("console_eq", id.0)),
++        "EQ",
++        eq.is_some(),
++        format!("Console EQ for {}", track.name),
++        "EQ and filters (insert H). Click to open it: the curve shows what you take away and what you add. Cut first, boost little.",
++    );
++    let draw = Rect::from_min_max(pos2(r.min.x + 18.0, r.min.y + 2.0), pos2(r.max.x - 2.0, r.max.y - 2.0));
++    match &eq {
++        Some(i) if i.plugin == "eq_7band" => {
++            let n = 24;
++            let top = (sr * 0.5 * 0.99).min(20_000.0);
++            let freqs: Vec<f32> = (0..n).map(|k| 20.0 * (top / 20.0).powf(k as f32 / (n - 1) as f32)).collect();
++            let params: Vec<(&str, f32)> = i.params.iter().map(|(k, v)| (k.as_str(), *v)).collect();
++            let resp_db = soundcraft_dsp::eq7_response(&params, &freqs, sr);
++            ui.painter().hline(draw.x_range(), draw.center().y, Stroke::new(1.0, t.text_dim.gamma_multiply(0.4)));
++            let pts: Vec<egui::Pos2> = resp_db
++                .iter()
++                .enumerate()
++                .map(|(k, db)| {
++                    pos2(draw.min.x + draw.width() * k as f32 / (n - 1) as f32, draw.center().y - db.clamp(-18.0, 18.0) / 18.0 * draw.height() * 0.5)
++                })
++                .collect();
++            let ink = if i.bypass || !i.active { t.text_dim } else { t.counter_text };
++            ui.painter().add(egui::Shape::line(pts, Stroke::new(1.2, ink)));
++        }
++        Some(i) => {
++            ui.painter().text(draw.left_center(), Align2::LEFT_CENTER, short(&i.plugin), regular(8.0), t.text);
++        }
++        None => {
++            ui.painter().text(draw.left_center(), Align2::LEFT_CENTER, crate::localization::text("add"), regular(8.0), t.text_dim);
++        }
++    }
++    if resp.clicked() && ensure(app, id, EQ_SLOT) {
++        crate::plugin_windows::slot_click(app, (id, EQ_SLOT), false, resp.id);
++    }
++
++    // Dynamics.
++    let r = row_at(1);
++    let dy = insert(track, DYN_SLOT).cloned();
++    let resp = row(
++        ui,
++        r,
++        scope.with(("console_dyn", id.0)),
++        "DYN",
++        dy.is_some(),
++        format!("Console dynamics for {}", track.name),
++        "Dynamics (insert I): a leveller, a fast FET or a VCA. Click to open it. The amber bar is how far it turns the sound down right now: 1 to 3 dB holds a track together.",
++    );
++    let draw = Rect::from_min_max(pos2(r.min.x + 22.0, r.min.y + 2.0), pos2(r.max.x - 2.0, r.max.y - 2.0));
++    if let Some(i) = &dy {
++        let kind = match i.plugin.as_str() {
++            "maximizer" => "Limit",
++            "compressor" if param(i, "limiter", 0.0) > 0.5 => "Limit",
++            "compressor" if param(i, "attack", 10.0) < 1.0 && param(i, "ratio", 4.0) >= 4.0 => "FET",
++            "compressor" if param(i, "knee", 6.0) >= 8.0 && param(i, "attack", 10.0) >= 5.0 && param(i, "release", 100.0) >= 200.0 => "Lev",
++            "compressor" => "VCA",
++            other => short(other),
++        };
++        let gr = app.meters.get(&id).map_or(0.0, |m| m.gr);
++        let bar =
++            Rect::from_min_max(pos2(draw.min.x + if narrow { 0.0 } else { 20.0 }, draw.center().y - 2.5), pos2(draw.max.x, draw.center().y + 2.5));
++        if !narrow {
++            ui.painter().text(draw.left_center(), Align2::LEFT_CENTER, kind, regular(8.0), t.text);
++        }
++        ui.painter().rect_filled(bar, 1.0, Color32::from_black_alpha(120));
++        let lit = (gr / 12.0).clamp(0.0, 1.0);
++        if lit > 0.0 {
++            ui.painter().rect_filled(Rect::from_min_max(pos2(bar.max.x - bar.width() * lit, bar.min.y), bar.max), 1.0, AMBER);
++        }
++    } else {
++        ui.painter().text(draw.left_center(), Align2::LEFT_CENTER, crate::localization::text("add"), regular(8.0), t.text_dim);
++    }
++    if resp.clicked() && ensure(app, id, DYN_SLOT) {
++        crate::plugin_windows::slot_click(app, (id, DYN_SLOT), false, resp.id);
++    }
++
++    // Tape: drag sideways to push it, click to open it.
++    let r = row_at(2);
++    let tape = insert(track, TAPE_SLOT).cloned();
++    let resp = row(
++        ui,
++        r,
++        scope.with(("console_tape", id.0)),
++        "TAPE",
++        tape.is_some(),
++        format!("Console tape for {}", track.name),
++        "Tape (insert J). Drag sideways to push it harder: a little warms and glues, a lot thickens and rounds the hits. Click to open it.",
++    );
++    let draw = Rect::from_min_max(pos2(r.min.x + 26.0, r.min.y + 2.0), pos2(r.max.x - 2.0, r.max.y - 2.0));
++    let drive = tape.as_ref().filter(|i| i.plugin == "saturator").map(|i| param(i, "drive", 6.0));
++    match (&tape, drive) {
++        (_, Some(d)) => {
++            let bar = Rect::from_min_max(pos2(draw.min.x, draw.center().y - 2.5), pos2(draw.max.x, draw.center().y + 2.5));
++            ui.painter().rect_filled(bar, 1.0, Color32::from_black_alpha(120));
++            let w = (d / 18.0).clamp(0.0, 1.0);
++            let warm = Color32::from_rgb(196, (150.0 - 70.0 * w) as u8, 70);
++            ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * w, bar.height())), 1.0, warm);
++        }
++        (Some(i), None) => {
++            ui.painter().text(draw.left_center(), Align2::LEFT_CENTER, short(&i.plugin), regular(8.0), t.text);
++        }
++        (None, None) => {
++            ui.painter().text(draw.left_center(), Align2::LEFT_CENTER, crate::localization::text("add"), regular(8.0), t.text_dim);
++        }
++    }
++    if resp.dragged() && (drive.is_some() || tape.is_none()) {
++        let dx = ui.input(|i| i.pointer.delta().x);
++        if dx != 0.0 && ensure(app, id, TAPE_SLOT) {
++            let now = app.engine.session().track(id).and_then(|t| insert(t, TAPE_SLOT)).map_or(3.0, |i| param(i, "drive", 6.0));
++            let to = (now + dx * 0.12).clamp(0.0, 36.0);
++            let _ = app.engine.execute_merged(
++                "mix.insert_param",
++                &json!({"track": id.0, "slot": TAPE_SLOT, "param": "drive", "value": to}),
++                &format!("tape:{}", id.0),
++            );
++            app.ui.say(format!("{}: tape pushed to {to:.1} dB", track.name));
++        }
++    } else if resp.clicked() && ensure(app, id, TAPE_SLOT) {
++        crate::plugin_windows::slot_click(app, (id, TAPE_SLOT), false, resp.id);
++    }
++
++    // The master's meters: K-14 (0 is 14 dB under full scale) and how wide the mix is.
++    if track.kind == TrackKind::Master {
++        let r = row_at(3);
++        let l = if app.player.is_some() { app.meter_snapshot.loudness } else { Default::default() };
++        let half = Rect::from_min_max(r.min, pos2(r.center().x - 1.0, r.max.y));
++        let k = l.k14_db;
++        k14_bar(ui, half, k);
++        let right = Rect::from_min_max(pos2(r.center().x + 1.0, r.min.y), r.max);
++        corr_bar(ui, right, l.correlation);
++        ui.interact(r, scope.with(("console_meters", id.0)), Sense::hover()).on_hover_text(crate::localization::text(
++            "K-14: an average meter where 0 is 14 dB under full scale. Mix with the loud parts near 0 and never past +4. Correlation: +1 is mono, 0 is wide, left of centre means parts cancel when the mix is heard in mono.",
++        ));
++    }
++    sec.max.y + 4.0
++}
++
++fn short(plugin: &str) -> &str {
++    soundcraft_dsp::plugin_info(plugin).map_or(plugin, |i| i.short_name)
++}
++
++fn k14_bar(ui: &Ui, r: Rect, k: f32) {
++    let t = Tokens::current();
++    let p = ui.painter();
++    p.rect_filled(r, 2.0, t.counter_bg);
++    p.text(pos2(r.min.x + 2.0, r.center().y), Align2::LEFT_CENTER, "K", bold(8.0), t.text_dim);
++    let bar = Rect::from_min_max(pos2(r.min.x + 10.0, r.center().y - 3.0), pos2(r.max.x - 2.0, r.center().y + 3.0));
++    let at = |db: f32| bar.min.x + bar.width() * ((db + 20.0) / 28.0).clamp(0.0, 1.0);
++    p.rect_filled(bar, 1.0, Color32::from_black_alpha(140));
++    if k.is_finite() {
++        let col = if k > 4.0 {
++            t.meter_red
++        } else if k > 0.0 {
++            t.meter_yellow
++        } else {
++            t.meter_green
++        };
++        p.rect_filled(Rect::from_min_max(bar.min, pos2(at(k), bar.max.y)), 1.0, col);
++    }
++    p.vline(at(0.0), bar.min.y - 2.0..=bar.max.y + 2.0, Stroke::new(1.0, t.text));
++}
++
++fn corr_bar(ui: &Ui, r: Rect, c: f32) {
++    let t = Tokens::current();
++    let p = ui.painter();
++    p.rect_filled(r, 2.0, t.counter_bg);
++    let bar = Rect::from_min_max(pos2(r.min.x + 3.0, r.center().y - 3.0), pos2(r.max.x - 3.0, r.center().y + 3.0));
++    p.rect_filled(bar, 1.0, Color32::from_black_alpha(140));
++    p.vline(bar.center().x, bar.min.y - 2.0..=bar.max.y + 2.0, Stroke::new(1.0, t.text_dim));
++    if c.is_finite() {
++        let x = bar.center().x + bar.width() * 0.5 * c.clamp(-1.0, 1.0);
++        let col = if c < 0.0 { t.meter_red } else { t.meter_green };
++        p.rect_filled(Rect::from_center_size(pos2(x, bar.center().y), vec2(3.0, bar.height() + 2.0)), 1.0, col);
++    }
++}
++
++/// Fine brushed-metal grain over a strip's fader panel.
++pub(super) fn brushed(p: &Painter, r: Rect, seed: u64) {
++    if r.height() < 4.0 {
++        return;
++    }
++    let mut h = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
++    let mut y = r.min.y + 0.5;
++    while y < r.max.y {
++        h ^= h << 13;
++        h ^= h >> 7;
++        h ^= h << 17;
++        let a = (h % 9) as u8 + 2;
++        let c = if h & 0x100 == 0 { Color32::from_white_alpha(a) } else { Color32::from_black_alpha(a + 4) };
++        p.hline(r.min.x..=r.max.x, y, Stroke::new(1.0, c));
++        y += 1.5 + ((h >> 9) % 3) as f32 * 0.5;
++    }
++}
++
++/// A console's wooden end cheek: figured grain down a walnut board.
++pub(super) fn cheek(ui: &mut Ui, h: f32) {
++    let (r, _) = ui.allocate_exact_size(vec2(16.0, h), Sense::hover());
++    let p = ui.painter();
++    p.rect_filled(r, 2.0, rgb([86, 52, 30]));
++    for k in 0..9 {
++        let x0 = r.min.x + 1.5 + k as f32 * 1.6;
++        let mut pts = Vec::new();
++        let mut y = r.min.y;
++        while y <= r.max.y {
++            let wob = ((y * 0.021 + k as f32 * 1.7).sin() * 0.9 + (y * 0.0063 + k as f32).sin() * 1.3) * 0.8;
++            pts.push(pos2(x0 + wob, y));
++            y += 6.0;
++        }
++        let shade = if k % 3 == 0 { Color32::from_rgba_unmultiplied(40, 20, 8, 110) } else { Color32::from_rgba_unmultiplied(150, 96, 56, 60) };
++        p.add(egui::Shape::line(pts, Stroke::new(1.0, shade)));
++    }
++    p.vline(r.min.x + 0.5, r.y_range(), Stroke::new(1.0, Color32::from_white_alpha(30)));
++    p.vline(r.max.x - 0.5, r.y_range(), Stroke::new(1.0, Color32::from_black_alpha(120)));
++}
++
++/// The desk bar over the strips: the whole console in four buttons, and what the gang is doing.
++pub(super) fn desk_bar(app: &mut SoundApp, ui: &mut Ui) {
++    let t = Tokens::current();
++    egui::Frame::NONE.fill(t.toolbar_bg).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
++        ui.horizontal(|ui| {
++            ui.label(egui::RichText::new(crate::localization::text("DESK")).font(bold(10.0)).color(AMBER));
++            let tip = |r: Response, s: &'static str| r.on_hover_text(crate::localization::text(s));
++            if tip(ui.button(crate::localization::text("Strip on every track")), "Puts the console EQ on insert H of every audio, instrument and aux track that has nothing there. A flat EQ changes nothing until you shape it.").clicked() {
++                let ids: Vec<TrackId> = app.engine.session().tracks.iter().filter(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Instrument | TrackKind::Aux) && insert(t, EQ_SLOT).is_none()).map(|t| t.id).collect();
++                let n = ids.iter().filter(|id| ensure(app, **id, EQ_SLOT)).count();
++                app.ui.say(format!("The console EQ is on {n} more tracks. Click EQ on a strip to shape it."));
++            }
++            if tip(ui.button(crate::localization::text("Tape on buses and master")), "Puts tape on insert J of every aux (bus) and the master, pushed 3 dB: the glue of a mix run to tape. Drag TAPE on a strip to push it more.").clicked() {
++                let ids: Vec<TrackId> = app.engine.session().tracks.iter().filter(|t| matches!(t.kind, TrackKind::Aux | TrackKind::Master) && insert(t, TAPE_SLOT).is_none()).map(|t| t.id).collect();
++                let n = ids.iter().filter(|id| ensure(app, **id, TAPE_SLOT)).count();
++                app.ui.say(format!("Tape is on {n} more buses."));
++            }
++            if tip(ui.button(crate::localization::text("Set every track to 0 VU")), "Trims every audio track so it averages -18 dBFS (0 VU) with peaks under -6: the level a console is built for. The Gain Staging window opens to show what moved and why.").clicked() {
++                let said = match app.run("mix.gain_stage", json!({})) {
++                    Ok(_) => "Every track trimmed to 0 VU (-18 dBFS average, peaks under -6). The faders are free to mix again.".to_string(),
++                    Err(e) => format!("Gain staging did not run: {e}"),
++                };
++                app.ui.say(said);
++                crate::guide::STAGING_OPEN.store(true, Ordering::Relaxed);
++            }
++            let only = CONSOLE_ONLY.load(Ordering::Relaxed);
++            if tip(ui.selectable_label(only, crate::localization::text("Console only")), "Just the board and the multitrack running on a reel: mix with faders, nothing else in the way.").clicked() {
++                let _ = app.run("window.console_only", json!({"value": !only}));
++            }
++            let n = gang().len();
++            ui.separator();
++            if n > 0 {
++                if tip(ui.button(format!("{} {n}  ×", crate::localization::text("Gang"))), "Lets every ganged fader go.").clicked() {
++                    gang().clear();
++                    app.ui.say("No faders are ganged.".into());
++                }
++            } else {
++                ui.label(egui::RichText::new(crate::localization::text("Shift-click faders to gang them")).font(regular(10.0)).color(t.text_dim));
++            }
++        });
++    });
++}
++
++/// The multitrack on a reel of two-inch tape: one lane per track running past the head, the reels turning, a
++/// mechanical counter. Drag the tape to scrub.
++pub(super) fn reel(app: &mut SoundApp, ui: &mut Ui, ids: &[TrackId]) {
++    let t = Tokens::current();
++    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), REEL_H), Sense::click_and_drag());
++    let p = ui.painter_at(r);
++    // The deck's wooden board.
++    p.rect_filled(r, 0.0, rgb([58, 36, 22]));
++    let mut y = r.min.y + 2.0;
++    let mut k = 0u32;
++    while y < r.max.y {
++        let a = 20 + (k * 37 % 30) as u8;
++        p.hline(r.x_range(), y, Stroke::new(1.0, Color32::from_rgba_unmultiplied(110, 70, 40, a)));
++        y += 3.0 + (k % 4) as f32;
++        k += 1;
++    }
++    let s = app.engine.session();
++    let sr = s.sample_rate.hz() as f32;
++    let pos = app.position() as f32;
++    let lanes: Vec<&Track> =
++        ids.iter().filter_map(|id| s.track(*id)).filter(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Instrument | TrackKind::Midi)).collect();
++    let end = lanes.iter().flat_map(|t| t.clips().iter().map(|c| (c.start + c.length) as f32)).fold(sr * 60.0, f32::max);
++    let done = (pos / end).clamp(0.0, 1.0);
++    let rad = (REEL_H * 0.5 - 8.0).min(58.0);
++    let left = pos2(r.min.x + rad + 10.0, r.center().y);
++    let right = pos2(r.max.x - rad - 10.0, r.center().y);
++    let turn = pos / sr * 2.4;
++    for (c, pack, dir) in [(left, 1.0 - done, 1.0), (right, done, 1.0)] {
++        // the pack of tape wound on the reel, then the metal flange over it
++        let packed = rad * (0.36 + 0.6 * pack.sqrt());
++        p.circle_filled(c, packed, rgb([52, 34, 22]));
++        p.circle_stroke(c, packed, Stroke::new(1.0, Color32::from_black_alpha(160)));
++        p.circle_stroke(c, rad, Stroke::new(2.0, Color32::from_gray(180)));
++        for w in 0..3 {
++            let a = turn * dir + w as f32 * std::f32::consts::TAU / 3.0;
++            let (sa, ca) = a.sin_cos();
++            let inner = pos2(c.x + ca * rad * 0.2, c.y + sa * rad * 0.2);
++            let outer = pos2(c.x + ca * rad * 0.93, c.y + sa * rad * 0.93);
++            p.line_segment([inner, outer], Stroke::new(5.0, Color32::from_gray(150)));
++            p.line_segment([inner, outer], Stroke::new(1.0, Color32::from_gray(220)));
++        }
++        p.circle_filled(c, rad * 0.18, Color32::from_gray(200));
++        p.circle_filled(c, rad * 0.07, Color32::from_gray(40));
++    }
++    // The tape between the reels, lane by lane.
++    let tape = Rect::from_min_max(pos2(left.x + rad + 14.0, r.min.y + 18.0), pos2(right.x - rad - 14.0, r.max.y - 10.0));
++    if tape.width() < 40.0 {
++        return;
++    }
++    p.rect_filled(tape, 0.0, rgb([74, 46, 28]));
++    let head_x = tape.center().x;
++    let n = lanes.len().max(1);
++    let lane_h = tape.height() / n as f32;
++    let p_tape = ui.painter_at(tape);
++    for (i, tr) in lanes.iter().enumerate() {
++        let ly = tape.min.y + i as f32 * lane_h;
++        if i > 0 {
++            p_tape.hline(tape.x_range(), ly, Stroke::new(1.0, Color32::from_black_alpha(70)));
++        }
++        let col = rgb(tr.color);
++        for c in tr.clips() {
++            let x0 = head_x + (c.start as f32 - pos) / sr * TAPE_PPS;
++            let x1 = head_x + ((c.start + c.length) as f32 - pos) / sr * TAPE_PPS;
++            if x1 < tape.min.x || x0 > tape.max.x {
++                continue;
++            }
++            let cr = Rect::from_min_max(pos2(x0, ly + 1.5), pos2(x1, ly + lane_h - 1.5));
++            p_tape.rect_filled(cr, 1.0, Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), if c.muted { 40 } else { 120 }));
++            // the magnetised track: a darker stripe down the middle of the lane
++            p_tape.hline(cr.x_range(), cr.center().y, Stroke::new((lane_h * 0.18).max(1.0), Color32::from_black_alpha(60)));
++            // grease-pencil splice marks at the clip's ends
++            for x in [x0, x1] {
++                p_tape.vline(x, cr.y_range(), Stroke::new(1.0, Color32::from_rgb(240, 236, 220)));
++            }
++            if cr.width() > 40.0 && lane_h > 11.0 {
++                p_tape.text(
++                    pos2(cr.min.x.max(tape.min.x) + 3.0, cr.center().y),
++                    Align2::LEFT_CENTER,
++                    &c.name,
++                    regular(8.0),
++                    Color32::from_rgb(240, 232, 214),
++                );
++            }
++        }
++        if lane_h > 10.0 {
++            p_tape.text(pos2(tape.min.x + 3.0, ly + lane_h * 0.5), Align2::LEFT_CENTER, &tr.name, regular(8.0), Color32::from_white_alpha(120));
++        }
++    }
++    // oxide sheen and the tape's edges
++    p.hline(tape.x_range(), tape.min.y + 1.0, Stroke::new(1.0, Color32::from_white_alpha(30)));
++    p.hline(tape.x_range(), tape.max.y - 1.0, Stroke::new(1.0, Color32::from_black_alpha(120)));
++    // The tape path round guide posts to the reels.
++    for (from, to) in [
++        (pos2(left.x, left.y - rad * (0.36 + 0.6 * (1.0 - done).sqrt())), tape.left_top()),
++        (pos2(right.x, right.y - rad * (0.36 + 0.6 * done.sqrt())), tape.right_top()),
++    ] {
++        p.line_segment([from, to], Stroke::new(2.0, rgb([74, 46, 28])));
++    }
++    // The head block with its gap, where the sound is now.
++    let head = Rect::from_center_size(pos2(head_x, tape.center().y), vec2(14.0, tape.height() + 14.0));
++    p.rect_filled(head, 3.0, Color32::from_gray(170));
++    p.rect_stroke(head, 3.0, Stroke::new(1.0, Color32::from_gray(60)), egui::StrokeKind::Inside);
++    p.vline(head_x, head.y_range(), Stroke::new(1.5, t.playhead));
++    // The counter: hours, minutes, seconds on white drums.
++    let secs = (pos / sr).max(0.0) as u64;
++    let digits = format!("{:02}{:02}{:02}", secs / 3600, secs / 60 % 60, secs % 60);
++    let cw = 9.0;
++    let c0 = pos2(head_x - cw * 3.0 - 3.0, r.min.y + 2.0);
++    for (i, ch) in digits.chars().enumerate() {
++        let x = c0.x + i as f32 * cw + (i / 2) as f32 * 3.0;
++        let box_ = Rect::from_min_size(pos2(x, c0.y), vec2(cw - 1.0, 13.0));
++        p.rect_filled(box_, 1.0, Color32::from_rgb(236, 232, 220));
++        p.text(box_.center(), Align2::CENTER_CENTER, ch.to_string(), bold(10.0), Color32::from_gray(20));
++    }
++    // Scrub: dragging the tape pulls it past the head.
++    if resp.dragged() {
++        let dx = ui.input(|i| i.pointer.delta().x);
++        if dx != 0.0 {
++            let to = (pos - dx / TAPE_PPS * sr).max(0.0) as i64;
++            let _ = app.run("transport.locate", json!({"at": to}));
++        }
++    }
++    resp.on_hover_text(crate::localization::text(
++        "The multitrack on tape. Each lane is a track; the head in the middle is where you are. Drag the tape to scrub.",
++    ));
++    if app.is_playing() {
++        ui.ctx().request_repaint();
++    }
++}
 diff --git a/crates/ui-egui/src/panels.rs b/crates/ui-egui/src/panels.rs
-index b6a9dcf..2be3130 100644
+index b6a9dcf..3c71c64 100644
 --- a/crates/ui-egui/src/panels.rs
 +++ b/crates/ui-egui/src/panels.rs
-@@ -12,6 +12,7 @@ mod clips;
- mod color_palette;
+@@ -13,6 +13,7 @@ mod color_palette;
  mod eq_graph;
  mod eq_panel;
-+mod hardware;
  pub(crate) mod escape;
++mod hardware;
  mod history;
  pub(crate) mod keyboard_shortcuts;
+ pub(crate) mod list_focus;
 diff --git a/crates/ui-egui/src/panels/extra_windows.rs b/crates/ui-egui/src/panels/extra_windows.rs
-index 416156a..926cbf2 100644
+index 416156a..665c00f 100644
 --- a/crates/ui-egui/src/panels/extra_windows.rs
 +++ b/crates/ui-egui/src/panels/extra_windows.rs
 @@ -53,6 +53,25 @@ impl ExtraState {
@@ -3021,11 +4243,28 @@ index 416156a..926cbf2 100644
  pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
      let flag = |v: &mut bool| {
          *v = p.get("value").and_then(Value::as_bool).unwrap_or(!*v);
-@@ -61,6 +80,19 @@ pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
+@@ -61,6 +80,36 @@ pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
      Some(match id {
          "window.renderer" => flag(&mut app.extra.show_renderer),
          "window.loudness" => flag(&mut app.extra.show_loudness),
 +        "window.room" => open_room(),
++        "mix.gang_faders" => {
++            // {tracks: [ids], value?: bool}: gang or let go of those faders; {tracks: []} lets every one go.
++            let ids: Vec<u64> = p.get("tracks").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
++            json!({"ganged": crate::mix_window::console::set_gang(&ids, p.get("value").and_then(Value::as_bool))})
++        }
++        "window.console_only" => {
++            use std::sync::atomic::Ordering;
++            let only = &crate::mix_window::console::CONSOLE_ONLY;
++            let v = p.get("value").and_then(Value::as_bool).unwrap_or(!only.load(Ordering::Relaxed));
++            only.store(v, Ordering::Relaxed);
++            if v {
++                app.ui.window = crate::MainWindow::Mix;
++                crate::mix_window::bring_forward(app, crate::MainWindow::Mix);
++                app.ui.say(crate::localization::text("Console only: the board and the multitrack on tape. Shift-click faders to gang them.").into());
++            }
++            json!({"value": v})
++        }
 +        "window.gain_staging" => {
 +            let now = !crate::guide::STAGING_OPEN.load(std::sync::atomic::Ordering::Relaxed);
 +            let v = p.get("value").and_then(Value::as_bool).unwrap_or(now);
@@ -3041,7 +4280,7 @@ index 416156a..926cbf2 100644
          "meters.loudness" => loudness_json(app.player.as_ref().map(soundcraft_playback::Player::loudness)),
          "meters.loudness_reset" => {
              reset_loudness(app);
-@@ -75,6 +107,8 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -75,6 +124,8 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
      auto_update(app, ctx);
      renderer(app, ctx);
      loudness(app, ctx);
@@ -3050,7 +4289,7 @@ index 416156a..926cbf2 100644
      if !super::look_window::show(app, ctx) {
          apply_customization(app, ctx);
      }
-@@ -190,6 +224,8 @@ fn loudness_json(l: Option<Loudness>) -> Value {
+@@ -190,6 +241,8 @@ fn loudness_json(l: Option<Loudness>) -> Value {
          "max_momentary_lufs": measured(v.max_momentary_lufs),
          "true_peak_db": measured(v.true_peak_db),
          "measured_secs": v.measured_secs,
@@ -3059,7 +4298,7 @@ index 416156a..926cbf2 100644
      })
  }
  
-@@ -212,6 +248,47 @@ fn reset_loudness(app: &mut SoundApp) {
+@@ -212,6 +265,69 @@ fn reset_loudness(app: &mut SoundApp) {
      app.meter_snapshot.loudness = Loudness::default();
  }
  
@@ -3069,17 +4308,33 @@ index 416156a..926cbf2 100644
 +    let t = Tokens::current();
 +    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(280.0), 112.0), Sense::hover());
 +    let k_text = measured(k14).map_or_else(|| crate::localization::text("not measured").to_owned(), |v| format!("{v:+.1}"));
-+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}: {k_text}. {}: {corr:+.2}", crate::localization::text("K-14"), crate::localization::text("Correlation"))));
++    resp.widget_info(|| {
++        egui::WidgetInfo::labeled(
++            egui::Role::Label,
++            true,
++            format!("{}: {k_text}. {}: {corr:+.2}", crate::localization::text("K-14"), crate::localization::text("Correlation")),
++        )
++    });
 +    let p = ui.painter();
 +    p.rect_filled(r, 5.0, egui::Color32::from_gray(14));
 +    let (lo, hi) = (-24.0f32, 8.0f32);
 +    let bar = egui::Rect::from_min_size(r.min + vec2(10.0, 18.0), vec2(r.width() - 20.0, 14.0));
 +    let x = |v: f32| bar.left() + ((v.clamp(lo, hi) - lo) / (hi - lo)) * bar.width();
-+    for (a, b, c) in [(lo, 0.0, egui::Color32::from_rgb(31, 58, 36)), (0.0, 4.0, egui::Color32::from_rgb(74, 60, 24)), (4.0, hi, egui::Color32::from_rgb(74, 28, 24))] {
++    for (a, b, c) in [
++        (lo, 0.0, egui::Color32::from_rgb(31, 58, 36)),
++        (0.0, 4.0, egui::Color32::from_rgb(74, 60, 24)),
++        (4.0, hi, egui::Color32::from_rgb(74, 28, 24)),
++    ] {
 +        p.rect_filled(egui::Rect::from_x_y_ranges(x(a)..=x(b), bar.y_range()), 0.0, c);
 +    }
 +    if let Some(v) = measured(k14) {
-+        let c = if v > 4.0 { egui::Color32::from_rgb(255, 74, 58) } else if v > 0.0 { egui::Color32::from_rgb(255, 192, 64) } else { egui::Color32::from_rgb(95, 212, 122) };
++        let c = if v > 4.0 {
++            egui::Color32::from_rgb(255, 74, 58)
++        } else if v > 0.0 {
++            egui::Color32::from_rgb(255, 192, 64)
++        } else {
++            egui::Color32::from_rgb(95, 212, 122)
++        };
 +        p.rect_filled(egui::Rect::from_x_y_ranges(bar.left()..=x(v), bar.shrink(2.0).y_range()), 0.0, c);
 +    }
 +    p.text(r.min + vec2(10.0, 4.0), egui::Align2::LEFT_TOP, crate::localization::text("K-14"), bold(10.5), t.text);
@@ -3091,7 +4346,13 @@ index 416156a..926cbf2 100644
 +    p.rect_filled(egui::Rect::from_x_y_ranges(line.left()..=cx(0.0), line.y_range()), 0.0, egui::Color32::from_rgb(74, 28, 24));
 +    p.rect_filled(egui::Rect::from_x_y_ranges(cx(0.0)..=line.right(), line.y_range()), 0.0, egui::Color32::from_rgb(31, 58, 36));
 +    p.rect_filled(egui::Rect::from_center_size(egui::pos2(cx(corr), line.center().y), vec2(3.0, 18.0)), 0.0, egui::Color32::from_rgb(243, 234, 214));
-+    p.text(egui::pos2(line.center().x, line.top() - 7.0), egui::Align2::CENTER_CENTER, crate::localization::text("correlation"), regular(9.5), t.text_dim);
++    p.text(
++        egui::pos2(line.center().x, line.top() - 7.0),
++        egui::Align2::CENTER_CENTER,
++        crate::localization::text("correlation"),
++        regular(9.5),
++        t.text_dim,
++    );
 +    let say = if corr < -0.3 {
 +        "Below -0.3 parts cancel in mono. On a UHJ print, sounds behind you push it down: bring them round to the sides."
 +    } else if corr < 0.25 {
@@ -3107,7 +4368,7 @@ index 416156a..926cbf2 100644
  /// The quietest level the Loudness window's bars show; full scale is 0.
  const LOUDNESS_BAR_FLOOR_DB: f32 = -60.0;
  
-@@ -231,7 +308,7 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -231,7 +347,7 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
      let shown = egui::Window::new(egui::RichText::new(crate::localization::text("Loudness")).font(bold(13.0)))
          .id(egui::Id::unique("Loudness"))
          .open(&mut open)
@@ -3116,7 +4377,7 @@ index 416156a..926cbf2 100644
          .resizable(false)
          .show(ctx, |ui| {
              let value = |db: f32, unit: &str| measured(db).map_or_else(|| format!("– {unit}"), |v| format!("{v:.1} {unit}"));
-@@ -261,6 +338,8 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -261,6 +377,8 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
                      ui.end_row();
                  }
              });
@@ -3127,10 +4388,10 @@ index 416156a..926cbf2 100644
          });
 diff --git a/crates/ui-egui/src/panels/hardware.rs b/crates/ui-egui/src/panels/hardware.rs
 new file mode 100644
-index 0000000..c7a524a
+index 0000000..2e4a1cd
 --- /dev/null
 +++ b/crates/ui-egui/src/panels/hardware.rs
-@@ -0,0 +1,1218 @@
+@@ -0,0 +1,1763 @@
 +//! Built-in plug-ins drawn as the hardware they stand for, with their workings in view: the leveller's lamp lighting its
 +//! photocell, the plate's steel sheet rippling, the tape loop running past its heads, the rotary cabinet's horn and drum.
 +//! Every unit is an original design of the kind of machine it is, not a copy of any maker's.
@@ -3234,30 +4495,172 @@ index 0000000..c7a524a
 +    let l = |name, what, a, b, ink, cap| Look { name, what, plate: [rgb(a), rgb(b)], ink: rgb(ink), cap: rgb(cap) };
 +    match u {
 +        Unit::Compressor => match character(params) {
-+            Character::Leveller => l("Optical leveller", "A lamp lights a photocell; the brighter it glows, the more the sound is turned down. It lets go slowly: it rides a whole phrase.", 0x5d5e59, 0x44453f, 0xf3ead6, 0x161616),
-+            Character::Fet => l("FET compressor", "A transistor turns the sound down fast enough to catch the very front of a drum.", 0x2b2c2e, 0x18191b, 0xe9e1cc, 0x101010),
-+            Character::Vca => l("VCA compressor", "A voltage-controlled amplifier squeezes each hit and lets go in time: punch for drums and bass.", 0x3c4146, 0x2a2e33, 0xf0e6cf, 0x8a1c14),
++            Character::Leveller => l(
++                "Optical leveller",
++                "A lamp lights a photocell; the brighter it glows, the more the sound is turned down. It lets go slowly: it rides a whole phrase.",
++                0x5d5e59,
++                0x44453f,
++                0xf3ead6,
++                0x161616,
++            ),
++            Character::Fet => l(
++                "FET compressor",
++                "A transistor turns the sound down fast enough to catch the very front of a drum.",
++                0x2b2c2e,
++                0x18191b,
++                0xe9e1cc,
++                0x101010,
++            ),
++            Character::Vca => l(
++                "VCA compressor",
++                "A voltage-controlled amplifier squeezes each hit and lets go in time: punch for drums and bass.",
++                0x3c4146,
++                0x2a2e33,
++                0xf0e6cf,
++                0x8a1c14,
++            ),
 +        },
 +        Unit::Limiter => l("Peak limiter", "Nothing above the ceiling gets out.", 0x4a2420, 0x2f1517, 0xf3ead6, 0x7c1c16),
-+        Unit::Tape => l("Tape machine", "Pushing sound onto tape rounds the fronts of loud notes, adds warm even harmonics and a little weight in the bass.", 0x5a5f61, 0x3e4345, 0xf3ead6, 0xd9cfb6),
-+        Unit::Gate => l("Noise gate", "A door that opens only when the sound is loud enough, so spill between the hits stays shut out.", 0x2f3438, 0x1d2124, 0xe9e1cc, 0x1d3a5a),
-+        Unit::DeEsser => l("De-esser", "A sieve in front of the voice that tightens only while a harsh s or t flies through.", 0x3b3f42, 0x2a2d30, 0xe9e1cc, 0x59636a),
-+        Unit::Plate => l("Plate reverb", "A big steel sheet hung on springs, set ringing by a driver and heard by contact microphones. The felt pad damps it.", 0x6b5640, 0x4b3b2b, 0xf3ead6, 0x2a2118),
-+        Unit::Chamber => l("Echo chamber", "A small tiled room with a speaker and a microphone. The further apart they stand, the bigger and wetter it sounds.", 0xe4dccb, 0xcfc4ad, 0x2a2118, 0x2a2118),
-+        Unit::TapeEcho => l("Tape echo", "A loop of tape runs past a record head and a playback head. Their distance is the delay; what comes off is fed back on again.", 0x2b2c2e, 0x1b1c1e, 0xd9d4c5, 0x101010),
-+        Unit::Decks if plugin == "flanger" => l("Two-deck flanger", "Two tape machines play the same sound. A thumb on one reel drags it behind the other, and the two sweep through each other.", 0x51575a, 0x393e41, 0xf3ead6, 0x161616),
-+        Unit::Decks => l("Doubling decks", "A second machine plays the same sound a few milliseconds late, gently wobbling, so one part sounds like two.", 0x51575a, 0x393e41, 0xf3ead6, 0x161616),
-+        Unit::Phaser => l("Phaser", "Stages that each shift the phase a little; mixed back with the dry sound they cut moving notches through it.", 0x3c3a52, 0x29283a, 0xe9e1f5, 0x16141f),
-+        Unit::Rotary => l("Rotary cabinet", "A horn and a drum spin inside a wooden cabinet, throwing the sound round the room.", 0x6e4b2f, 0x4e331f, 0xf3ead6, 0x2a1a10),
++        Unit::Tape => l(
++            "Tape machine",
++            "Pushing sound onto tape rounds the fronts of loud notes, adds warm even harmonics and a little weight in the bass.",
++            0x5a5f61,
++            0x3e4345,
++            0xf3ead6,
++            0xd9cfb6,
++        ),
++        Unit::Gate => l(
++            "Noise gate",
++            "A door that opens only when the sound is loud enough, so spill between the hits stays shut out.",
++            0x2f3438,
++            0x1d2124,
++            0xe9e1cc,
++            0x1d3a5a,
++        ),
++        Unit::DeEsser => l(
++            "De-esser",
++            "A sieve in front of the voice that tightens only while a harsh s or t flies through.",
++            0x3b3f42,
++            0x2a2d30,
++            0xe9e1cc,
++            0x59636a,
++        ),
++        Unit::Plate => l(
++            "Plate reverb",
++            "A big steel sheet hung on springs, set ringing by a driver and heard by contact microphones. The felt pad damps it.",
++            0x6b5640,
++            0x4b3b2b,
++            0xf3ead6,
++            0x2a2118,
++        ),
++        Unit::Chamber => l(
++            "Echo chamber",
++            "A small tiled room with a speaker and a microphone. The further apart they stand, the bigger and wetter it sounds.",
++            0xe4dccb,
++            0xcfc4ad,
++            0x2a2118,
++            0x2a2118,
++        ),
++        Unit::TapeEcho => l(
++            "Tape echo",
++            "A loop of tape runs past a record head and a playback head. Their distance is the delay; what comes off is fed back on again.",
++            0x2b2c2e,
++            0x1b1c1e,
++            0xd9d4c5,
++            0x101010,
++        ),
++        Unit::Decks if plugin == "flanger" => l(
++            "Two-deck flanger",
++            "Two tape machines play the same sound. A thumb on one reel drags it behind the other, and the two sweep through each other.",
++            0x51575a,
++            0x393e41,
++            0xf3ead6,
++            0x161616,
++        ),
++        Unit::Decks => l(
++            "Doubling decks",
++            "A second machine plays the same sound a few milliseconds late, gently wobbling, so one part sounds like two.",
++            0x51575a,
++            0x393e41,
++            0xf3ead6,
++            0x161616,
++        ),
++        Unit::Phaser => l(
++            "Phaser",
++            "Stages that each shift the phase a little; mixed back with the dry sound they cut moving notches through it.",
++            0x3c3a52,
++            0x29283a,
++            0xe9e1f5,
++            0x16141f,
++        ),
++        Unit::Rotary => l(
++            "Rotary cabinet",
++            "A horn and a drum spin inside a wooden cabinet, throwing the sound round the room.",
++            0x6e4b2f,
++            0x4e331f,
++            0xf3ead6,
++            0x2a1a10,
++        ),
 +        Unit::Harmonizer => l("Harmonizer", "Plays the sound again at another pitch, from a tiny keyboard.", 0x9aa0a4, 0x7d8387, 0x1a1d1f, 0x2a2e31),
-+        Unit::Strip => l("Channel strip", "The console's own strip: input, gate, compressor and EQ, in that order.", 0x44525a, 0x33404a, 0xf3ead6, 0x161616),
-+        Unit::Pedal(PedalKind::Boost) => l("Clean boost", "Turns the guitar up before the amp, so the amp's first valve works harder: more sustain and grit from the amp itself.", 0xd9cfb6, 0xbfb397, 0x2a2118, 0x2a2118),
-+        Unit::Pedal(PedalKind::Overdrive) => l("Overdrive", "Clips only the part above about 720 Hz, softly, and mixes some clean back: a mid-forward, singing drive that keeps the low strings tight.", 0x3f8a4a, 0x2d6a37, 0xf3ead6, 0x101010),
-+        Unit::Pedal(PedalKind::Distortion) => l("Distortion", "A hard clip after lots of gain: the wave's top is cut flat, buzzing with odd harmonics. Thick, aggressive, compressed.", 0xd8742c, 0xb25a1d, 0x1a1208, 0x101010),
-+        Unit::Pedal(PedalKind::Fuzz) => l("Fuzz", "A starved transistor pushed to the edge: the wave is squared and lopsided, and it sputters as a note dies. Bias starves it more.", 0x8e8f96, 0x6c6d73, 0x15161a, 0x2a1a3a),
-+        Unit::GuitarAmp => l("Guitar amp", "Valve stages one after another (more stages, more gain), the classic passive tone stack, a power stage that sags, and a speaker cabinet with a microphone in front.", 0x2b2622, 0x1c1916, 0xe2c88e, 0xd9cfb6),
-+        Unit::BassAmp => l("Bass amp", "Splits the bass at the crossover: the lows stay clean and solid, only the part above is driven. Then EQ, a cabinet, and a blend with the clean DI.", 0x30363c, 0x1f2428, 0xa9d1f0, 0x101010),
-+        Unit::CapturedAmp => l("Captured amp", "Plays a recording of a real amp or pedal, as a small neural network. Its own knobs were frozen where they stood when it was captured; Input drives it like turning your guitar up, and Bass, Mid, Treble shape it after.", 0x2a2d30, 0x1a1c1e, 0xe9e1cc, 0x59636a),
++        Unit::Strip => {
++            l("Channel strip", "The console's own strip: input, gate, compressor and EQ, in that order.", 0x44525a, 0x33404a, 0xf3ead6, 0x161616)
++        }
++        Unit::Pedal(PedalKind::Boost) => l(
++            "Clean boost",
++            "Turns the guitar up before the amp, so the amp's first valve works harder: more sustain and grit from the amp itself.",
++            0xd9cfb6,
++            0xbfb397,
++            0x2a2118,
++            0x2a2118,
++        ),
++        Unit::Pedal(PedalKind::Overdrive) => l(
++            "Overdrive",
++            "Clips only the part above about 720 Hz, softly, and mixes some clean back: a mid-forward, singing drive that keeps the low strings tight.",
++            0x3f8a4a,
++            0x2d6a37,
++            0xf3ead6,
++            0x101010,
++        ),
++        Unit::Pedal(PedalKind::Distortion) => l(
++            "Distortion",
++            "A hard clip after lots of gain: the wave's top is cut flat, buzzing with odd harmonics. Thick, aggressive, compressed.",
++            0xd8742c,
++            0xb25a1d,
++            0x1a1208,
++            0x101010,
++        ),
++        Unit::Pedal(PedalKind::Fuzz) => l(
++            "Fuzz",
++            "A starved transistor pushed to the edge: the wave is squared and lopsided, and it sputters as a note dies. Bias starves it more.",
++            0x8e8f96,
++            0x6c6d73,
++            0x15161a,
++            0x2a1a3a,
++        ),
++        Unit::GuitarAmp => l(
++            "Guitar amp",
++            "Valve stages one after another (more stages, more gain), the classic passive tone stack, a power stage that sags, and a speaker cabinet with a microphone in front.",
++            0x2b2622,
++            0x1c1916,
++            0xe2c88e,
++            0xd9cfb6,
++        ),
++        Unit::BassAmp => l(
++            "Bass amp",
++            "Splits the bass at the crossover: the lows stay clean and solid, only the part above is driven. Then EQ, a cabinet, and a blend with the clean DI.",
++            0x30363c,
++            0x1f2428,
++            0xa9d1f0,
++            0x101010,
++        ),
++        Unit::CapturedAmp => l(
++            "Captured amp",
++            "Plays a recording of a real amp or pedal, as a small neural network. Its own knobs were frozen where they stood when it was captured; Input drives it like turning your guitar up, and Bass, Mid, Treble shape it after.",
++            0x2a2d30,
++            0x1a1c1e,
++            0xe9e1cc,
++            0x59636a,
++        ),
 +    }
 +}
 +
@@ -3282,13 +4685,34 @@ index 0000000..c7a524a
 +/// The knobs a unit shows, in a row, by parameter id and the name on the faceplate.
 +fn knobs(u: Unit, plugin: &str) -> &'static [(&'static str, &'static str)] {
 +    match u {
-+        Unit::Compressor => &[("threshold", "Threshold"), ("ratio", "Ratio"), ("attack", "Attack"), ("release", "Release"), ("knee", "Knee"), ("makeup", "Gain"), ("mix", "Mix")],
++        Unit::Compressor => &[
++            ("threshold", "Threshold"),
++            ("ratio", "Ratio"),
++            ("attack", "Attack"),
++            ("release", "Release"),
++            ("knee", "Knee"),
++            ("makeup", "Gain"),
++            ("mix", "Mix"),
++        ],
 +        Unit::Limiter => &[("threshold", "Input"), ("ceiling", "Ceiling"), ("release", "Release")],
 +        Unit::Tape => &[("drive", "Drive"), ("bias", "Bias"), ("tone", "Tone"), ("mix", "Mix"), ("output", "Output")],
-+        Unit::Gate => &[("threshold", "Threshold"), ("range", "Range"), ("ratio", "Ratio"), ("attack", "Attack"), ("hold", "Hold"), ("release", "Release")],
++        Unit::Gate => {
++            &[("threshold", "Threshold"), ("range", "Range"), ("ratio", "Ratio"), ("attack", "Attack"), ("hold", "Hold"), ("release", "Release")]
++        }
 +        Unit::DeEsser => &[("freq", "Frequency"), ("threshold", "Threshold"), ("range", "Range")],
-+        Unit::Plate | Unit::Chamber => &[("decay", "Decay"), ("pre_delay", "Pre-delay"), ("size", "Size"), ("damping", "Damping"), ("diffusion", "Diffusion"), ("width", "Width"), ("low_cut", "Low cut"), ("mix", "Mix")],
-+        Unit::TapeEcho => &[("time", "Time"), ("feedback", "Repeats"), ("lpf", "Tone"), ("mod_rate", "Wow rate"), ("mod_depth", "Wow"), ("mix", "Echo")],
++        Unit::Plate | Unit::Chamber => &[
++            ("decay", "Decay"),
++            ("pre_delay", "Pre-delay"),
++            ("size", "Size"),
++            ("damping", "Damping"),
++            ("diffusion", "Diffusion"),
++            ("width", "Width"),
++            ("low_cut", "Low cut"),
++            ("mix", "Mix"),
++        ],
++        Unit::TapeEcho => {
++            &[("time", "Time"), ("feedback", "Repeats"), ("lpf", "Tone"), ("mod_rate", "Wow rate"), ("mod_depth", "Wow"), ("mix", "Echo")]
++        }
 +        Unit::Decks if plugin == "flanger" => &[("delay", "Gap"), ("rate", "Sweep"), ("depth", "Depth"), ("feedback", "Feedback"), ("mix", "Mix")],
 +        Unit::Decks => &[("delay", "Gap"), ("rate", "Wobble"), ("depth", "Depth"), ("feedback", "Feedback"), ("spread", "Spread"), ("mix", "Mix")],
 +        Unit::Phaser => &[("rate", "Rate"), ("depth", "Depth"), ("center", "Centre"), ("feedback", "Feedback"), ("mix", "Mix")],
@@ -3297,10 +4721,38 @@ index 0000000..c7a524a
 +        Unit::Pedal(PedalKind::Boost) => &[("gain", "Boost"), ("treble", "Treble"), ("level", "Level")],
 +        Unit::Pedal(PedalKind::Fuzz) => &[("drive", "Fuzz"), ("bias", "Bias"), ("tone", "Tone"), ("level", "Level")],
 +        Unit::Pedal(_) => &[("drive", "Drive"), ("tone", "Tone"), ("level", "Level")],
-+        Unit::GuitarAmp => &[("gain", "Gain"), ("bass", "Bass"), ("mid", "Mid"), ("treble", "Treble"), ("presence", "Presence"), ("master", "Master"), ("sag", "Sag"), ("level", "Level")],
-+        Unit::BassAmp => &[("blend", "Blend"), ("drive", "Drive"), ("crossover", "Crossover"), ("bass", "Bass"), ("mid", "Mid"), ("mid_freq", "Mid freq"), ("treble", "Treble"), ("level", "Level")],
++        Unit::GuitarAmp => &[
++            ("gain", "Gain"),
++            ("bass", "Bass"),
++            ("mid", "Mid"),
++            ("treble", "Treble"),
++            ("presence", "Presence"),
++            ("master", "Master"),
++            ("sag", "Sag"),
++            ("level", "Level"),
++        ],
++        Unit::BassAmp => &[
++            ("blend", "Blend"),
++            ("drive", "Drive"),
++            ("crossover", "Crossover"),
++            ("bass", "Bass"),
++            ("mid", "Mid"),
++            ("mid_freq", "Mid freq"),
++            ("treble", "Treble"),
++            ("level", "Level"),
++        ],
 +        Unit::CapturedAmp => &[("input", "Input"), ("bass", "Bass"), ("mid", "Mid"), ("treble", "Treble"), ("output", "Output")],
-+        Unit::Strip => &[("input_gain", "Input"), ("gate_threshold", "Gate"), ("comp_threshold", "Comp"), ("comp_ratio", "Ratio"), ("hpf_freq", "High pass"), ("low_gain", "Low"), ("mid_gain", "Mid"), ("high_gain", "High"), ("output_gain", "Output")],
++        Unit::Strip => &[
++            ("input_gain", "Input"),
++            ("gate_threshold", "Gate"),
++            ("comp_threshold", "Comp"),
++            ("comp_ratio", "Ratio"),
++            ("hpf_freq", "High pass"),
++            ("low_gain", "Low"),
++            ("mid_gain", "Mid"),
++            ("high_gain", "High"),
++            ("output_gain", "Output"),
++        ],
 +    }
 +}
 +
@@ -3364,7 +4816,11 @@ index 0000000..c7a524a
 +            characters(&mut panel, ui, face, &value);
 +        }
 +        if amp {
-+            let rows: &[(&str, &str)] = if u == Unit::GuitarAmp { &[("channel", "Channel"), ("cab", "Cabinet"), ("mic", "Microphone")] } else { &[("cab", "Cabinet"), ("mic", "Microphone")] };
++            let rows: &[(&str, &str)] = if u == Unit::GuitarAmp {
++                &[("channel", "Channel"), ("cab", "Cabinet"), ("mic", "Microphone")]
++            } else {
++                &[("cab", "Cabinet"), ("mic", "Microphone")]
++            };
 +            for (k, (id, name)) in rows.iter().enumerate() {
 +                let Some(pi) = info.param(id) else { continue };
 +                let y = face.top() + 206.0 + k as f32 * 22.0;
@@ -3385,10 +4841,19 @@ index 0000000..c7a524a
 +    let p = ui.painter();
 +    p.rect_filled(r, 7.0, lk.plate[1]);
 +    p.rect_filled(Rect::from_min_max(r.min, pos2(r.right(), r.center().y)), 7.0, lk.plate[0]);
-+    p.rect_filled(Rect::from_min_max(pos2(r.left(), r.center().y - 30.0), pos2(r.right(), r.center().y + 30.0)), 0.0, lk.plate[0].lerp_to_gamma(lk.plate[1], 0.5));
++    p.rect_filled(
++        Rect::from_min_max(pos2(r.left(), r.center().y - 30.0), pos2(r.right(), r.center().y + 30.0)),
++        0.0,
++        lk.plate[0].lerp_to_gamma(lk.plate[1], 0.5),
++    );
 +    p.rect_stroke(r, 7.0, Stroke::new(1.0, Color32::from_black_alpha(160)), StrokeKind::Inside);
 +    p.hline(r.shrink(8.0).x_range(), r.top() + 1.5, Stroke::new(1.0, Color32::from_white_alpha(40)));
-+    for c in [r.left_top() + vec2(10.0, 10.0), r.right_top() + vec2(-10.0, 10.0), r.left_bottom() + vec2(10.0, -10.0), r.right_bottom() + vec2(-10.0, -10.0)] {
++    for c in [
++        r.left_top() + vec2(10.0, 10.0),
++        r.right_top() + vec2(-10.0, 10.0),
++        r.left_bottom() + vec2(10.0, -10.0),
++        r.right_bottom() + vec2(-10.0, -10.0),
++    ] {
 +        p.circle_filled(c, 4.5, Color32::from_gray(150));
 +        p.circle_stroke(c, 4.5, Stroke::new(1.0, Color32::from_black_alpha(140)));
 +        p.line_segment([c - vec2(3.0, 1.0), c + vec2(3.0, 1.0)], Stroke::new(1.2, Color32::from_gray(80)));
@@ -3423,14 +4888,21 @@ index 0000000..c7a524a
 +    for i in 0..=10 {
 +        let s = i as f32 / 10.0;
 +        let a = angle(s);
-+        p.line_segment([c + (r + 5.0) * Vec2::angled(a), c + (r + if i % 5 == 0 { 9.0 } else { 7.0 }) * Vec2::angled(a)], Stroke::new(1.0, ink.gamma_multiply(0.7)));
++        p.line_segment(
++            [c + (r + 5.0) * Vec2::angled(a), c + (r + if i % 5 == 0 { 9.0 } else { 7.0 }) * Vec2::angled(a)],
++            Stroke::new(1.0, ink.gamma_multiply(0.7)),
++        );
 +    }
 +}
 +
 +/// The compressor's three characters: pressing one sets attack, release and knee to suit it.
 +fn characters(panel: &mut Panel<'_>, ui: &mut Ui, face: Rect, value: &dyn Fn(&str) -> f32) {
 +    let now = character(value);
-+    let names = [(Character::Leveller, "Leveller", [10.0, 450.0, 10.0]), (Character::Fet, "FET", [0.3, 120.0, 2.0]), (Character::Vca, "VCA", [5.0, 150.0, 4.0])];
++    let names = [
++        (Character::Leveller, "Leveller", [10.0, 450.0, 10.0]),
++        (Character::Fet, "FET", [0.3, 120.0, 2.0]),
++        (Character::Vca, "VCA", [5.0, 150.0, 4.0]),
++    ];
 +    for (i, (c, name, [atk, rel, knee])) in names.iter().enumerate() {
 +        let r = Rect::from_min_size(pos2(face.right() - 14.0 - (3 - i) as f32 * 74.0, face.top() + 240.0), vec2(70.0, 22.0));
 +        let id = ui.scope_id().with(("character", i));
@@ -3496,20 +4968,39 @@ index 0000000..c7a524a
 +        Unit::Compressor => {
 +            let gr = live.gr;
 +            let meter = Rect::from_min_size(pos2(r.right() - 170.0, r.top() + 10.0), vec2(160.0, 92.0));
-+            needle(p, meter, &[(-20.0, "20"), (-10.0, "10"), (-7.0, "7"), (-5.0, "5"), (-3.0, "3"), (-1.0, "1"), (0.0, "0")], -1.0, -gr, "gain reduction, dB");
++            needle(
++                p,
++                meter,
++                &[(-20.0, "20"), (-10.0, "10"), (-7.0, "7"), (-5.0, "5"), (-3.0, "3"), (-1.0, "1"), (0.0, "0")],
++                -1.0,
++                -gr,
++                "gain reduction, dB",
++            );
 +            let left = Rect::from_min_max(r.min, pos2(meter.left() - 12.0, r.bottom()));
 +            match character(v) {
 +                Character::Leveller => {
 +                    // lamp, light, photocell
 +                    let glow = (gr / 12.0).clamp(0.0, 1.0);
 +                    let (lx, cx, y) = (left.left() + left.width() * 0.25, left.left() + left.width() * 0.7, left.center().y - 14.0);
-+                    p.add(Shape::convex_polygon(vec![pos2(lx + 12.0, y - 9.0), pos2(cx - 16.0, y - 20.0), pos2(cx - 16.0, y + 20.0), pos2(lx + 12.0, y + 9.0)], warm(glow * 0.6), Stroke::NONE));
++                    p.add(Shape::convex_polygon(
++                        vec![pos2(lx + 12.0, y - 9.0), pos2(cx - 16.0, y - 20.0), pos2(cx - 16.0, y + 20.0), pos2(lx + 12.0, y + 9.0)],
++                        warm(glow * 0.6),
++                        Stroke::NONE,
++                    ));
 +                    for k in 0..6 {
 +                        p.circle_filled(pos2(lx, y), 10.0 + k as f32 * (4.0 + glow * 4.0), warm(glow * (0.35 - k as f32 * 0.05)).gamma_multiply(0.5));
 +                    }
-+                    p.rect_filled(Rect::from_center_size(pos2(lx, y), vec2(22.0, 16.0)), 4.0, Color32::from_rgb((150.0 + glow * 105.0) as u8, (140.0 + glow * 100.0) as u8, (110.0 + glow * 80.0) as u8));
++                    p.rect_filled(
++                        Rect::from_center_size(pos2(lx, y), vec2(22.0, 16.0)),
++                        4.0,
++                        Color32::from_rgb((150.0 + glow * 105.0) as u8, (140.0 + glow * 100.0) as u8, (110.0 + glow * 80.0) as u8),
++                    );
 +                    p.rect_filled(Rect::from_center_size(pos2(cx, y), vec2(30.0, 42.0)), 4.0, rgb(0x2a2622));
-+                    p.rect_filled(Rect::from_center_size(pos2(cx, y), vec2(20.0, 32.0)), 3.0, Color32::from_rgba_unmultiplied(214, 170, 90, (50.0 + glow * 205.0) as u8));
++                    p.rect_filled(
++                        Rect::from_center_size(pos2(cx, y), vec2(20.0, 32.0)),
++                        3.0,
++                        Color32::from_rgba_unmultiplied(214, 170, 90, (50.0 + glow * 205.0) as u8),
++                    );
 +                    label(p, pos2(lx, y + 34.0), "lamp");
 +                    label(p, pos2(cx, y + 34.0), "photocell");
 +                    label(p, pos2(left.center().x, left.bottom() - 10.0), "the louder it plays, the brighter the lamp, the more it is turned down");
@@ -3525,7 +5016,10 @@ index 0000000..c7a524a
 +                    for k in 0..16 {
 +                        let x = x0 + (x1 - x0) * ((k as f32 / 16.0 + t * 0.4) % 1.0);
 +                        let h = if x < left.center().x { 18.0 } else { 18.0 * open };
-+                        p.line_segment([pos2(x, y - h * (0.4 + pulse * 0.6)), pos2(x, y + h * (0.4 + pulse * 0.6))], Stroke::new(2.0, rgb(0x5fd47a).gamma_multiply(0.6)));
++                        p.line_segment(
++                            [pos2(x, y - h * (0.4 + pulse * 0.6)), pos2(x, y + h * (0.4 + pulse * 0.6))],
++                            Stroke::new(2.0, rgb(0x5fd47a).gamma_multiply(0.6)),
++                        );
 +                    }
 +                    let gx = left.center().x;
 +                    p.rect_filled(Rect::from_center_size(pos2(gx, y - 22.0 + 20.0 * (1.0 - open)), vec2(16.0, 24.0)), 2.0, rgb(0xc9ced1));
@@ -3542,18 +5036,25 @@ index 0000000..c7a524a
 +                    p.rect_filled(Rect::from_center_size(pos2(cx, y - jaw), vec2(120.0, 14.0)), 3.0, rgb(0x9aa3a8));
 +                    p.rect_filled(Rect::from_center_size(pos2(cx, y + jaw), vec2(120.0, 14.0)), 3.0, rgb(0x9aa3a8));
 +                    p.line_segment([pos2(cx, y - jaw - 7.0), pos2(cx, left.top() + 4.0)], Stroke::new(4.0, rgb(0x6d767b)));
-+                    let wave: Vec<Pos2> = (0..120).map(|i| {
-+                        let x = cx - 60.0 + i as f32;
-+                        let s = ((i as f32 * 0.3 + t * 12.0).sin()) * (jaw - 9.0).max(2.0) * (0.3 + sound * 0.7);
-+                        pos2(x, y + s)
-+                    }).collect();
++                    let wave: Vec<Pos2> = (0..120)
++                        .map(|i| {
++                            let x = cx - 60.0 + i as f32;
++                            let s = ((i as f32 * 0.3 + t * 12.0).sin()) * (jaw - 9.0).max(2.0) * (0.3 + sound * 0.7);
++                            pos2(x, y + s)
++                        })
++                        .collect();
 +                    p.add(Shape::line(wave, Stroke::new(1.5, rgb(0xff7a5a))));
 +                    p.circle_filled(pos2(cx + 74.0, y - 30.0), 5.0, if bite > 0.05 { rgb(0xff3b2e) } else { rgb(0x3a1d1d) });
 +                    label(p, pos2(cx + 74.0, y - 16.0), "over");
 +                    label(p, pos2(left.center().x, left.bottom() - 10.0), "the jaws close on each loud hit and open again in time with the music");
 +                }
 +            }
-+            transfer(p, Rect::from_min_size(pos2(meter.left(), meter.bottom() + 8.0), vec2(160.0, r.bottom() - meter.bottom() - 10.0)), v, live.level_db);
++            transfer(
++                p,
++                Rect::from_min_size(pos2(meter.left(), meter.bottom() + 8.0), vec2(160.0, r.bottom() - meter.bottom() - 10.0)),
++                v,
++                live.level_db,
++            );
 +        }
 +        Unit::Limiter => {
 +            // peaks meeting a ceiling
@@ -3566,14 +5067,22 @@ index 0000000..c7a524a
 +            let n = 60;
 +            for i in 0..n {
 +                let x = r.left() + 6.0 + i as f32 * (r.width() - 200.0) / n as f32;
-+                let raw = (((i as f32 * 0.7 + t * 3.0).sin() * 0.5 + 0.5).powf(3.0) * 26.0 - 26.0 + v("threshold").abs() * 0.6) * if live.playing { 1.0 } else { 0.3 };
++                let raw = (((i as f32 * 0.7 + t * 3.0).sin() * 0.5 + 0.5).powf(3.0) * 26.0 - 26.0 + v("threshold").abs() * 0.6)
++                    * if live.playing { 1.0 } else { 0.3 };
 +                let top = y(raw.min(0.0)).max(cy);
-+                p.line_segment([pos2(x, r.bottom() - 26.0), pos2(x, top)], Stroke::new(3.0, if top <= cy + 0.5 { rgb(0xffcc33) } else { rgb(0x6fbf7a) }));
++                p.line_segment(
++                    [pos2(x, r.bottom() - 26.0), pos2(x, top)],
++                    Stroke::new(3.0, if top <= cy + 0.5 { rgb(0xffcc33) } else { rgb(0x6fbf7a) }),
++                );
 +            }
 +            let lad = Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 10.0), vec2(170.0, 30.0));
 +            for k in 0..12 {
 +                let on = live.gr > k as f32 * 1.5 + 0.2;
-+                p.rect_filled(Rect::from_min_size(pos2(lad.left() + k as f32 * 14.0, lad.top()), vec2(11.0, 22.0)), 2.0, if on { if k < 4 { rgb(0xffcc33) } else { rgb(0xff3b2e) } } else { rgb(0x3a1d1d) });
++                p.rect_filled(
++                    Rect::from_min_size(pos2(lad.left() + k as f32 * 14.0, lad.top()), vec2(11.0, 22.0)),
++                    2.0,
++                    if on { if k < 4 { rgb(0xffcc33) } else { rgb(0xff3b2e) } } else { rgb(0x3a1d1d) },
++                );
 +            }
 +            label(p, pos2(lad.center().x, lad.bottom() + 6.0), "held under the ceiling, dB");
 +            label(p, pos2(r.center().x - 90.0, r.bottom() - 10.0), "the loudest peaks are flattened at the line; everything under it passes");
@@ -3587,7 +5096,10 @@ index 0000000..c7a524a
 +            }
 +            let head = pos2((a.x + b.x) / 2.0, r.top() + 140.0);
 +            let tape = Color32::from_rgb((110.0 + drive * 140.0) as u8, (60.0 + drive * 70.0) as u8, 30);
-+            p.add(Shape::line(vec![a + vec2(-30.0, 46.0), pos2(a.x - 10.0, head.y), pos2(b.x + 10.0, head.y), b + vec2(30.0, 46.0)], Stroke::new(4.0, tape)));
++            p.add(Shape::line(
++                vec![a + vec2(-30.0, 46.0), pos2(a.x - 10.0, head.y), pos2(b.x + 10.0, head.y), b + vec2(30.0, 46.0)],
++                Stroke::new(4.0, tape),
++            ));
 +            p.rect_filled(Rect::from_center_size(head - vec2(0.0, 12.0), vec2(26.0, 18.0)), 6.0, rgb(0xd8dcdf));
 +            for k in 0..4 {
 +                p.circle_filled(head + vec2(-20.0 + k as f32 * 13.0, 4.0), 1.5 + drive * 2.0, warm(drive).gamma_multiply(sound.max(0.2)));
@@ -3603,7 +5115,11 @@ index 0000000..c7a524a
 +            p.rect_filled(Rect::from_min_size(door.min, vec2(w, door.height())), 2.0, rgb(0x6e4b2f));
 +            p.circle_filled(pos2(door.left() + w - 10.0, door.center().y), 4.0, rgb(0xd8b25a));
 +            for (k, (on, col)) in [(open < 0.5, 0xff3b2e), (false, 0xffcc33), (open > 0.5, 0x5fd47a)].iter().enumerate() {
-+                p.circle_filled(pos2(r.right() - 60.0, r.top() + 30.0 + k as f32 * 34.0), 11.0, if *on { rgb(*col) } else { rgb(*col).gamma_multiply(0.2) });
++                p.circle_filled(
++                    pos2(r.right() - 60.0, r.top() + 30.0 + k as f32 * 34.0),
++                    11.0,
++                    if *on { rgb(*col) } else { rgb(*col).gamma_multiply(0.2) },
++                );
 +            }
 +            label(p, pos2(r.right() - 60.0, r.bottom() - 12.0), if open > 0.5 { "open" } else { "shut" });
 +            label(p, pos2(door.center().x, r.bottom() - 6.0), "only sound louder than the threshold pushes the door open");
@@ -3615,10 +5131,21 @@ index 0000000..c7a524a
 +                let x = r.left() + 10.0 + k as f32 / 80.0 * (r.width() - 20.0);
 +                let hz = 20.0 * 1000f32.powf(k as f32 / 80.0);
 +                let ess = (-(((hz / f).ln()).powi(2)) * 2.0).exp();
-+                let h = (0.25 + ((k as f32 * 0.9 + t * 5.0).sin() * 0.5 + 0.5) * 0.5) * (r.height() - 50.0) * (0.4 + sound * 0.6) * (1.0 - ess * (live.gr / 10.0).clamp(0.0, 0.8));
-+                p.line_segment([pos2(x, r.bottom() - 20.0), pos2(x, r.bottom() - 20.0 - h)], Stroke::new(3.0, if ess > 0.5 { rgb(0x8fd0ff) } else { rgb(0x5f7a86) }));
++                let h = (0.25 + ((k as f32 * 0.9 + t * 5.0).sin() * 0.5 + 0.5) * 0.5)
++                    * (r.height() - 50.0)
++                    * (0.4 + sound * 0.6)
++                    * (1.0 - ess * (live.gr / 10.0).clamp(0.0, 0.8));
++                p.line_segment(
++                    [pos2(x, r.bottom() - 20.0), pos2(x, r.bottom() - 20.0 - h)],
++                    Stroke::new(3.0, if ess > 0.5 { rgb(0x8fd0ff) } else { rgb(0x5f7a86) }),
++                );
 +            }
-+            p.rect_stroke(Rect::from_min_max(pos2(fx(f * 0.7), r.top() + 6.0), pos2(fx(f * 1.6), r.bottom() - 18.0)), 4.0, Stroke::new(1.5, rgb(0x8fd0ff)), StrokeKind::Inside);
++            p.rect_stroke(
++                Rect::from_min_max(pos2(fx(f * 0.7), r.top() + 6.0), pos2(fx(f * 1.6), r.bottom() - 18.0)),
++                4.0,
++                Stroke::new(1.5, rgb(0x8fd0ff)),
++                StrokeKind::Inside,
++            );
 +            label(p, pos2(fx(f), r.top() + 14.0), "the sieve");
 +            label(p, pos2(r.center().x, r.bottom() - 6.0), "it tightens only on the s and t sounds, not on the whole voice");
 +        }
@@ -3636,7 +5163,11 @@ index 0000000..c7a524a
 +                    let d = ((x - sheet.center().x).powi(2) + (y - sheet.center().y).powi(2)).sqrt();
 +                    let wave = ((d * 0.12 - t * 9.0).sin() * (-d / (40.0 + ring * 260.0)).exp()) * (0.15 + sound * 0.85);
 +                    let g = (150.0 + wave * 90.0).clamp(60.0, 240.0) as u8;
-+                    p.rect_filled(Rect::from_center_size(pos2(x, y), vec2(sheet.width() / 90.0 + 0.5, sheet.height() / 24.0 + 0.5)), 0.0, Color32::from_rgb(g, g.saturating_add(4), g.saturating_add(8)));
++                    p.rect_filled(
++                        Rect::from_center_size(pos2(x, y), vec2(sheet.width() / 90.0 + 0.5, sheet.height() / 24.0 + 0.5)),
++                        0.0,
++                        Color32::from_rgb(g, g.saturating_add(4), g.saturating_add(8)),
++                    );
 +                }
 +            }
 +            for c in [sheet.left_top(), sheet.right_top(), sheet.left_bottom(), sheet.right_bottom()] {
@@ -3645,7 +5176,11 @@ index 0000000..c7a524a
 +            }
 +            let pad = 1.0 - ring;
 +            let px = sheet.right() - 30.0 - pad * 0.0;
-+            p.rect_filled(Rect::from_center_size(pos2(px, sheet.center().y), vec2(26.0, sheet.height() * (0.3 + pad * 0.6))), 4.0, rgb(0x3d5a3a).gamma_multiply(0.6 + pad * 0.4));
++            p.rect_filled(
++                Rect::from_center_size(pos2(px, sheet.center().y), vec2(26.0, sheet.height() * (0.3 + pad * 0.6))),
++                4.0,
++                rgb(0x3d5a3a).gamma_multiply(0.6 + pad * 0.4),
++            );
 +            label(p, pos2(px, sheet.bottom() + 8.0), "felt damper");
 +            p.circle_filled(sheet.center(), 6.0, rgb(0x2a2e31));
 +            label(p, pos2(r.center().x, r.bottom() - 8.0), "the sheet rings longer the further the felt stands from it");
@@ -3699,10 +5234,21 @@ index 0000000..c7a524a
 +            let fb = (v("feedback").abs() / 100.0).clamp(0.0, 0.99);
 +            for k in 0..8 {
 +                let a = fb.powi(k) * (0.3 + sound * 0.7);
-+                p.circle_filled(pos2(lp.center().x - 60.0 + k as f32 * 18.0, lp.center().y), 7.0 - k as f32 * 0.5, Color32::from_rgba_unmultiplied(255, 200, 120, (a * 255.0) as u8));
++                p.circle_filled(
++                    pos2(lp.center().x - 60.0 + k as f32 * 18.0, lp.center().y),
++                    7.0 - k as f32 * 0.5,
++                    Color32::from_rgba_unmultiplied(255, 200, 120, (a * 255.0) as u8),
++                );
 +            }
 +            label(p, pos2(lp.center().x, lp.center().y + 18.0), "the repeats: each one quieter and darker");
-+            needle(p, Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 12.0), vec2(170.0, 90.0)), &[(-30.0, "-30"), (-20.0, "-20"), (-10.0, "-10"), (-5.0, "-5"), (0.0, "0")], -3.0, live.level_db.max(-30.0), "level, dBFS");
++            needle(
++                p,
++                Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 12.0), vec2(170.0, 90.0)),
++                &[(-30.0, "-30"), (-20.0, "-20"), (-10.0, "-10"), (-5.0, "-5"), (0.0, "0")],
++                -3.0,
++                live.level_db.max(-30.0),
++                "level, dBFS",
++            );
 +        }
 +        Unit::Decks => {
 +            // two decks; one reel held back by a thumb
@@ -3718,10 +5264,23 @@ index 0000000..c7a524a
 +            let thumb = pos2(r.left() + 260.0, r.top() + 56.0 - 38.0 + wob * 6.0);
 +            p.circle_filled(thumb, 9.0, rgb(0xd9b38c));
 +            label(p, pos2(r.left() + 200.0, r.bottom() - 30.0), "the gap between them sweeps, and the two copies comb through each other");
-+            needle(p, Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 12.0), vec2(170.0, 90.0)), &[(0.0, "0"), (5.0, "5"), (10.0, "10"), (20.0, "20"), (30.0, "30")], 25.0, v("delay") * (1.0 + wob * 0.5), "gap between copies, ms");
++            needle(
++                p,
++                Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 12.0), vec2(170.0, 90.0)),
++                &[(0.0, "0"), (5.0, "5"), (10.0, "10"), (20.0, "20"), (30.0, "30")],
++                25.0,
++                v("delay") * (1.0 + wob * 0.5),
++                "gap between copies, ms",
++            );
 +        }
 +        Unit::Phaser => {
-+            let n = match v("stages").round() as i32 { 0 => 2, 1 => 4, 2 => 6, 3 => 8, _ => 12 };
++            let n = match v("stages").round() as i32 {
++                0 => 2,
++                1 => 4,
++                2 => 6,
++                3 => 8,
++                _ => 12,
++            };
 +            let phase = (t * v("rate") * TAU).sin() * 0.5 + 0.5;
 +            let w = (r.width() - 220.0) / n as f32;
 +            for k in 0..n {
@@ -3730,15 +5289,24 @@ index 0000000..c7a524a
 +                p.circle_filled(c, 14.0, Color32::from_rgb(60 + (lit * 120.0) as u8, 50 + (lit * 60.0) as u8, 120 + (lit * 120.0) as u8));
 +                p.text(c, Align2::CENTER_CENTER, format!("{}", k + 1), bold(10.0), Color32::WHITE);
 +            }
-+            let curve: Vec<Pos2> = (0..240).map(|i| {
-+                let x = r.left() + 20.0 + i as f32 / 240.0 * (r.width() - 220.0);
-+                let f = i as f32 / 240.0;
-+                let notch = (0..n / 2).map(|k| (-((f - (phase * 0.6 + 0.1) * (1.0 + k as f32 * 0.5)).powi(2)) * 900.0).exp()).fold(0.0, f32::max);
-+                pos2(x, r.top() + 110.0 + notch * 60.0 * v("depth") / 100.0)
-+            }).collect();
++            let curve: Vec<Pos2> = (0..240)
++                .map(|i| {
++                    let x = r.left() + 20.0 + i as f32 / 240.0 * (r.width() - 220.0);
++                    let f = i as f32 / 240.0;
++                    let notch = (0..n / 2).map(|k| (-((f - (phase * 0.6 + 0.1) * (1.0 + k as f32 * 0.5)).powi(2)) * 900.0).exp()).fold(0.0, f32::max);
++                    pos2(x, r.top() + 110.0 + notch * 60.0 * v("depth") / 100.0)
++                })
++                .collect();
 +            p.add(Shape::line(curve, Stroke::new(2.0, rgb(0xd6c8ff))));
 +            label(p, pos2(r.left() + 20.0 + (r.width() - 220.0) / 2.0, r.bottom() - 10.0), "the notches the stages cut, sweeping through the sound");
-+            needle(p, Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 12.0), vec2(170.0, 90.0)), &[(0.0, "0"), (1.0, "1"), (2.0, "2"), (3.0, "3"), (5.0, "5")], 4.0, v("rate"), "sweeps a second");
++            needle(
++                p,
++                Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 12.0), vec2(170.0, 90.0)),
++                &[(0.0, "0"), (1.0, "1"), (2.0, "2"), (3.0, "3"), (5.0, "5")],
++                4.0,
++                v("rate"),
++                "sweeps a second",
++            );
 +        }
 +        Unit::Rotary => {
 +            // the cabinet from above: the horn turning one way, the drum the other
@@ -3751,12 +5319,28 @@ index 0000000..c7a524a
 +            let drum: Vec<Pos2> = (0..=20).map(|i| c + 54.0 * Vec2::angled(-a * 0.8 + i as f32 / 20.0 * std::f32::consts::PI)).collect();
 +            p.add(Shape::line(drum, Stroke::new(8.0, rgb(0x8a6a48))));
 +            let horn = c + 64.0 * Vec2::angled(a);
-+            p.add(Shape::convex_polygon(vec![c + 6.0 * Vec2::angled(a + 1.6), horn + 18.0 * Vec2::angled(a + 1.4), horn + 18.0 * Vec2::angled(a - 1.4), c + 6.0 * Vec2::angled(a - 1.6)], rgb(0xc9ced1), Stroke::new(1.0, Color32::BLACK)));
++            p.add(Shape::convex_polygon(
++                vec![
++                    c + 6.0 * Vec2::angled(a + 1.6),
++                    horn + 18.0 * Vec2::angled(a + 1.4),
++                    horn + 18.0 * Vec2::angled(a - 1.4),
++                    c + 6.0 * Vec2::angled(a - 1.6),
++                ],
++                rgb(0xc9ced1),
++                Stroke::new(1.0, Color32::BLACK),
++            ));
 +            for k in 1..5 {
 +                p.circle_stroke(horn, k as f32 * 9.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 220, 160, (120 / k) as u8)));
 +            }
 +            label(p, c + vec2(0.0, 88.0), "horn (treble) and drum (bass), turning opposite ways");
-+            needle(p, Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 12.0), vec2(170.0, 90.0)), &[(0.0, "0"), (120.0, "120"), (240.0, "240"), (480.0, "480"), (960.0, "960")], 600.0, v("rate"), "turns a minute");
++            needle(
++                p,
++                Rect::from_min_size(pos2(r.right() - 180.0, r.top() + 12.0), vec2(170.0, 90.0)),
++                &[(0.0, "0"), (120.0, "120"), (240.0, "240"), (480.0, "480"), (960.0, "960")],
++                600.0,
++                v("rate"),
++                "turns a minute",
++            );
 +        }
 +        Unit::Harmonizer => {
 +            let semis = v("semitones") + v("cents") / 100.0;
@@ -3794,7 +5378,11 @@ index 0000000..c7a524a
 +            for k in 0..10 {
 +                let a = k as f32 * 0.7 + t * semis.signum() * 1.5;
 +                let rr = 10.0 + k as f32 * 6.0;
-+                p.circle_filled(c + rr * Vec2::angled(a) - vec2(0.0, semis.signum() * k as f32 * 3.0), 3.0, Color32::from_rgba_unmultiplied(255, 90, 70, (220 - k * 20) as u8));
++                p.circle_filled(
++                    c + rr * Vec2::angled(a) - vec2(0.0, semis.signum() * k as f32 * 3.0),
++                    3.0,
++                    Color32::from_rgba_unmultiplied(255, 90, 70, (220 - k * 20) as u8),
++                );
 +            }
 +        }
 +        Unit::Pedal(kind) => pedal_works(p, r, kind, v, live),
@@ -3803,12 +5391,17 @@ index 0000000..c7a524a
 +        Unit::CapturedAmp => {
 +            // a small network: nodes and the threads between them, lit by the sound
 +            let cols = [4, 7, 7, 1];
-+            let at = |c: usize, i: usize, n: usize| pos2(r.left() + 40.0 + c as f32 * (r.width() - 280.0) / 3.0, r.top() + 20.0 + (i as f32 + 0.5) * (r.height() - 50.0) / n as f32);
++            let at = |c: usize, i: usize, n: usize| {
++                pos2(r.left() + 40.0 + c as f32 * (r.width() - 280.0) / 3.0, r.top() + 20.0 + (i as f32 + 0.5) * (r.height() - 50.0) / n as f32)
++            };
 +            for c in 0..3 {
 +                for i in 0..cols[c] {
 +                    for j in 0..cols[c + 1] {
 +                        let a = 0.08 + 0.25 * (((t * 3.0 + (i * 7 + j * 3 + c) as f32).sin() * 0.5 + 0.5) * sound);
-+                        p.line_segment([at(c, i, cols[c]), at(c + 1, j, cols[c + 1])], Stroke::new(0.8, Color32::from_rgba_unmultiplied(255, 210, 150, (a * 255.0) as u8)));
++                        p.line_segment(
++                            [at(c, i, cols[c]), at(c + 1, j, cols[c + 1])],
++                            Stroke::new(0.8, Color32::from_rgba_unmultiplied(255, 210, 150, (a * 255.0) as u8)),
++                        );
 +                    }
 +                }
 +            }
@@ -3874,11 +5467,13 @@ index 0000000..c7a524a
 +    p.rect_filled(r, 3.0, rgb(0x090b0c));
 +    let g = 1.0 + drive * 6.0;
 +    let b = bias * 0.3;
-+    let line: Vec<Pos2> = (0..=80).map(|i| {
-+        let u = i as f32 / 40.0 - 1.0;
-+        let y = ((g * u + b).tanh() - b.tanh()) / g.tanh().max(0.2);
-+        pos2(r.center().x + u * r.width() * 0.45, r.center().y - y * r.height() * 0.4)
-+    }).collect();
++    let line: Vec<Pos2> = (0..=80)
++        .map(|i| {
++            let u = i as f32 / 40.0 - 1.0;
++            let y = ((g * u + b).tanh() - b.tanh()) / g.tanh().max(0.2);
++            pos2(r.center().x + u * r.width() * 0.45, r.center().y - y * r.height() * 0.4)
++        })
++        .collect();
 +    p.line_segment([pos2(r.left() + 4.0, r.bottom() - 4.0), pos2(r.right() - 4.0, r.top() + 4.0)], Stroke::new(1.0, Color32::from_white_alpha(30)));
 +    p.add(Shape::line(line, Stroke::new(2.0, rgb(0xffb060))));
 +    p.text(pos2(r.center().x, r.bottom() - 8.0), Align2::CENTER_CENTER, text("the bend in the tape"), regular(9.5), rgb(0xc3cdcd));
@@ -3889,7 +5484,10 @@ index 0000000..c7a524a
 +    p.circle_filled(c, r, Color32::from_gray(185));
 +    for k in 0..3 {
 +        let a = spin + k as f32 * TAU / 3.0;
-+        let hole: Vec<Pos2> = (0..=10).map(|i| c + r * 0.62 * Vec2::angled(a - 0.6 + i as f32 * 0.12)).chain((0..=10).rev().map(|i| c + r * 0.3 * Vec2::angled(a - 0.6 + i as f32 * 0.12))).collect();
++        let hole: Vec<Pos2> = (0..=10)
++            .map(|i| c + r * 0.62 * Vec2::angled(a - 0.6 + i as f32 * 0.12))
++            .chain((0..=10).rev().map(|i| c + r * 0.3 * Vec2::angled(a - 0.6 + i as f32 * 0.12)))
++            .collect();
 +        p.add(Shape::convex_polygon(hole, Color32::from_rgb((70.0 + heat * 90.0) as u8, (40.0 + heat * 30.0) as u8, 26), Stroke::NONE));
 +    }
 +    p.circle_filled(c, r * 0.18, Color32::from_gray(30));
@@ -3905,65 +5503,129 @@ index 0000000..c7a524a
 +    // (blur 0..1, nearer -1..1, widen 0..1, words)
 +    let squeeze = (live.gr / 12.0).clamp(0.0, 1.0);
 +    match u {
-+        Unit::Compressor | Unit::Strip => (0.15 + squeeze * 0.45, squeeze * 0.3, 0.0, [
-+            "Holding the level steady takes away a distance cue: a far sound that never gets quieter stops sounding far. Fast attacks round off the fronts you locate a sound by, so it spreads out.",
-+            "On a UHJ print it stays where it is between the speakers; it only comes forward, as in any stereo mix.",
-+        ]),
-+        Unit::Limiter => (0.2 + squeeze * 0.5, squeeze * 0.2, 0.0, [
-+            "Flattened peaks lose the sharp fronts your ears point at, so the sound is harder to place.",
-+            "The UHJ print keeps its direction; louder and flatter is all stereo hears.",
-+        ]),
++        Unit::Compressor | Unit::Strip => (
++            0.15 + squeeze * 0.45,
++            squeeze * 0.3,
++            0.0,
++            [
++                "Holding the level steady takes away a distance cue: a far sound that never gets quieter stops sounding far. Fast attacks round off the fronts you locate a sound by, so it spreads out.",
++                "On a UHJ print it stays where it is between the speakers; it only comes forward, as in any stereo mix.",
++            ],
++        ),
++        Unit::Limiter => (
++            0.2 + squeeze * 0.5,
++            squeeze * 0.2,
++            0.0,
++            [
++                "Flattened peaks lose the sharp fronts your ears point at, so the sound is harder to place.",
++                "The UHJ print keeps its direction; louder and flatter is all stereo hears.",
++            ],
++        ),
 +        Unit::Tape => {
 +            let d = v("drive") / 36.0;
-+            (0.15 + d * 0.3, d * 0.15, 0.0, [
-+                "Rounder fronts make it a little harder to pin down; the warmth reads as nearer.",
-+                "No change of place in the UHJ print: tape on a track is tone, not position.",
-+            ])
++            (
++                0.15 + d * 0.3,
++                d * 0.15,
++                0.0,
++                [
++                    "Rounder fronts make it a little harder to pin down; the warmth reads as nearer.",
++                    "No change of place in the UHJ print: tape on a track is tone, not position.",
++                ],
++            )
 +        }
-+        Unit::Gate => (0.1, 0.25, 0.0, [
-+            "Shutting the tail between hits takes away the room's answer, so the sound seems closer and drier.",
-+            "On a UHJ print the same: drier, nearer, same direction.",
-+        ]),
-+        Unit::DeEsser => (0.2, -0.05, 0.0, [
-+            "Taming 5 to 10 kHz also tames the cues for height and behind: a voice above you can sink a little while it works.",
-+            "Stereo has no height, so only the hiss changes.",
-+        ]),
++        Unit::Gate => (
++            0.1,
++            0.25,
++            0.0,
++            [
++                "Shutting the tail between hits takes away the room's answer, so the sound seems closer and drier.",
++                "On a UHJ print the same: drier, nearer, same direction.",
++            ],
++        ),
++        Unit::DeEsser => (
++            0.2,
++            -0.05,
++            0.0,
++            [
++                "Taming 5 to 10 kHz also tames the cues for height and behind: a voice above you can sink a little while it works.",
++                "Stereo has no height, so only the hiss changes.",
++            ],
++        ),
 +        Unit::Plate | Unit::Chamber => {
 +            let w = v("width") / 100.0;
-+            (0.3 + v("mix") / 200.0, -v("mix") / 150.0, w * 0.6, [
-+                "On a track, the reverb comes from where the track stands, as if the plate or chamber were in that corner. For reverb all round you, give it its own track and make that one big in the room.",
-+                "Wide reverb lowers the UHJ print's correlation. Keep Width under 100 if it must hold up in mono.",
-+            ])
++            (
++                0.3 + v("mix") / 200.0,
++                -v("mix") / 150.0,
++                w * 0.6,
++                [
++                    "On a track, the reverb comes from where the track stands, as if the plate or chamber were in that corner. For reverb all round you, give it its own track and make that one big in the room.",
++                    "Wide reverb lowers the UHJ print's correlation. Keep Width under 100 if it must hold up in mono.",
++                ],
++            )
 +        }
-+        Unit::TapeEcho => (0.15, -v("mix") / 300.0, 0.0, [
-+            "Every repeat comes from the same place as the track, piling up there as the repeats rise.",
-+            "The UHJ print puts them all at the track's direction; plain stereo the same.",
-+        ]),
++        Unit::TapeEcho => (
++            0.15,
++            -v("mix") / 300.0,
++            0.0,
++            [
++                "Every repeat comes from the same place as the track, piling up there as the repeats rise.",
++                "The UHJ print puts them all at the track's direction; plain stereo the same.",
++            ],
++        ),
 +        Unit::Decks => {
 +            let s = if plugin == "flanger" { 0.3 } else { v("spread") / 100.0 };
-+            (0.25, 0.0, s, [
-+                "Two copies a few milliseconds apart: in stereo that widens; in the room it widens only as far as the track's size. Make the track bigger to let the doubling open.",
-+                "In the UHJ print a wide double sits partly out of step between the speakers: wide, but vaguer in mono.",
-+            ])
++            (
++                0.25,
++                0.0,
++                s,
++                [
++                    "Two copies a few milliseconds apart: in stereo that widens; in the room it widens only as far as the track's size. Make the track bigger to let the doubling open.",
++                    "In the UHJ print a wide double sits partly out of step between the speakers: wide, but vaguer in mono.",
++                ],
++            )
 +        }
-+        Unit::Phaser => (0.3, 0.0, 0.15, [
-+            "The moving notches sweep through the treble cues, so a sound above or behind you can seem to wander.",
-+            "On a UHJ print it swirls in place.",
-+        ]),
-+        Unit::Rotary => (0.25, 0.0, v("width") / 100.0, [
-+            "It swings within the track's own width. In the room, make the track bigger for a wider throw, or give it a Flight to really fly round.",
-+            "The UHJ print carries the swing left and right; it never goes behind you.",
-+        ]),
-+        Unit::Pedal(_) | Unit::GuitarAmp | Unit::BassAmp | Unit::CapturedAmp => (0.12, 0.05, 0.0, [
-+            "An amp in a room is a speaker pointing one way. Here the track's place is where the speaker stands: turn the track away from you and the tone darkens, as when a microphone is off the speaker's centre.",
-+            "On a UHJ print a guitar sits best off centre, at Halfway or the Clean edge, leaving the middle for the voice.",
-+        ]),
++        Unit::Phaser => (
++            0.3,
++            0.0,
++            0.15,
++            [
++                "The moving notches sweep through the treble cues, so a sound above or behind you can seem to wander.",
++                "On a UHJ print it swirls in place.",
++            ],
++        ),
++        Unit::Rotary => (
++            0.25,
++            0.0,
++            v("width") / 100.0,
++            [
++                "It swings within the track's own width. In the room, make the track bigger for a wider throw, or give it a Flight to really fly round.",
++                "The UHJ print carries the swing left and right; it never goes behind you.",
++            ],
++        ),
++        Unit::Pedal(_) | Unit::GuitarAmp | Unit::BassAmp | Unit::CapturedAmp => (
++            0.12,
++            0.05,
++            0.0,
++            [
++                "An amp in a room is a speaker pointing one way. Here the track's place is where the speaker stands: turn the track away from you and the tone darkens, as when a microphone is off the speaker's centre.",
++                "On a UHJ print a guitar sits best off centre, at Halfway or the Clean edge, leaving the middle for the voice.",
++            ],
++        ),
 +        Unit::Harmonizer => {
 +            let up = v("semitones") > 0.0;
-+            (0.15, if up { 0.1 } else { -0.1 }, 0.0, [
-+                if up { "A copy shifted up adds treble that sharpens height cues: the pair can seem to lift a little." } else { "A copy shifted down dulls the height cues: the pair can seem to settle lower." },
-+                "On a UHJ print both copies share one direction.",
-+            ])
++            (
++                0.15,
++                if up { 0.1 } else { -0.1 },
++                0.0,
++                [
++                    if up {
++                        "A copy shifted up adds treble that sharpens height cues: the pair can seem to lift a little."
++                    } else {
++                        "A copy shifted down dulls the height cues: the pair can seem to settle lower."
++                    },
++                    "On a UHJ print both copies share one direction.",
++                ],
++            )
 +        }
 +    }
 +}
@@ -4001,7 +5663,17 @@ index 0000000..c7a524a
 +    if (d1 - d0).abs() > 0.15 {
 +        p.line_segment([at(d0), at(d1)], Stroke::new(1.0, rgb(0xc8372d)));
 +    }
-+    let height = format!("{} {:.0}°", text(if el > 0.15 { "above you," } else if el < -0.15 { "below you," } else { "at ear height," }), el.to_degrees());
++    let height = format!(
++        "{} {:.0}°",
++        text(if el > 0.15 {
++            "above you,"
++        } else if el < -0.15 {
++            "below you,"
++        } else {
++            "at ear height,"
++        }),
++        el.to_degrees()
++    );
 +    p.text(pos2(top.right(), top.top()), Align2::RIGHT_TOP, height, regular(9.5), rgb(0x5a4a36));
 +    if place.is_none() {
 +        p.text(c + vec2(ring + 4.0, -ring), Align2::RIGHT_TOP, text("(not placed yet: shown ahead)"), regular(9.0), rgb(0x5a4a36));
@@ -4022,10 +5694,26 @@ index 0000000..c7a524a
 +    let wide = spread * (1.0 + behind * 1.2);
 +    for k in 0..6 {
 +        let f = 1.0 - k as f32 / 6.0;
-+        p.add(Shape::ellipse_filled(pos2(px, sy + 14.0), vec2(wide * f, spread * f * 0.6), Color32::from_rgba_unmultiplied(200, 55, 45, (40.0 + 30.0 * (1.0 - f)) as u8)));
++        p.add(Shape::ellipse_filled(
++            pos2(px, sy + 14.0),
++            vec2(wide * f, spread * f * 0.6),
++            Color32::from_rgba_unmultiplied(200, 55, 45, (40.0 + 30.0 * (1.0 - f)) as u8),
++        ));
 +    }
 +    let step = behind * 180.0;
-+    p.text(pos2(mid.center().x, mid.bottom() - 4.0), Align2::CENTER_CENTER, text(if step < 30.0 { "speakers in step: a clear image" } else if step < 100.0 { "partly out of step: wide, vaguer in mono" } else { "out of step: this is how UHJ carries behind" }), regular(9.5), rgb(0x5a4a36));
++    p.text(
++        pos2(mid.center().x, mid.bottom() - 4.0),
++        Align2::CENTER_CENTER,
++        text(if step < 30.0 {
++            "speakers in step: a clear image"
++        } else if step < 100.0 {
++            "partly out of step: wide, vaguer in mono"
++        } else {
++            "out of step: this is how UHJ carries behind"
++        }),
++        regular(9.5),
++        rgb(0x5a4a36),
++    );
 +    // the words
 +    let words_at = pos2(r.left() + 12.0, mid.bottom() + 12.0);
 +    let mut y0 = words_at.y;
@@ -4058,7 +5746,15 @@ index 0000000..c7a524a
 +        value: if m(i) { format!("{i:.1} LUFS") } else { "–".into() },
 +        good: m(i).then(|| (-16.0..=-9.0).contains(&i)),
 +        target: "about -14 LUFS for streaming",
-+        advice: if !m(i) { "Integrated loudness is measured over everything played since the last reset: play the song through once." } else if i > -9.0 { "Very loud: streaming services will turn it down to about -14 anyway, and all that squeezing will still be heard. Back the limiter off." } else if i < -16.0 { "Quieter than most releases. Services turn it up to match; if you want it louder yourself, push the limiter a little." } else { "In the range streaming services expect. They will match it to about -14 LUFS either way." },
++        advice: if !m(i) {
++            "Integrated loudness is measured over everything played since the last reset: play the song through once."
++        } else if i > -9.0 {
++            "Very loud: streaming services will turn it down to about -14 anyway, and all that squeezing will still be heard. Back the limiter off."
++        } else if i < -16.0 {
++            "Quieter than most releases. Services turn it up to match; if you want it louder yourself, push the limiter a little."
++        } else {
++            "In the range streaming services expect. They will match it to about -14 LUFS either way."
++        },
 +    });
 +    let st = l.short_term_lufs;
 +    out.push(Reading {
@@ -4074,7 +5770,11 @@ index 0000000..c7a524a
 +        value: if m(tp) { format!("{tp:.1} dBTP") } else { "–".into() },
 +        good: m(tp).then(|| tp <= -1.0),
 +        target: "under -1.0 dBTP",
-+        advice: if m(tp) && tp > -1.0 { "Too close to full scale: an MP3 or AAC of it will clip. Bring the limiter's ceiling down to -1.0 dB." } else { "Room for the conversions to streaming formats. Good." },
++        advice: if m(tp) && tp > -1.0 {
++            "Too close to full scale: an MP3 or AAC of it will clip. Bring the limiter's ceiling down to -1.0 dB."
++        } else {
++            "Room for the conversions to streaming formats. Good."
++        },
 +    });
 +    let plr = if m(tp) && m(i) { tp - i } else { f32::NAN };
 +    out.push(Reading {
@@ -4082,15 +5782,30 @@ index 0000000..c7a524a
 +        value: if plr.is_finite() { format!("{plr:.1} dB") } else { "–".into() },
 +        good: plr.is_finite().then(|| plr >= 8.0),
 +        target: "8 dB or more",
-+        advice: if plr.is_finite() && plr < 7.0 { "Squashed: the drums have lost their peaks. Less gain reduction on the limiter, or a slower attack on the compressor." } else if plr.is_finite() && plr > 14.0 { "Very open and dynamic: lovely for acoustic music; pop usually sits nearer 8 to 10." } else { "How far the hits stand out above the average. Healthy." },
++        advice: if plr.is_finite() && plr < 7.0 {
++            "Squashed: the drums have lost their peaks. Less gain reduction on the limiter, or a slower attack on the compressor."
++        } else if plr.is_finite() && plr > 14.0 {
++            "Very open and dynamic: lovely for acoustic music; pop usually sits nearer 8 to 10."
++        } else {
++            "How far the hits stand out above the average. Healthy."
++        },
 +    });
 +    let gr = live.gr;
 +    out.push(Reading {
 +        name: "Gain reduction now",
 +        value: format!("{gr:.1} dB"),
 +        good: Some(gr <= 4.0),
-+        target: match u { Unit::Limiter => "1 to 3 dB on the loudest bars", _ => "1 to 2 dB on a master" },
-+        advice: if gr > 6.0 { "Working far too hard: it will pump and distort. Lower the input or raise the threshold." } else if gr > 4.0 { "On the edge: listen to the kick and the bass for blurring." } else { "Gentle enough to hold the mix together without being heard." },
++        target: match u {
++            Unit::Limiter => "1 to 3 dB on the loudest bars",
++            _ => "1 to 2 dB on a master",
++        },
++        advice: if gr > 6.0 {
++            "Working far too hard: it will pump and distort. Lower the input or raise the threshold."
++        } else if gr > 4.0 {
++            "On the edge: listen to the kick and the bass for blurring."
++        } else {
++            "Gentle enough to hold the mix together without being heard."
++        },
 +    });
 +    let k = l.k14_db;
 +    out.push(Reading {
@@ -4124,17 +5839,27 @@ index 0000000..c7a524a
 +    for (n, row) in rows.iter().enumerate() {
 +        let line = Rect::from_min_size(pos2(r.left() + 8.0, y), vec2(r.width() - 16.0, h - 3.0));
 +        p.rect_filled(line, 4.0, rgb(0xd8ceb3));
-+        let dot = match row.good { Some(true) => rgb(0x3f9a55), Some(false) => rgb(0xc8372d), None => rgb(0x8a7a62) };
++        let dot = match row.good {
++            Some(true) => rgb(0x3f9a55),
++            Some(false) => rgb(0xc8372d),
++            None => rgb(0x8a7a62),
++        };
 +        p.circle_filled(pos2(line.left() + 9.0, line.top() + 11.0), 4.5, dot);
 +        p.text(pos2(line.left() + 18.0, line.top() + 4.0), Align2::LEFT_TOP, text(row.name), bold(10.5), ink);
 +        p.text(pos2(line.right() - 6.0, line.top() + 4.0), Align2::RIGHT_TOP, &row.value, bold(11.0), ink);
 +        let job = egui::text::LayoutJob::simple(format!("{} {}", text("Aim:"), text(row.target)), regular(9.5), rgb(0x5a4a36), line.width() - 24.0);
 +        p.galley(pos2(line.left() + 18.0, line.top() + 17.0), p.layout_job(job), ink);
 +        // a word for it besides the colour, so it reads without colour
-+        let word = match row.good { Some(true) => text("good"), Some(false) => text("fix"), None => "" };
++        let word = match row.good {
++            Some(true) => text("good"),
++            Some(false) => text("fix"),
++            None => "",
++        };
 +        p.text(pos2(line.right() - 6.0, line.bottom() - 4.0), Align2::RIGHT_BOTTOM, word, regular(9.0), dot);
 +        let resp = ui.interact(line, ui.scope_id().with(("master_reading", n)), Sense::hover());
-+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}: {}. {} {}", text(row.name), row.value, text("Aim:"), text(row.target))));
++        resp.widget_info(|| {
++            egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}: {}. {} {}", text(row.name), row.value, text("Aim:"), text(row.target)))
++        });
 +        resp.on_hover_text(text(row.advice));
 +        y += h;
 +    }
@@ -4165,13 +5890,19 @@ index 0000000..c7a524a
 +    p.hline(r.x_range(), r.center().y, Stroke::new(0.6, Color32::from_white_alpha(30)));
 +    let n = 120;
 +    let peak = (0..n).map(|i| f((i as f32 / n as f32 * TAU).sin() * amp).abs()).fold(1e-6, f32::max);
-+    let input: Vec<Pos2> = (0..=n).map(|i| pos2(r.left() + i as f32 / n as f32 * r.width(), r.center().y - (i as f32 / n as f32 * TAU).sin() * r.height() * 0.4)).collect();
++    let input: Vec<Pos2> = (0..=n)
++        .map(|i| pos2(r.left() + i as f32 / n as f32 * r.width(), r.center().y - (i as f32 / n as f32 * TAU).sin() * r.height() * 0.4))
++        .collect();
 +    for w in input.chunks(2) {
 +        if let [a, b] = w {
 +            p.line_segment([*a, *b], Stroke::new(1.0, Color32::from_white_alpha(70)));
 +        }
 +    }
-+    let out: Vec<Pos2> = (0..=n).map(|i| pos2(r.left() + i as f32 / n as f32 * r.width(), r.center().y - f((i as f32 / n as f32 * TAU).sin() * amp) / peak * r.height() * 0.4)).collect();
++    let out: Vec<Pos2> = (0..=n)
++        .map(|i| {
++            pos2(r.left() + i as f32 / n as f32 * r.width(), r.center().y - f((i as f32 / n as f32 * TAU).sin() * amp) / peak * r.height() * 0.4)
++        })
++        .collect();
 +    p.add(Shape::line(out, Stroke::new(2.0, rgb(0xffb060))));
 +    p.text(pos2(r.center().x, r.bottom() - 7.0), Align2::CENTER_CENTER, text(caption), regular(9.0), rgb(0xc3cdcd));
 +}
@@ -4187,11 +5918,21 @@ index 0000000..c7a524a
 +        let hgt = ((db + 60.0) / 60.0).clamp(0.0, 1.0) * (r.height() - 30.0);
 +        let x = r.left() + 8.0 + (k - 1) as f32 * w;
 +        let even = (k + 1) % 2 == 0;
-+        p.rect_filled(Rect::from_min_max(pos2(x + 2.0, r.bottom() - 18.0 - hgt), pos2(x + w - 2.0, r.bottom() - 18.0)), 1.0, if even { rgb(0xffb060) } else { rgb(0x7fb4ff) });
++        p.rect_filled(
++            Rect::from_min_max(pos2(x + 2.0, r.bottom() - 18.0 - hgt), pos2(x + w - 2.0, r.bottom() - 18.0)),
++            1.0,
++            if even { rgb(0xffb060) } else { rgb(0x7fb4ff) },
++        );
 +        p.text(pos2(x + w / 2.0, r.bottom() - 9.0), Align2::CENTER_CENTER, format!("{}", k + 1), regular(8.5), rgb(0xc3cdcd));
 +        p.text(pos2(x + w / 2.0, r.bottom() - 26.0 - hgt), Align2::CENTER_CENTER, NAMES[k - 1], regular(7.5), rgb(0x8fa3a8));
 +    }
-+    p.text(pos2(r.left() + 6.0, r.top() + 4.0), Align2::LEFT_TOP, text("harmonics added: amber even (warm), blue odd (edgy)"), regular(8.5), rgb(0xc3cdcd));
++    p.text(
++        pos2(r.left() + 6.0, r.top() + 4.0),
++        Align2::LEFT_TOP,
++        text("harmonics added: amber even (warm), blue odd (edgy)"),
++        regular(8.5),
++        rgb(0xc3cdcd),
++    );
 +}
 +
 +/// A response on a log frequency axis, 40 Hz to 12 kHz, with words at the bottom.
@@ -4200,13 +5941,21 @@ index 0000000..c7a524a
 +    let fx = |f: f32| r.left() + (f / 40.0).ln() / 300f32.ln() * r.width();
 +    for f in [100.0, 1000.0, 10000.0] {
 +        p.vline(fx(f), r.y_range(), Stroke::new(0.6, Color32::from_white_alpha(25)));
-+        p.text(pos2(fx(f) + 2.0, r.top() + 2.0), Align2::LEFT_TOP, if f >= 1000.0 { format!("{}k", f / 1000.0) } else { format!("{f}") }, regular(8.0), rgb(0x8fa3a8));
++        p.text(
++            pos2(fx(f) + 2.0, r.top() + 2.0),
++            Align2::LEFT_TOP,
++            if f >= 1000.0 { format!("{}k", f / 1000.0) } else { format!("{f}") },
++            regular(8.0),
++            rgb(0x8fa3a8),
++        );
 +    }
 +    for (f, c) in lines {
-+        let pts: Vec<Pos2> = (0..=100).map(|i| {
-+            let hz = 40.0 * 300f32.powf(i as f32 / 100.0);
-+            pos2(fx(hz), r.center().y - (f(hz) / range).clamp(-1.0, 1.0) * r.height() * 0.42)
-+        }).collect();
++        let pts: Vec<Pos2> = (0..=100)
++            .map(|i| {
++                let hz = 40.0 * 300f32.powf(i as f32 / 100.0);
++                pos2(fx(hz), r.center().y - (f(hz) / range).clamp(-1.0, 1.0) * r.height() * 0.42)
++            })
++            .collect();
 +        p.add(Shape::line(pts, Stroke::new(1.8, *c)));
 +    }
 +    p.text(pos2(r.center().x, r.bottom() - 7.0), Align2::CENTER_CENTER, text(caption), regular(9.0), rgb(0xc3cdcd));
@@ -4228,8 +5977,20 @@ index 0000000..c7a524a
 +    let even: f32 = h.iter().skip(1).step_by(2).map(|v| v * v).sum::<f32>().sqrt() / fund;
 +    let odd: f32 = h.iter().skip(2).step_by(2).map(|v| v * v).sum::<f32>().sqrt() / fund;
 +    let all = (even * even + odd * odd).sqrt();
-+    let how = if all < 0.03 { "almost clean" } else if all < 0.15 { "lightly coloured" } else if all < 0.4 { "clearly driven" } else { "heavily clipped" };
-+    let kind = if even > odd * 0.8 { "with strong even harmonics: warm and thick, like a valve leaned on" } else { "mostly odd harmonics: edgy, buzzing, compressed" };
++    let how = if all < 0.03 {
++        "almost clean"
++    } else if all < 0.15 {
++        "lightly coloured"
++    } else if all < 0.4 {
++        "clearly driven"
++    } else {
++        "heavily clipped"
++    };
++    let kind = if even > odd * 0.8 {
++        "with strong even harmonics: warm and thick, like a valve leaned on"
++    } else {
++        "mostly odd harmonics: edgy, buzzing, compressed"
++    };
 +    format!("{} {}, {}.", text("The note comes out"), text(how), text(kind))
 +}
 +
@@ -4263,7 +6024,18 @@ index 0000000..c7a524a
 +        PedalKind::Distortion => text("Almost everything is clipped: great for power chords and riffs, but chords with many notes turn to mush. Fewer notes, more weight.").to_owned(),
 +        PedalKind::Fuzz => text("Turn your guitar's volume down and the fuzz cleans up into a glassy crackle; Bias up starves it until notes sputter and gate off.").to_owned(),
 +    });
-+    words.push(format!("{} {:.1} kHz: {}", text("Tone rolls off above"), top / 1000.0, text(if top < 2000.0 { "dark and woolly" } else if top < 4500.0 { "warm, the classic spot" } else { "bright and fizzy: watch the high end" })));
++    words.push(format!(
++        "{} {:.1} kHz: {}",
++        text("Tone rolls off above"),
++        top / 1000.0,
++        text(if top < 2000.0 {
++            "dark and woolly"
++        } else if top < 4500.0 {
++            "warm, the classic spot"
++        } else {
++            "bright and fizzy: watch the high end"
++        })
++    ));
 +    say_lines(p, Rect::from_min_max(pos2(r.left(), a.bottom() + 8.0), r.max), &words);
 +}
 +
@@ -4287,7 +6059,11 @@ index 0000000..c7a524a
 +        let glow = (level / 2.0).clamp(0.1, 1.0) * if live.playing { 1.0 } else { 0.6 };
 +        let c = pos2(vr.left() + 30.0 + k as f32 * 45.0, vr.center().y - 4.0);
 +        p.rect_filled(Rect::from_center_size(c, vec2(22.0, 46.0)), 10.0, Color32::from_rgba_unmultiplied(180, 190, 200, 40));
-+        p.circle_filled(c + vec2(0.0, 6.0), 6.0 + glow * 3.0, Color32::from_rgba_unmultiplied(255, (120.0 + glow * 80.0) as u8, 40, (60.0 + glow * 190.0) as u8));
++        p.circle_filled(
++            c + vec2(0.0, 6.0),
++            6.0 + glow * 3.0,
++            Color32::from_rgba_unmultiplied(255, (120.0 + glow * 80.0) as u8, 40, (60.0 + glow * 190.0) as u8),
++        );
 +        p.text(c + vec2(0.0, 32.0), Align2::CENTER_CENTER, format!("{} {}", text("stage"), k + 1), regular(8.5), rgb(0xc3cdcd));
 +    }
 +    let w = (r.width() - 150.0 - 30.0) / 3.0;
@@ -4301,7 +6077,13 @@ index 0000000..c7a524a
 +    let cab = v("cab").round() as usize;
 +    let mic = v("mic").round() as usize;
 +    let cabf = move |hz: f32| rig::cab_db(false, cab, mic, hz);
-+    response_box(p, c, &[(&cabf, rgb(0x7fb4ff))], 24.0, if cab == 0 { "no cabinet: plug into a speaker file or another cab" } else { "speaker and microphone" });
++    response_box(
++        p,
++        c,
++        &[(&cabf, rgb(0x7fb4ff))],
++        24.0,
++        if cab == 0 { "no cabinet: plug into a speaker file or another cab" } else { "speaker and microphone" },
++    );
 +    let h = harmonics(&f, amp);
 +    let mut words = vec![harmonic_words(&h)];
 +    words.push(if mid < 3.5 {
@@ -4312,7 +6094,9 @@ index 0000000..c7a524a
 +        text("The tone stack is passive: it can only cut. Turning Mid also moves where Bass and Treble act, so set Mid first.").to_owned()
 +    });
 +    if v("sag") > 6.0 {
-+        words.push(text("Lots of sag: hit a chord and it squashes, then blooms. Feels alive under the fingers; loses tightness for fast riffs.").to_owned());
++        words.push(
++            text("Lots of sag: hit a chord and it squashes, then blooms. Feels alive under the fingers; loses tightness for fast riffs.").to_owned(),
++        );
 +    }
 +    say_lines(p, Rect::from_min_max(pos2(r.left(), a.bottom() + 8.0), r.max), &words);
 +}
@@ -4330,27 +6114,49 @@ index 0000000..c7a524a
 +    p.rect_filled(a, 3.0, rgb(0x090b0c));
 +    let fx = |hz: f32| a.left() + (hz / 30.0).ln() / 200f32.ln() * a.width();
 +    p.rect_filled(Rect::from_min_max(pos2(a.left(), a.top() + 18.0), pos2(fx(xo), a.bottom() - 18.0)), 0.0, rgb(0x1f3a24));
-+    p.rect_filled(Rect::from_min_max(pos2(fx(xo), a.top() + 18.0), pos2(a.right(), a.bottom() - 18.0)), 0.0, Color32::from_rgb(74, 40 + (v("drive") * 4.0) as u8, 24));
++    p.rect_filled(
++        Rect::from_min_max(pos2(fx(xo), a.top() + 18.0), pos2(a.right(), a.bottom() - 18.0)),
++        0.0,
++        Color32::from_rgb(74, 40 + (v("drive") * 4.0) as u8, 24),
++    );
 +    p.text(pos2((a.left() + fx(xo)) / 2.0, a.center().y), Align2::CENTER_CENTER, text("clean lows"), regular(9.5), rgb(0xc3e6c8));
 +    p.text(pos2((fx(xo) + a.right()) / 2.0, a.center().y), Align2::CENTER_CENTER, text("driven"), regular(9.5), rgb(0xffd2b0));
 +    p.text(pos2(fx(xo), a.top() + 9.0), Align2::CENTER_CENTER, format!("{xo:.0} Hz"), regular(9.0), rgb(0xffd9a0));
 +    p.text(pos2(a.center().x, a.bottom() - 7.0), Align2::CENTER_CENTER, text("the crossover"), regular(9.0), rgb(0xc3cdcd));
 +    wave_box(p, b, &f, 0.15, "the upper part, driven");
-+    let eq = [(soundcraft_dsp::biquad::FilterType::LowShelf, 80.0, 0.7, v("bass")), (soundcraft_dsp::biquad::FilterType::Peak, v("mid_freq"), 0.8, v("mid")), (soundcraft_dsp::biquad::FilterType::HighShelf, 3000.0, 0.7, v("treble"))];
-+    let eqf = move |hz: f32| eq.iter().map(|(k, f0, q, gn)| soundcraft_dsp::biquad::Biquad::design(*k, *f0, *q, *gn, 48_000.0).magnitude_db(hz, 48_000.0)).sum::<f32>();
++    let eq = [
++        (soundcraft_dsp::biquad::FilterType::LowShelf, 80.0, 0.7, v("bass")),
++        (soundcraft_dsp::biquad::FilterType::Peak, v("mid_freq"), 0.8, v("mid")),
++        (soundcraft_dsp::biquad::FilterType::HighShelf, 3000.0, 0.7, v("treble")),
++    ];
++    let eqf = move |hz: f32| {
++        eq.iter().map(|(k, f0, q, gn)| soundcraft_dsp::biquad::Biquad::design(*k, *f0, *q, *gn, 48_000.0).magnitude_db(hz, 48_000.0)).sum::<f32>()
++    };
 +    let cab = v("cab").round() as usize;
 +    let mic = v("mic").round() as usize;
 +    let cabf = move |hz: f32| rig::cab_db(true, cab, mic, hz);
 +    response_box(p, c, &[(&eqf, rgb(0xffd9a0)), (&cabf, rgb(0x7fb4ff))], 18.0, "cream: EQ · blue: cabinet");
-+    let mut words = vec![format!("{} {xo:.0} Hz {}", text("Below"), text("the bass is untouched, so the low end stays as solid as the DI however hard you drive; above it the drive adds growl and helps the bass be heard on small speakers."))];
-+    words.push(if v("blend") < 35.0 { text("Mostly DI: clean, deep and exact; add amp for character.").to_owned() } else if v("blend") > 80.0 { text("Mostly amp: big and gritty; a little DI keeps the attack of each note clear.").to_owned() } else { text("A DI and amp blend, the studio standard: the DI holds the bottom and the attack, the amp gives the colour.").to_owned() });
++    let mut words = vec![format!(
++        "{} {xo:.0} Hz {}",
++        text("Below"),
++        text(
++            "the bass is untouched, so the low end stays as solid as the DI however hard you drive; above it the drive adds growl and helps the bass be heard on small speakers."
++        )
++    )];
++    words.push(if v("blend") < 35.0 {
++        text("Mostly DI: clean, deep and exact; add amp for character.").to_owned()
++    } else if v("blend") > 80.0 {
++        text("Mostly amp: big and gritty; a little DI keeps the attack of each note clear.").to_owned()
++    } else {
++        text("A DI and amp blend, the studio standard: the DI holds the bottom and the attack, the amp gives the colour.").to_owned()
++    });
 +    if v("mid") < -4.0 {
 +        words.push(text("Mids cut: deep and modern, but the bass can disappear under guitars. Try a small lift near 800 Hz instead.").to_owned());
 +    }
 +    say_lines(p, Rect::from_min_max(pos2(r.left(), a.bottom() + 8.0), r.max), &words);
 +}
 diff --git a/crates/ui-egui/src/panels/plugins.rs b/crates/ui-egui/src/panels/plugins.rs
-index 0434229..7107bc0 100644
+index 0434229..78a83b5 100644
 --- a/crates/ui-egui/src/panels/plugins.rs
 +++ b/crates/ui-egui/src/panels/plugins.rs
 @@ -147,7 +147,9 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
@@ -4375,7 +6181,7 @@ index 0434229..7107bc0 100644
          // A window that just opened keeps clear of the Insert Plugin panel for its first passes, in which it grows to its
          // contents. Later it stays where the user puts it. The reusable window now showing another plugin starts out
          // where it stood.
-@@ -368,10 +374,21 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -368,10 +374,23 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                      // In the theme's text colour, which reads in every theme; the words say it is a refusal.
                      ui.label(egui::RichText::new(said).color(Tokens::current().text).strong());
                  }
@@ -4391,13 +6197,15 @@ index 0434229..7107bc0 100644
                  }
 +                if let Some(unit) = crate::guide::unit(&ins.plugin).filter(|_| !instrument) {
 +                    ui.label(egui::RichText::new(crate::localization::text(unit.what)).strong());
-+                    ui.label(egui::RichText::new(format!("{} {}", crate::localization::text("Start:"), crate::localization::text(unit.start))).small());
++                    ui.label(
++                        egui::RichText::new(format!("{} {}", crate::localization::text("Start:"), crate::localization::text(unit.start))).small(),
++                    );
 +                    ui.add_space(4.0);
 +                }
                  egui::ScrollArea::vertical().show(ui, |ui| {
                      egui::Grid::new(("pg", tid.0, slot)).num_columns(3).show(ui, |ui| {
                          // Built-in parameters are translated; a third-party plugin supplies its own names.
-@@ -379,7 +396,7 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -379,7 +398,7 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                          for p in info.params {
                              let v = ins.params.get(p.id).copied().unwrap_or(p.default);
                              let label_text = if localize_params { crate::localization::text(p.name) } else { p.name };
@@ -4406,3 +6214,57 @@ index 0434229..7107bc0 100644
                              let mut x = v;
                              let resp = if !p.choices.is_empty() {
                                  let mut idx = x.round().max(0.0) as usize;
+diff --git a/crates/ui-egui/src/widgets.rs b/crates/ui-egui/src/widgets.rs
+index 58f59cd..3426fd5 100644
+--- a/crates/ui-egui/src/widgets.rs
++++ b/crates/ui-egui/src/widgets.rs
+@@ -620,6 +620,11 @@ pub fn fader_slot(r: Rect) -> Rect {
+ /// A fader: returns the new dB value when dragged. `db` in -144..12. `name` is its accessible
+ /// name; it must be unique enough that a label query picks one strip's control.
+ pub fn fader(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str) -> Option<f32> {
++    fader_with(ui, r, db, id, name).0
++}
++
++/// A [`fader`] that also hands back its response, for gestures of its own (Shift-click gangs a Mix fader).
++pub fn fader_with(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str) -> (Option<f32>, Response) {
+     let t = Tokens::current();
+     let resp = ui.interact(r, id, Sense::click_and_drag());
+     resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(db), name));
+@@ -649,6 +654,16 @@ pub fn fader(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str) -> Option<
+     rounded_vgradient(p, face, 2.0, g(236), g(104));
+     vgradient(p, Rect::from_x_y_ranges(face.x_range(), y + 1.0..=face.max.y - 2.0), g(214), g(150));
+     p.hline(face.min.x + 2.0..=face.max.x - 2.0, face.min.y + 1.5, Stroke::new(1.0, Color32::from_white_alpha(110)));
++    // Ridges across the cap, as on a console's fader knob, so a finger finds its grip.
++    for k in 1..=4 {
++        for sign in [-1.0f32, 1.0] {
++            let ry = y + sign * (3.0 + k as f32 * 3.4);
++            if ry > face.min.y + 3.0 && ry < face.max.y - 3.0 {
++                p.hline(face.min.x + 2.0..=face.max.x - 2.0, ry, Stroke::new(1.0, Color32::from_black_alpha(70)));
++                p.hline(face.min.x + 2.0..=face.max.x - 2.0, ry + 1.0, Stroke::new(1.0, Color32::from_white_alpha(70)));
++            }
++        }
++    }
+     p.hline(face.x_range(), y, Stroke::new(2.0, g(30)));
+     for (x, dx) in [(cap.min.x, 2.5), (cap.max.x, -2.5)] {
+         p.add(egui::Shape::convex_polygon(vec![pos2(x, y - 3.0), pos2(x + dx, y), pos2(x, y + 3.0)], g(34), Stroke::NONE));
+@@ -657,7 +672,7 @@ pub fn fader(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str) -> Option<
+         focus_ring(p, cap);
+     }
+     if resp.double_clicked() || (resp.clicked() && ui.input(|i| i.modifiers.alt)) {
+-        return Some(0.0);
++        return (Some(0.0), resp);
+     }
+     if resp.dragged() {
+         // `drag_delta` accumulates from the drag start. Apply only this frame's movement because
+@@ -666,9 +681,9 @@ pub fn fader(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str) -> Option<
+         let (dy, fine) = ui.input(|i| (i.pointer.delta().y, i.modifiers.command || i.modifiers.ctrl));
+         let dy = dy / slot.height() * if fine { 0.1 } else { 1.0 };
+         let np = (pos - dy).clamp(0.0, 1.0);
+-        return Some(soundcraft_model::fader_pos_to_db(np).clamp(-144.0, 12.0));
++        return (Some(soundcraft_model::fader_pos_to_db(np).clamp(-144.0, 12.0)), resp);
+     }
+-    None
++    (None, resp)
+ }
+ 
+ pub fn db_text(db: f32) -> String {
