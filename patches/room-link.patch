@@ -2299,10 +2299,10 @@ index 99eae3e..02c036a 100644
  
 diff --git a/crates/ui-egui/examples/hardware_shots.rs b/crates/ui-egui/examples/hardware_shots.rs
 new file mode 100644
-index 0000000..335b2f0
+index 0000000..ea3aff1
 --- /dev/null
 +++ b/crates/ui-egui/examples/hardware_shots.rs
-@@ -0,0 +1,220 @@
+@@ -0,0 +1,226 @@
 +//! Pictures of every built-in plug-in drawn as hardware, one PNG each, rendered offscreen.
 +//!
 +//! `cargo run -p soundcraft-ui-egui --example hardware_shots -- OUT_DIR`
@@ -2416,6 +2416,12 @@ index 0000000..335b2f0
 +                if n % 2 == 0 {
 +                    let _ = app.engine.execute("mix.insert", &serde_json::json!({"track": id, "slot": 8, "plugin": "compressor", "params": {"threshold": -18, "ratio": 2, "attack": 10, "release": 450, "knee": 10}}));
 +                }
++            }
++            if matches!(kind, K::Audio | K::Instrument) {
++                // stood in the room, as the room would send them: round the front, one up high, one behind
++                let spot = [(-1.6, 1.2, -2.4), (1.4, 1.0, -2.0), (0.0, 2.6, -3.0), (-2.6, 1.2, 1.2), (2.2, 0.6, -1.0), (0.6, 1.2, -4.5)][n % 6];
++                let _ =
++                    app.engine.execute("mix.room_place", &serde_json::json!({"tracks": [id], "x": spot.0, "y": spot.1, "z": spot.2, "size": 0.5}));
 +            }
 +            if matches!(kind, K::Aux | K::Master) {
 +                let _ = app
@@ -4660,7 +4666,7 @@ index d6cb6d9..e4dff55 100644
          "All" => "all",
          "Minimal" => "minimal",
 diff --git a/crates/ui-egui/src/mix_window.rs b/crates/ui-egui/src/mix_window.rs
-index 5498279..f77f2ad 100644
+index 5498279..5902363 100644
 --- a/crates/ui-egui/src/mix_window.rs
 +++ b/crates/ui-egui/src/mix_window.rs
 @@ -3,14 +3,15 @@
@@ -4753,7 +4759,18 @@ index 5498279..f77f2ad 100644
      fader_and_meter(app, ui, &cx, y);
      name_and_readout(app, ui, &cx);
      // Drawn last so keyboard focus reaches it after the fader and the volume readout, as it sits under them.
-@@ -1473,8 +1496,16 @@ fn fader_and_meter(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) {
+@@ -1338,7 +1361,9 @@ fn pan_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -
+     let t = Tokens::current();
+     // Pan: a surround panner when the output is multichannel, else the stereo knobs.
+     let out_fmt = output_format(app, track);
+-    if surround_panned(app, track) {
++    if console::room_panned(app, track) {
++        y += console::room_panner(app, ui, cx, y);
++    } else if surround_panned(app, track) {
+         let size = (inner_w - 4.0).min(88.0);
+         let sp = track.mixer.surround.unwrap_or_else(|| {
+             SurroundPan::from_stereo(if track.mixer.pan.len() == 1 { track.mixer.pan.first().copied().unwrap_or(0.0) } else { 0.0 })
+@@ -1473,8 +1498,16 @@ fn fader_and_meter(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) {
      let wide_meter = (if track.kind == TrackKind::Master { app.engine.session().main_format() } else { track.format }).channels() > 2;
      let fr = Rect::from_min_size(pos2(x0, y), vec2(inner_w * if wide_meter { 0.45 } else { 0.6 }, fh));
      let display_db = mixer_display_volume_db(app, track, id);
@@ -4773,10 +4790,10 @@ index 5498279..f77f2ad 100644
      let slot = fader_slot(fr);
 diff --git a/crates/ui-egui/src/mix_window/console.rs b/crates/ui-egui/src/mix_window/console.rs
 new file mode 100644
-index 0000000..1eb27ba
+index 0000000..adc13a7
 --- /dev/null
 +++ b/crates/ui-egui/src/mix_window/console.rs
-@@ -0,0 +1,599 @@
+@@ -0,0 +1,705 @@
 +//! The console in the Mix window, as the room has it: a channel strip on every track (EQ and filters on insert H,
 +//! dynamics on I, tape on J, the same slots the room's strip uses, so the two stay one strip), the desk bar (strip on
 +//! every track, tape on the buses and master, every track set to 0 VU), ganged faders, the master's K-14 and
@@ -5375,6 +5392,112 @@ index 0000000..1eb27ba
 +    if app.is_playing() {
 +        ui.ctx().request_repaint();
 +    }
++}
++
++// ---- the room panner ---------------------------------------------------------------------------------------------------
++
++/// Whether a strip pans in the room instead of with the stereo knobs: the track already stands somewhere in the room
++/// (the room sent it there), or the mix goes out as Ambisonics, which the room's place drives.
++pub(super) fn room_panned(app: &SoundApp, track: &Track) -> bool {
++    if matches!(track.kind, TrackKind::Master | TrackKind::Vca) {
++        return false;
++    }
++    track.mixer.surround.and_then(|s| s.room).is_some() || app.engine.session().main_format().is_ambisonic()
++}
++
++/// The room seen from above, as the room's own UHJ view draws it: you in the middle facing up, the front half (which
++/// stereo from UHJ keeps sharp) lit, the half behind you dim, rings every two metres, and the sound as a dot the size
++/// of the sound, with its height beside it. Drag the dot to move the sound; the arrow keys move it a quarter metre.
++/// Returns the height the panner took.
++pub(super) fn room_panner(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) -> f32 {
++    let StripCtx { track, id, x0, inner_w, .. } = *cx;
++    let t = Tokens::current();
++    let place = track.mixer.surround.and_then(|s| s.room).map_or((0.0, 1.2, -2.5, 0.35), |r| (r.x, r.y, r.z, r.size));
++    let size = (inner_w - 4.0).min(88.0);
++    let r = Rect::from_min_size(pos2(x0 + (inner_w - size) * 0.5, y), vec2(size, size));
++    let c = r.center();
++    let radius = size * 0.5 - 2.0;
++    let dist = (place.0 * place.0 + place.2 * place.2).sqrt();
++    let reach = (dist * 1.25).max(6.0);
++    let p = ui.painter_at(r.expand(2.0));
++    let gold = Color32::from_rgb(0xff, 0xd2, 0x3c);
++    // the floor: lit ahead, dim behind, the line between them where UHJ stops being sharp
++    p.circle_filled(c, radius, Color32::from_rgb(0x10, 0x14, 0x16));
++    let front: Vec<egui::Pos2> =
++        (0..=32).map(|i| c + radius * egui::Vec2::angled(std::f32::consts::PI + i as f32 / 32.0 * std::f32::consts::PI)).collect();
++    p.add(egui::Shape::convex_polygon(front, gold.gamma_multiply(0.13), Stroke::NONE));
++    p.line_segment([c - vec2(radius, 0.0), c + vec2(radius, 0.0)], Stroke::new(1.0, gold.gamma_multiply(0.45)));
++    for m in (2..).step_by(2).take_while(|m| (*m as f32) < reach) {
++        p.circle_stroke(c, m as f32 / reach * radius, Stroke::new(0.6, Color32::from_white_alpha(28)));
++    }
++    p.circle_stroke(c, radius, Stroke::new(1.0, Color32::from_white_alpha(60)));
++    p.text(pos2(c.x, r.top() + 7.0), Align2::CENTER_CENTER, crate::localization::text("front"), regular(8.5), gold.gamma_multiply(0.85));
++    // you, facing the front
++    p.circle_filled(c, 3.6, Color32::from_gray(200));
++    p.line_segment([c, c - vec2(0.0, 6.0)], Stroke::new(1.4, Color32::from_gray(200)));
++    // the sound
++    let at = c + vec2(place.0, place.2) / reach * radius;
++    let dot = (place.3 / reach * radius).clamp(3.0, radius * 0.4);
++    let color = Color32::from_rgb(track.color[0], track.color[1], track.color[2]);
++    let behind = place.2 > 0.0;
++    p.circle_filled(at, dot + 2.0, Color32::from_black_alpha(140));
++    p.circle_filled(at, dot, if behind { color.gamma_multiply(0.55) } else { color });
++    p.circle_stroke(at, dot, Stroke::new(1.2, if behind { Color32::from_gray(120) } else { Color32::WHITE }));
++    let up = place.1 - 1.2;
++    if up.abs() > 0.15 {
++        p.text(at + vec2(dot + 3.0, 0.0), Align2::LEFT_CENTER, format!("{}{:.1}", if up > 0.0 { "↑" } else { "↓" }, up.abs()), regular(8.5), t.text);
++    }
++    let resp = ui.interact(r, ui.scope_id().with(("room-panner", id.0)), Sense::click_and_drag());
++    let az = (-place.0).atan2(-place.2).to_degrees();
++    let side = if az.abs() < 3.0 {
++        crate::localization::text("ahead").to_owned()
++    } else if az > 0.0 {
++        format!("{:.0}° {}", az.abs(), crate::localization::text("left"))
++    } else {
++        format!("{:.0}° {}", az.abs(), crate::localization::text("right"))
++    };
++    let said = format!(
++        "{} {side}, {dist:.1} m{}",
++        track.name,
++        if behind { format!(" · {}", crate::localization::text("behind: blurred in stereo")) } else { String::new() }
++    );
++    resp.widget_info(|| {
++        egui::WidgetInfo::labeled(egui::Role::Slider, true, format!("{} {}: {said}", crate::localization::text("Place in the room"), track.name))
++    });
++    let mut moved = None;
++    if resp.dragged()
++        && let Some(pt) = resp.interact_pointer_pos()
++    {
++        let v = (pt - c) / radius * reach;
++        moved = Some((v.x, v.y));
++    }
++    if resp.has_focus() {
++        let (dx, dz) = ui.input(|i| {
++            let k = |key| if i.key_pressed(key) { 0.25 } else { 0.0 };
++            (k(egui::Key::ArrowRight) - k(egui::Key::ArrowLeft), k(egui::Key::ArrowDown) - k(egui::Key::ArrowUp))
++        });
++        if dx != 0.0 || dz != 0.0 {
++            moved = Some((place.0 + dx, place.2 + dz));
++        }
++    }
++    let merge = format!("room-panner:{}", id.0);
++    if let Some((x, z)) = moved {
++        let _ = app.engine.execute_merged("mix.room_place", &json!({"tracks": [id.0], "x": x, "z": z}), &merge);
++    }
++    if (resp.drag_stopped() || resp.clicked()) && app.engine.merge_key() == Some(merge.as_str()) {
++        app.engine.end_merge();
++    }
++    let resp = resp.on_hover_text(format!(
++        "{said}\n{}",
++        crate::localization::text("Drag to move it in the room (the room and the headset follow); arrow keys move it a quarter metre.")
++    ));
++    if resp.has_focus() {
++        p.circle_stroke(c, radius + 1.0, Stroke::new(2.0, t.accent));
++    }
++    // the readout under it, like the pan value
++    let rr = Rect::from_center_size(pos2(c.x, r.bottom() + 8.0), vec2(size, 13.0));
++    ui.painter().text(rr.center(), Align2::CENTER_CENTER, format!("{side} · {dist:.1} m"), regular(9.5), if behind { t.text_dim } else { t.text });
++    size + 18.0
 +}
 diff --git a/crates/ui-egui/src/os_window.rs b/crates/ui-egui/src/os_window.rs
 index 80f1e8e..3b81c21 100644
