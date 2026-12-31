@@ -54815,6 +54815,12 @@ body.console.tapehidden #tapeback{display:inline-flex}
       for (const q of clip.things) {
         const { rel, id, ...rest } = q, n = { ...structuredClone(rest), id: "p" + Math.random().toString(36).slice(2, 9), pos: rel.map((v, i) => o.pos[i] + v) };
         delete n.mate;
+        if (n.only?.length) {
+          n.only = [...new Set(n.only.map((id2) => id2 === clip.fromId ? o.id : id2))];
+        }
+        if (n.ride?.id === clip.fromId) {
+          n.ride = { ...n.ride, id: o.id };
+        }
         app.scene.props.push(n);
       }
       app.touch?.(true);

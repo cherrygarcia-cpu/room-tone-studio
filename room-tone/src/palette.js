@@ -80,7 +80,7 @@ export function installPalette(app) {
     const paste = (o, onTop) => {
         if (!clip || !o) {return} app.mark?.()
         if (onTop) {layer(app, o, `From ${clip.from}`, clip.a)} else {apply(app, o, {name: `From ${clip.from}`, a: clip.a})}
-        for (const q of clip.things) {const {rel, id, ...rest} = q, n = {...structuredClone(rest), id: "p" + Math.random().toString(36).slice(2, 9), pos: rel.map((v, i) => o.pos[i] + v)}; delete n.mate; app.scene.props.push(n)}
+        for (const q of clip.things) {const {rel, id, ...rest} = q, n = {...structuredClone(rest), id: "p" + Math.random().toString(36).slice(2, 9), pos: rel.map((v, i) => o.pos[i] + v)}; delete n.mate; if (n.only?.length) {n.only = [...new Set(n.only.map(id => id === clip.fromId ? o.id : id))]} if (n.ride?.id === clip.fromId) {n.ride = {...n.ride, id: o.id}} app.scene.props.push(n)}
         app.touch?.(true); app.paneStale = true; last = ""; refresh(); app.say?.(`${clip.from}'s palette is ${onTop ? "on top of" : "now"} ${o.name}'s. Undo takes it back.`)
     }
     let last = ""
