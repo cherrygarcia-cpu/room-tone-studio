@@ -1,17 +1,17 @@
 // What you see, and how many sounds are in hand.
 //
 // The chosen sound wears a thick dark ring with a bright edge, drawn over everything, so that it can never be missed;
-// sounds chosen along with it wear a thinner one. The View button (or I) opens switches for the specks, the cones that
+// sounds taken in hand with it wear a thinner one, and their rows in the list light up. The View button (or I) opens switches for the specks, the cones that
 // show which way each sound points, the lines down to the floor, the names, the drawn paths and the ring, and J (just this one) shows
 // only the sound in hand (and any chosen with it), so that you can work on it with nothing else in the way. Nothing here
 // changes what is heard.
 //
 // In the list down the side, Ctrl (Cmd on a Mac) and a click adds a sound to the ones in hand or takes it away, and Shift
 // and a click takes in every sound between. With several in hand, moving or turning the chosen one moves and turns them
-// all together, M and O mute and solo them all, and a bar at the top of the list says how many are held.
+// all together, M and O mute and solo them all, and Ctrl or Cmd with M or O unmutes or unsolos everything.
 import * as T from "three"
 
-const KEY = "earlift.seeing"
+const KEY = "earlifter.seeing"
 export const SEEING = [
     ["specks", "Specks", "The points a sound is broken into, and copies drawn as a crowd."],
     ["beams", "Which way each sound points", "The pale cone in front of a sound that aims somewhere."],
@@ -63,10 +63,12 @@ export function installViewing(app) {
             if (id === app.selectedId) {const next = [...app.also][0]; if (!next) {return} app.also.delete(next); fromList = true; try {was(next, true)} finally {fromList = false}}
             else if (app.also.has(id)) {app.also.delete(id)} else {app.also.add(id)}
         } else {app.also.clear(); fromList = true; try {was(id)} finally {fromList = false}}
-        const n = inHand().size; app.say(n > 1 ? `${n} sounds in hand: move or turn ${app.selected.name} and they all go with it; M and O mute and solo them all.` : `${app.selected?.name ?? "Nothing"} in hand.`)
-        app.touch(true); app.paneStale = true
+        lightRows(); app.touch(true); app.paneStale = true
     }
-    app.letGoOfOthers = () => {app.also.clear(); app.touch(true); app.say("Just the one in hand.")}
+    app.letGoOfOthers = () => {app.also.clear(); lightRows(); app.touch(true)}
+    // the rows in the list light up as they are taken in hand, and nothing else moves
+    const lightRows = () => {for (const li of document.querySelectorAll("#list .snd")) {li.classList.toggle("held", app.also.has(li.dataset.id))}}
+    setInterval(lightRows, 250)
 
     // mute and solo act on every sound in hand
     const quiet = app.quiet.bind(app)
@@ -74,7 +76,7 @@ export function installViewing(app) {
         if (all || app.also.size === 0 || !app.selected) {return quiet(what, all)}
         const ids = inHand(), list = app.scene.objects.filter(o => ids.has(o.id)), on = !list.every(o => o[what])
         app.mark(); list.forEach(o => {o[what] = on})
-        app.say(`${list.length} sounds ${what === "mute" ? on ? "muted" : "back in" : on ? "soloed" : "no longer soloed"}.`); app.touch(true); app.paneStale = true
+        app.say(`${what === "mute" ? on ? "Muted" : "Back in" : on ? "Soloed" : "No longer soloed"}: ${list.map(o => o.name).join(", ")}.`); app.touch(true); app.paneStale = true
     }
 
     // moving or turning the chosen one carries the others with it
@@ -161,17 +163,6 @@ export function installViewing(app) {
     const where = document.getElementById("palettebtn") ?? document.querySelector("#bar button:last-of-type"); where?.after?.(btn)
     document.body.append(menu)
 
-    // the bar over the list, when several sounds are in hand
-    const list = document.getElementById("list"), bar = document.createElement("div"); bar.id = "handbar"; bar.hidden = true
-    list.parentNode.insertBefore(bar, list)
-    const showBar = () => {
-        const n = inHand().size; bar.hidden = n < 2; list.style.marginTop = n < 2 ? "" : `${bar.offsetHeight + 4}px`; if (n < 2) {return}
-        const key = [n, app.onlyOne].join(); if (bar.dataset.k === key) {return} bar.dataset.k = key; bar.replaceChildren()
-        const t = document.createElement("span"); t.textContent = `${n} in hand`; const mk = (label, title, fn) => {const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.title = title; b.onclick = fn; return b}
-        bar.append(t, mk("M", "Mute or unmute them all", () => app.quiet("mute")), mk("S", "Solo them all", () => app.quiet("solo")), mk("◎", "Show only these", () => app.setOnlyOne()), mk("×", "Keep just the chosen one", () => app.letGoOfOthers()))
-    }
-    setInterval(showBar, 200)
-
     document.addEventListener("keydown", e => {
         if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) {return} const tag = e.target?.tagName; if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) {return}
         if (e.code === "KeyJ") {e.preventDefault(); app.setOnlyOne()} else if (e.code === "KeyI") {e.preventDefault(); open()} else if (e.code === "Escape" && !menu.hidden) {open(false)}
@@ -185,13 +176,11 @@ export function installViewing(app) {
 #seemenu label{display:flex;gap:10px;align-items:flex-start;padding:5px 2px;cursor:pointer;min-height:40px}#seemenu input{width:20px;height:20px;margin-top:2px;flex:none;accent-color:#ffd23c}
 #seemenu label span{display:flex;flex-direction:column;font-weight:600}#seemenu small{font-weight:400;color:#b9c4c4;font-size:13px}
 #seemenu .seeone[aria-pressed=true]{background:#ffd23c;color:#111}
-#handbar{position:fixed;left:max(10px,env(safe-area-inset-left));top:64px;width:158px;z-index:5;display:flex;gap:3px;align-items:center;background:#ffd23c;color:#111;border-radius:6px;padding:3px 4px;font-weight:700}
-#handbar[hidden]{display:none}#handbar span{flex:1;padding-left:3px;font-size:13px;white-space:nowrap}#handbar button{min-height:28px;padding:2px 7px;background:#111;color:#ffd23c}
 .snd[aria-pressed=true]{background:#f4efe2;color:#111;box-shadow:0 0 0 3px #111,0 0 0 5px #ffd23c;font-weight:700}
-.snd.held{background:#3b3420;box-shadow:inset 0 0 0 2px #ffd23c}
+.snd.held{background:#e9dfc4;color:#111;box-shadow:0 0 0 2px #111,0 0 0 4px #ffd23c;font-weight:700}.snd.held.muted{background:#ff8d7c}.snd.held.soloed{background:#ffe17a}
 .snd[aria-pressed=true].muted{background:#ff8d7c;color:#111}.snd[aria-pressed=true].soloed{background:#ffe17a;color:#111}
-.in #seemenu,.in #handbar{visibility:visible}.xr #seemenu,.xr #handbar{visibility:hidden}
-@media(max-width:760px){#handbar{top:58px;right:8px;width:auto}}`
+.in #seemenu{visibility:visible}.xr #seemenu{visibility:hidden}
+`
     document.head.append(css)
     return {S, open}
 }

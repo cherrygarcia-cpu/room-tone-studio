@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Earlift</title>
-<meta name="claude:search" content="Earlift is a 3D spatial mixing studio for headset and browser. Every track is an object in the air around a large recording console: you pull it near, turn it over, stretch it, put it through giant or tiny amplifiers, set things in its way and send it flying. Plays and prints binaural, UHJ, stereo and ambisonic WAV. Built on openDAW.">
+<html lang="en"><head><meta charset="utf-8"><title>EARLIFTER</title>
+<meta name="claude:search" content="Earlifter is a 3D spatial mixing studio for headset and browser. Every track is an object in the air around a large recording console: you pull it near, turn it over, stretch it, put it through giant or tiny amplifiers, set things in its way and send it flying. Plays and prints binaural, UHJ, stereo and ambisonic WAV. Built on openDAW.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
 /*FONTS*/
@@ -19,7 +19,7 @@ button:hover{background:#546b76}button[aria-pressed=true]{background:var(--ink);
 
 <style>
 #bar{position:fixed;top:0;left:0;right:0;display:flex;gap:6px;align-items:center;padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 8px max(10px,env(safe-area-inset-left));overflow-x:auto;scrollbar-width:none}
-#bar h1{font-size:22px;line-height:1;margin:0 10px 0 4px;font-weight:600;text-shadow:0 1px 6px #000;flex:none}#bar button{flex:none;display:flex;gap:7px;align-items:center;background:rgba(47,63,71,.92)}#bar button:hover{background:#546b76}#bar button[aria-pressed=true]{background:var(--ink)}#bar .gap{flex:1}
+#bar h1{font-size:21px;line-height:1;margin:0 10px 0 4px;font-weight:700;letter-spacing:.08em;text-shadow:0 1px 6px #000;flex:none}#bar button{flex:none;display:flex;gap:7px;align-items:center;background:rgba(47,63,71,.92)}#bar button:hover{background:#546b76}#bar button[aria-pressed=true]{background:var(--ink)}#bar .gap{flex:1}
 .in #bar,.in #foot,.in #list{visibility:visible}#bar,#foot,#list{visibility:hidden}.xr #bar,.xr #foot,.xr #list,.xr #pane{visibility:hidden}
 #vr2,#ar2{background:var(--red)!important}
 #list{position:fixed;left:max(10px,env(safe-area-inset-left));top:64px;bottom:var(--foot,118px);width:158px;display:flex;flex-direction:column;gap:4px;overflow-y:auto;scrollbar-width:none;pointer-events:none}
@@ -27,7 +27,7 @@ button:hover{background:#546b76}button[aria-pressed=true]{background:var(--ink);
 .snd.muted{background:rgba(120,28,22,.9);box-shadow:inset 0 0 0 2px #ff5a3c}.snd.soloed{background:rgba(110,92,18,.92);box-shadow:inset 0 0 0 2px #ffd23c}.snd.unheard{opacity:.55}.snd b.ms{margin-left:auto;min-width:18px;padding:0 4px;border-radius:3px;font:700 11px 'Barlow Semi Condensed',system-ui;text-align:center;background:#111;color:#fff}.snd.muted b.ms{color:#ff5a3c}.snd.soloed b.ms{color:#ffd23c}
 .snd img{width:32px;height:32px;margin:-3px -3px -3px -5px;flex:none}.snd i{width:7px;height:24px;border-radius:2px;background:var(--c);transform-origin:50% 100%;transform:scaleY(0);box-shadow:none;flex:none}.snd{border-bottom:3px solid var(--c)}
 </style>
-<nav id="bar" aria-label="Studio"><h1>Earlift</h1>
+<nav id="bar" aria-label="Studio"><h1>EARLIFTER</h1>
 <button type="button" data-m="sound">Sound</button><button type="button" data-m="play">Play</button><button type="button" data-m="way">Build</button><button type="button" data-m="setups">Setups</button><button type="button" data-m="effects">Effects</button><button type="button" data-m="files">Session</button><button type="button" data-m="export">Print</button>
 <button type="button" id="dust" aria-pressed="false" title="P. Particles: every sound at once, or each track's own. Shift P puts every sound into particles and back"></button><span class="gap"></span><button type="button" id="save" title="Ctrl or Cmd S. Add Shift to save as a new file"></button><button type="button" id="saveas" title="Ctrl or Cmd, Shift and S. Keeps this one and carries on in a new file"></button><button type="button" id="undo" aria-label="Undo"></button><button type="button" id="viewbtn"></button><button type="button" id="centrebtn" title="Home. Back to the chair, looking straight ahead at the middle of the mix"></button><button type="button" id="vr2" hidden>Headset</button><button type="button" id="ar2" hidden>My room</button></nav>
 <div id="list" aria-label="Sounds"></div>
@@ -52,7 +52,7 @@ input[type=range]::-moz-range-thumb{border:0;width:15px;height:26px;border-radiu
 </style>
 <div id="airboard" hidden aria-label="Play here: up is higher, right is louder, hold to sound"></div>
 <aside id="pane" hidden aria-label="Controls"><button type="button" id="shut" aria-label="Close">×</button><button type="button" id="pface" hidden title="Change its picture or name" aria-label="Change its picture or name"><img alt=""></button><h2 id="ptitle"></h2><p id="psay"></p><div id="rows"></div></aside>
-<template id="about"><p>Earlift is built on <a href="https://github.com/andremichelle/openDAW">openDAW</a> by André Michelle and contributors: its WebAssembly engine and instruments, project readers, filters, limiter and WAV writer. Earlift is free software under the same licence, <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL v3 or later</a>.</p><p>The song Hydrogen is from <a href="https://github.com/ichbinsoftware/everythingisfree">Everything is Free</a> by Software-Entwicklungskit, dedicated to the public domain (CC0). Full 24-bit stems are at <a href="https://ev3.ichbinsoftware.com">ev3.ichbinsoftware.com</a>.</p><p>Head filters from Omnitone (Google, Apache 2.0). Drawn with three.js (MIT). Barlow typeface (OFL).</p></template>
+<template id="about"><p>Earlifter is built on <a href="https://github.com/andremichelle/openDAW">openDAW</a> by André Michelle and contributors: its WebAssembly engine and instruments, project readers, filters, limiter and WAV writer. Earlifter is free software under the same licence, <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL v3 or later</a>.</p><p>The song Hydrogen is from <a href="https://github.com/ichbinsoftware/everythingisfree">Everything is Free</a> by Software-Entwicklungskit, dedicated to the public domain (CC0). Full 24-bit stems are at <a href="https://ev3.ichbinsoftware.com">ev3.ichbinsoftware.com</a>.</p><p>Head filters from Omnitone (Google, Apache 2.0). Drawn with three.js (MIT). Barlow typeface (OFL).</p></template>
 
 <style>
 #foot{position:fixed;left:0;right:0;bottom:0;padding:0 max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));display:grid;gap:8px;pointer-events:none}#foot>*{pointer-events:auto}
@@ -77,7 +77,7 @@ input[type=range]::-moz-range-thumb{border:0;width:15px;height:26px;border-radiu
 #door h2{font-size:clamp(46px,9vw,104px);line-height:.95;margin:0;font-weight:600}#door p{max-width:50ch;font-size:19px;margin:14px 0 20px}#door .go{display:flex;flex-wrap:wrap;gap:10px}#door button{font-size:20px;min-height:54px;padding:8px 26px}#enter{background:var(--red)}#door small{display:block;margin-top:14px;color:var(--dim);font-size:15px;max-width:62ch}
 </style>
 <div id="trouble" hidden role="alert"><p id="troubletext"></p><button type="button" id="retry">Try again</button></div>
-<section id="door"><h2>Earlift</h2><p>Every track is a thing in the room. Take hold of it, pull it close, turn it over, stretch it as wide as a mountain, stand something in its way.</p><div class="go"><button type="button" id="enter" disabled>Building the studio</button><button type="button" id="vr" hidden>Enter in the headset</button><button type="button" id="ar" hidden>Mix in my own room</button></div><small><span id="entersay">Wear headphones.</span> <span id="vrnote" hidden>For the headset view, open the downloaded file in a headset's browser.</span></small></section>
+<section id="door"><h2>EARLIFTER</h2><p>Every track is a thing in the room. Take hold of it, pull it close, turn it over, stretch it as wide as a mountain, stand something in its way.</p><div class="go"><button type="button" id="enter" disabled>Building the studio</button><button type="button" id="vr" hidden>Enter in the headset</button><button type="button" id="ar" hidden>Mix in my own room</button></div><small><span id="entersay">Wear headphones.</span> <span id="vrnote" hidden>For the headset view, open the downloaded file in a headset's browser.</span></small></section>
 <script>
 /* Nothing on this door fails in silence. */
 addEventListener("error", e => {if (!globalThis.roomToneReady && e.message) {document.getElementById("entersay").textContent = "The studio could not be built here: " + e.message}});

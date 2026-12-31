@@ -85,9 +85,10 @@ The room starts as clean open ground, and the mix is always held still in the ci
 
 **Choosing and seeing:**
 - **The chosen sound** wears a thick dark ring with a bright edge, drawn over everything. Its row in the list turns light.
-- **Several at once:** in the list, Ctrl (Cmd on a Mac) and a click adds a sound to the ones in hand. Shift and a click takes in every sound between. A yellow bar says how many are held, with M, S, show-only-these and ×.
+- **Several at once:** in the list, Ctrl (Cmd on a Mac) and a click adds a sound to the ones in hand. Shift and a click takes in every sound between. Each row lights up as it is taken in hand; nothing else in the list moves.
   - Moving or turning the chosen one carries the rest with it.
   - M and O mute and solo them all.
+  - Ctrl or Cmd with M mutes everything, or unmutes everything if anything is muted. Ctrl or Cmd with O unsolos everything. Ctrl or Cmd, Shift and O opens a session.
   - A muted channel is red in the list and a soloed one yellow, with an M or S tag.
 - **View** (or I): show or hide the specks, the cones that show which way each sound points, the lines to the floor, the names, the drawn paths and the ring. You can also fade the sounds not in hand.
 - **J:** only the sound or sounds in hand stay in view, and J again shows everything. Nothing in View changes what is heard.
@@ -104,7 +105,7 @@ The room starts as clean open ground, and the mix is always held still in the ci
 - **In the headset:** circle an open hand in front of you to walk where you are looking: clockwise forward, the other way back, faster as you circle faster (near the tape machine the same circling rolls the tape instead). With controllers, hold both triggers and push a stick to travel, whatever the stick would otherwise move.
 - **Turning to what you choose:** choosing a sound you cannot see (from the list or the tracks) turns you to look at it, outside Console only. The note that says so has **Look back** and **Stop turning me**; Session › *Turn to face a sound I choose* switches it back on. Your own arrows or mouse look take over at once.
 - **Click to steer:** click a sound and the keys steer it; click the sky or the ground and they walk you again. Session › *Click a sound to steer it* turns this off.
-- **Renaming:** double-click a track's name in the list, in Tracks, or on the tape in Console only (or use Rename on the console row, or the Name box in Particles and Setups › Effects). Enter keeps it, Esc does not, Undo takes it back. Linked to Room Tone Studio, the track is renamed there too. (The room is now called **Earlift**.)
+- **Renaming:** double-click a track's name in the list, in Tracks, or on the tape in Console only (or use Rename on the console row, or the Name box in Particles and Setups › Effects). Enter keeps it, Esc does not, Undo takes it back. Linked to Room Tone Studio, the track is renamed there too. (The room is now called **EARLIFTER**.)
 - **Esc** lets go of the chosen sound, so the keys walk you again (with a sound chosen and Steer on, W A S D move the sound).
 - **Drawing:** the view goes above the floor; W A S D slide over it, the arrows turn and tilt it. **Done drawing** (or Esc) stops and takes you back to the view you were in.
 - **Loop:** drag along the ruler in Tracks to loop a part (half a second or longer); double-click the ruler to loop the whole song again; Undo takes a new loop back. A room linked to Room Tone Studio starts with the loop off.

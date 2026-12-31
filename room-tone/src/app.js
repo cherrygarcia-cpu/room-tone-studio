@@ -94,6 +94,12 @@ class App {
     dust(on = !allSplit(this.scene)) {if (!this.scene.objects.length) {return} this.mark(); splitAll(this.scene, on); this.paneStale = true; this.touch(true); this.say(on ? "Every sound is in particles. Press again to make them whole." : "Every sound is whole again. Their clouds are remembered.")}
     // one sound's mute or solo; with Ctrl or Command held, everyone's: the first click clears them all, the next sets them all
     flip(o, what) {if (!this.command) {o[what] = !o[what]; return} const on = !this.scene.objects.some(q => q[what]); this.scene.objects.forEach(q => {q[what] = on}); this.paneStale = true; this.say(what === "mute" ? on ? "Everything is muted." : "Nothing is muted." : on ? "Everything is soloed." : "Nothing is soloed.")}
+    allQuiet(what) {
+        const S = this.scene.objects, any = S.some(q => q[what])
+        if (what === "solo" && !any) {this.say("Nothing is soloed."); return}
+        this.mark(); const on = what === "mute" && !any; S.forEach(q => {q[what] = on}); this.paneStale = true; this.touch(true)
+        this.say(what === "mute" ? on ? "Everything is muted. Ctrl or Cmd M again brings it all back." : "Nothing is muted." : "Nothing is soloed: every sound is heard.")
+    }
     quiet(what, all = false) {
         const o = this.selected; if (all) {if (!this.scene.objects.some(q => q[what])) {return} this.mark(); this.scene.objects.forEach(q => {q[what] = false}); this.say(what === "mute" ? "Nothing is muted." : "Nothing is soloed.")} else {if (!o) {this.say("Choose a sound first."); return} this.mark(); o[what] = !o[what]; const n = this.scene.objects.filter(q => q.solo).length; this.say(what === "mute" ? `${o.name} ${o.mute ? "muted" : "back in"}.` : o.solo ? n > 1 ? `${n} sounds soloed.` : `${o.name} on its own.` : n ? `${n} still soloed.` : "All sounds back.")}
         this.touch(true); this.paneStale = true
@@ -571,7 +577,7 @@ class App {
         if (plan.bpm) {this.scene.bpm = Math.round(plan.bpm * 100) / 100} if (missing.size) {plan.notes.push(`${missing.size} ${missing.size === 1 ? "recording" : "recordings"} could not be found or read`)} finish(`${this.scene.objects.length} tracks from ${plan.kind}.${plan.notes.length ? ` ${plan.notes.map(n => n[0].toUpperCase() + n.slice(1)).join(". ")}.` : ""}`); this.sessionNotes = plan.notes; return true
     }
     async openRoom({scene, zip, name, handle}) {
-        if (!Array.isArray(scene?.objects)) {throw new Error("this is not a Earlift session")}
+        if (!Array.isArray(scene?.objects)) {throw new Error("this is not an Earlifter session")}
         // everything is read before the room is touched, so a damaged file changes nothing
         const used = new Set(scene.objects.flatMap(o => [o.track, ...(o.clips ?? []).map(c => c.src)])), sounds = []; used.delete(undefined); used.delete(null); let lost = 0
         for (const id of used) {const file = zip.file(`sounds/${id}.wav`); if (!file) {lost++; continue} const b = await this.sound.context.decodeAudioData(await file.async("arraybuffer")); sounds.push([id, Array.from({length: b.numberOfChannels}, (_, c) => b.getChannelData(c))]); this.progress(sounds.length / used.size, "Bringing in the sounds")}
@@ -589,7 +595,7 @@ class App {
         try {
             let handle = as ? null : this.file; if (handle && !(await allowed(handle))) {handle = null}
             if (!handle && this.picker) {
-                try {handle = await showSaveFilePicker({suggestedName: `${this.title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Untitled"}.room`, types: [{description: "Earlift session", accept: {"application/octet-stream": [".room"]}}]})} catch (error) {if (error.name === "AbortError") {return} this.picker = false}
+                try {handle = await showSaveFilePicker({suggestedName: `${this.title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Untitled"}.room`, types: [{description: "Earlifter session", accept: {"application/octet-stream": [".room"]}}]})} catch (error) {if (error.name === "AbortError") {return} this.picker = false}
             }
             if (!handle && (as || this.title === "Untitled")) {
                 if (!this.naming) {this.naming = true; this.open("files", false); this.say("Give it a name, then press Save."); setTimeout(() => {const f = $("t-name"); f?.focus(); f?.select()}, 80); return}
@@ -616,9 +622,9 @@ class App {
         e.busy = true; e.progress = 0; const resume = this.isPlaying; this.play(false); this.paneStale = true
         try {
             const ear = e.from === "here" ? this.earNow() : {pos: SEAT, basis: basisOf([0, 0, 0, 1])}
-            if (e.format === "atmos") {const {blob, lufs, peak, objects} = await this.sound.atmos(JSON.parse(bare(this.scene)), {ear, seconds: this.seconds, title: this.title, onProgress: (u, text) => {e.progress = u; this.progress(u, text)}}); await this.saveFile(`${this.title.replace(/[^\p{L}\p{N} ._-]+/gu, " ").trim() || "earlift"} Atmos ADM.wav`, blob); this.say(`Printed: a bed, ${objects} moving objects, ${lufs.toFixed(1)} LUFS, peak ${peak.toFixed(1)} dB. Check it in an Atmos renderer before release.`); return}
+            if (e.format === "atmos") {const {blob, lufs, peak, objects} = await this.sound.atmos(JSON.parse(bare(this.scene)), {ear, seconds: this.seconds, title: this.title, onProgress: (u, text) => {e.progress = u; this.progress(u, text)}}); await this.saveFile(`${this.title.replace(/[^\p{L}\p{N} ._-]+/gu, " ").trim() || "earlifter"} Atmos ADM.wav`, blob); this.say(`Printed: a bed, ${objects} moving objects, ${lufs.toFixed(1)} LUFS, peak ${peak.toFixed(1)} dB. Check it in an Atmos renderer before release.`); return}
             const {wav, peak} = await this.sound.render(JSON.parse(bare(this.scene)), e.format, {ear, seconds: this.seconds, bits: e.bits, normalise: e.normalise, onProgress: u => {e.progress = u; this.progress(u, `Printing ${EXPORTS[e.format].name.toLowerCase()}`)}})
-            await this.saveFile(`earlift-${e.format === "foa" ? "ambix-4ch" : e.format === "toa" ? "ambix-16ch" : e.format}.wav`, new Blob([wav], {type: "audio/wav"}))
+            await this.saveFile(`earlifter-${e.format === "foa" ? "ambix-4ch" : e.format === "toa" ? "ambix-16ch" : e.format}.wav`, new Blob([wav], {type: "audio/wav"}))
             this.say(peak > 1 && !e.normalise ? "Printed. It was over full scale, so it was turned down to fit." : "Printed.")
         } catch (error) {console.warn(error); this.say(`Not printed: ${error.message}`)} finally {e.busy = false; this.progress(null); if (resume) {this.play(true)} this.paneStale = true}
     }
@@ -1010,8 +1016,8 @@ class App {
             if (e.code === "Home" && !e.ctrlKey && !e.metaKey) {e.preventDefault(); this.centreView(); return}
             if (e.code === "KeyZ" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {this.resetSize(); return}
             if ((e.code === "BracketLeft" || e.code === "BracketRight") && !e.ctrlKey && !e.metaKey) {this.setPace(this.stride * (e.code === "BracketRight" ? 1.25 : .8)); return}
-            if (e.code === "Space") {e.preventDefault(); this.play()} else if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ") {e.preventDefault(); this.undo()} else if ((e.ctrlKey || e.metaKey) && this.ready && e.code === "KeyS") {e.preventDefault(); this.saveSession(e.shiftKey)} else if ((e.ctrlKey || e.metaKey) && this.ready && e.code === "KeyO") {e.preventDefault(); this.openPicker()}
-            else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.repeat && this.ready && (e.code === "KeyM" || e.code === "KeyO") && this.scene.objects[0]) {e.preventDefault(); this.command = true; this.mark(); this.flip(this.scene.objects[0], e.code === "KeyM" ? "mute" : "solo"); this.touch()}
+            if (e.code === "Space") {e.preventDefault(); this.play()} else if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ") {e.preventDefault(); this.undo()} else if ((e.ctrlKey || e.metaKey) && this.ready && e.code === "KeyS") {e.preventDefault(); this.saveSession(e.shiftKey)} else if ((e.ctrlKey || e.metaKey) && this.ready && e.code === "KeyO" && e.shiftKey) {e.preventDefault(); this.openPicker()}
+            else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.repeat && this.ready && (e.code === "KeyM" || e.code === "KeyO") && this.scene.objects[0]) {e.preventDefault(); this.allQuiet(e.code === "KeyM" ? "mute" : "solo")}
             else if ((e.ctrlKey || e.metaKey) && e.code === "KeyD" && this.tracksOpen) {e.preventDefault(); this.tracks.copy()} else if (e.ctrlKey || e.metaKey || e.altKey) {return}
             else if (e.code === "KeyG") {this.setGuide()} else if (e.code === "KeyP") {if (e.shiftKey) {this.dust()} else {this.open("particles")}} else if (e.code === "KeyR") {this.arm()} else if (e.code === "KeyF") {this.showWaves()} else if (e.code === "KeyB") {this.showWeave()} else if (e.code === "KeyT") {this.showTracks()} else if (e.code === "KeyC") {this.showTape()} else if (this.tape.on && e.code === "Escape") {this.showTape(false)} else if (this.tape.on && e.code === "KeyS") {if (!e.repeat) {const h = this.tape.over; h && Math.abs(h[1]) < .2 ? this.tape.cut(h[0], this.tape.loose) : this.tape.cut(this.tape.x(this.now()), true)}} else if (e.code === "KeyX") {this.tracks.split()}
             else if (e.code === "Digit1") {this.setTool("Move")} else if (e.code === "Digit2") {this.setTool("Turn")} else if (e.code === "Digit3") {this.setTool("Stretch")} else if (e.code === "Digit0") {this.reset(e.shiftKey)}
