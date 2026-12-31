@@ -831,7 +831,10 @@ class App {
                 a.cx += (-Math.sin(a.yaw) * f + Math.cos(a.yaw) * s) * m; a.cz += (-Math.cos(a.yaw) * f - Math.sin(a.yaw) * s) * m; a.yaw += turn * 1.4 * k; a.pitch = clamp(a.pitch + tilt * .9 * k, .15, 1.5)}
             c.position.set(a.cx + Math.sin(a.yaw) * Math.cos(a.pitch) * a.far, 1 + Math.sin(a.pitch) * a.far, a.cz + Math.cos(a.yaw) * Math.cos(a.pitch) * a.far); c.lookAt(a.cx, 1, a.cz)
         } else {
-            const speed = 2.6 * dt, f = !me ? 0 : (this.walk.has("KeyW") || this.walk.has("ArrowUp") ? 1 : 0) - (this.walk.has("KeyS") || this.walk.has("ArrowDown") ? 1 : 0), s = !me ? 0 : (this.walk.has("KeyD") || this.walk.has("ArrowRight") ? 1 : 0) - (this.walk.has("KeyA") || this.walk.has("ArrowLeft") ? 1 : 0), {yaw, pitch} = this.look
+            const speed = 2.6 * dt, f = !me ? 0 : (this.walk.has("KeyW") ? 1 : 0) - (this.walk.has("KeyS") ? 1 : 0), s = !me ? 0 : (this.walk.has("KeyD") ? 1 : 0) - (this.walk.has("KeyA") ? 1 : 0)
+            // W A S D walk and strafe; the arrows turn you left and right and look up and down
+            if (me) {const turn = (this.walk.has("ArrowLeft") ? 1 : 0) - (this.walk.has("ArrowRight") ? 1 : 0), tilt = (this.walk.has("ArrowUp") ? 1 : 0) - (this.walk.has("ArrowDown") ? 1 : 0); if (turn || tilt) {this.look = {yaw: this.look.yaw + turn * 1.7 * dt, pitch: clamp(this.look.pitch + tilt * 1.1 * dt, -1.45, 1.45)}}}
+            const {yaw, pitch} = this.look
             this.seat ??= V(...SEAT); if (f || s) {this.seat.x += (-Math.sin(yaw) * f + Math.cos(yaw) * s) * speed; this.seat.z += (-Math.cos(yaw) * f - Math.sin(yaw) * s) * speed}
             c.position.copy(this.seat); c.rotation.set(pitch, yaw, 0, "YXZ")
         }
