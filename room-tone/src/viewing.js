@@ -53,7 +53,7 @@ export function installViewing(app) {
     const inHand = () => {const ids = new Set(app.also); if (app.selectedId) {ids.add(app.selectedId)} return ids}
     app.inHand = inHand
     const was = app.select.bind(app); let fromList = false
-    app.select = (id, stay) => {if (!fromList) {app.also.clear()} return was(id, stay)}
+    app.select = (id, stay) => {if (!fromList) {app.also.clear()} app.fromDesk = false; return was(id, stay)}
     app.listClick = (id, e) => {
         const order = app.scene.objects.map(o => o.id), add = e.ctrlKey || e.metaKey
         if (e.shiftKey && app.selectedId && app.selectedId !== id) {
@@ -191,6 +191,38 @@ export function installViewing(app) {
     }
     specks(app.clouds); specks(app.crowds)
 
+    // ---- going through the sounds one by one: Tab (or ▶) the next, Shift Tab (or ◀) the one before. With sounds
+    // soloed, it goes through those only. "Solo follows" solos each one in turn, alone, to audition the tracks one after
+    // another. "Turn to it" turns your view to each (outside Console only, where the desk stays in front of you).
+    const CK = "earlifter.cycle"; let C = {follow: false, turn: true}; try {Object.assign(C, JSON.parse(localStorage.getItem(CK) || "{}"))} catch {}
+    const keepC = () => {try {localStorage.setItem(CK, JSON.stringify(C))} catch {}}
+    const faceTo = o => {
+        if (!C.turn || app.view !== "seat" || app.renderer.xr.isPresenting || document.body.classList.contains("console")) {return}
+        const at = new T.Vector3(...o.pos), d = at.sub(app.seat ?? new T.Vector3(0, 1.5, 0)); app.lookGoal = {yaw: Math.atan2(-d.x, -d.z), pitch: Math.max(-1.2, Math.min(1.2, Math.atan2(d.y, Math.hypot(d.x, d.z))))}
+    }
+    app.cycle = (dir = 1) => {
+        const all = app.scene.objects.filter(q => !q.twin); if (!all.length) {return}
+        const soloed = all.filter(q => q.solo), ring = !C.follow && soloed.length ? soloed : all
+        const i = ring.findIndex(q => q.id === app.selectedId), next = ring[((i < 0 ? (dir > 0 ? -1 : 0) : i) + dir + ring.length) % ring.length]
+        if (C.follow) {app.mark(); all.forEach(q => {q.solo = q === next}); app.scene.objects.filter(q => q.twin).forEach(q => {q.solo = q.twin === next.id})}
+        app.select(next.id, true); faceTo(next); lightRows(); app.touch(true); app.paneStale = true
+        app.say(`${next.name}${C.follow ? ", on its own" : soloed.length ? ` (soloed ${ring.indexOf(next) + 1} of ${ring.length})` : ` (${ring.indexOf(next) + 1} of ${ring.length})`}. Tab for the next, Shift Tab back.`)
+    }
+    const cbar = document.createElement("div"); cbar.id = "cyclebar"
+    const cb = (text, title, fn, key) => {const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.title = title; b.onclick = () => {fn(); b.blur()}; if (key) {b.dataset.key = key} cbar.append(b); return b}
+    cb("◀ Back", "Shift Tab: the sound before (the soloed ones only, if any are soloed)", () => app.cycle(-1))
+    cb("Next ▶", "Tab: the next sound (the soloed ones only, if any are soloed)", () => app.cycle(1))
+    const fol = cb("Solo follows", "Solo each sound in turn, on its own, as you go through them", () => {C.follow = !C.follow; keepC(); paintC(); app.say(C.follow ? "Solo follows: each sound you go to plays on its own." : "Solo stays where it is: Next goes through the soloed sounds, or all of them.")})
+    const tur = cb("Turn to it", "Turn your view to each sound as you go to it", () => {C.turn = !C.turn; keepC(); paintC(); app.say(C.turn ? "Going to a sound turns you to face it." : "Going to a sound no longer turns you.")})
+    const paintC = () => {fol.ariaPressed = String(C.follow); tur.ariaPressed = String(C.turn)}; paintC()
+    const dl = app.drawList.bind(app); app.drawList = (...a) => {const r = dl(...a); list.prepend(cbar); return r}
+    const list = document.getElementById("list"); list.prepend(cbar)
+    addEventListener("keydown", e => {
+        if (e.code !== "Tab" || e.ctrlKey || e.metaKey || e.altKey) {return} const a = document.activeElement
+        if (a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable || a.closest?.("#seemenu,#paltree,#tipsmenu,[role=dialog]"))) {return}   // in a box or an open menu, Tab still moves between its parts
+        e.preventDefault(); e.stopImmediatePropagation(); app.cycle(e.shiftKey ? -1 : 1)
+    }, true)
+
     // ---- the View menu
     const btn = document.createElement("button"); btn.type = "button"; btn.id = "seebtn"; btn.dataset.key = "I"; btn.textContent = "View"; btn.title = "I. What is drawn in the room: specks, pointing cones, floor lines, names, paths, the ring. J shows only the sound in hand"
     const menu = document.createElement("div"); menu.id = "seemenu"; menu.hidden = true; menu.setAttribute("role", "dialog"); menu.ariaLabel = "What you see"
@@ -231,6 +263,9 @@ export function installViewing(app) {
 .snd[aria-pressed=true]{background:#f4efe2;color:#111;box-shadow:0 0 0 3px #111,0 0 0 5px #ffd23c;font-weight:700}
 .snd.held{background:#e9dfc4;color:#111;box-shadow:0 0 0 2px #111,0 0 0 4px #ffd23c;font-weight:700}.snd.held.muted{background:#ff8d7c}.snd.held.soloed{background:#ffe17a}
 .snd[aria-pressed=true].muted{background:#ff8d7c;color:#111}.snd[aria-pressed=true].soloed{background:#ffe17a;color:#111}
+#cyclebar{position:sticky;top:0;z-index:2;pointer-events:auto;display:flex;flex-wrap:wrap;gap:3px;padding:0 0 4px;flex:none}
+#cyclebar button{height:28px;min-height:28px;flex:none;padding:2px 7px;font-size:13px;background:rgba(24,33,38,.92)}#cyclebar button[aria-pressed=true]{background:#ffd23c;color:#111}
+@media(max-width:760px){#cyclebar{position:static;flex-wrap:nowrap}}
 .in #seemenu{visibility:visible}.xr #seemenu{visibility:hidden}
 `
     document.head.append(css)

@@ -957,7 +957,7 @@ class App {
                 const c = hit.control, now = performance.now(), twice = this.lastKnob?.c === c && now - this.lastKnob.at < 380; this.lastKnob = {c, at: now}
                 if (twice && !("w" in c) && c.strip >= 0 && this.scene.objects[c.strip]) {this.mark(); restKnob(this.scene.objects[c.strip], c.key); this.lastKnob = null; drag = {idle: true}; this.paneStale = true; this.touch(); return}
                 if (c.key === "fader" && e.shiftKey && this.scene.objects[c.strip]) {const o = this.scene.objects[c.strip]; this.mark(); o.ganged = !o.ganged; this.say(o.ganged ? `${o.name} is ganged: moving any ganged fader moves them all together. Shift-click again to free it.` : `${o.name} moves on its own again.`); this.touch(); drag = {idle: true}; return}
-                if (!("w" in c)) {this.mark(); const o = this.scene.objects[c.strip]; if (o && o.id !== this.selectedId) {this.select(o.id)} if (o && c.strip >= 0) {this.hold(o)} drag = {control: c, held: o && c.strip >= 0, start: c.key === "fader" ? 1 - Math.log(clamp(distanceOf(o ?? {pos: [0, 0, -2]}), .4, 300) / .4) / Math.log(750) : c.key === "pan" ? .5 + azimuthOf(o ?? {pos: [0, 0, -1]}) / 360 : c.strip < 0 ? this.roomValue(c.key) : o ? this.knobValue(o, c.key) : 0, y: e.clientY, x: e.clientX}}
+                if (!("w" in c)) {this.mark(); const o = this.scene.objects[c.strip]; if (o && o.id !== this.selectedId) {this.select(o.id, true); this.fromDesk = true} if (o && c.strip >= 0) {this.hold(o)} drag = {control: c, held: o && c.strip >= 0, start: c.key === "fader" ? 1 - Math.log(clamp(distanceOf(o ?? {pos: [0, 0, -2]}), .4, 300) / .4) / Math.log(750) : c.key === "pan" ? .5 + azimuthOf(o ?? {pos: [0, 0, -1]}) / 360 : c.strip < 0 ? this.roomValue(c.key) : o ? this.knobValue(o, c.key) : 0, y: e.clientY, x: e.clientX}}
                 else {this.pressControl(c)}
             } else if (hit?.item && !e.shiftKey && !this.tool) {
                 if (hit.item !== this.selectedId) {this.select(hit.item)} if (this.clickSteer && !this.steering && this.selected) {this.setSteering(true)} drag = {look: true, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, spot: null}
@@ -1094,7 +1094,7 @@ class App {
         if (this.steering) {for (const b of this.padKeys ??= [...document.querySelectorAll("#pad button[data-k]")]) {b.classList.toggle("dn", this.walk.has(b.dataset.k))}}
         this.tick = (this.tick ?? 0) + 1
         if (this.tick % 3 === 0) {
-            for (const li of $("list").children) {li.firstChild.style.transform = `scaleY(${clamp((this.sound.state.voices[li.dataset.id]?.[0] ?? 0) * 4)})`}
+            for (const li of $("list").children) {if (!li.classList.contains("snd")) {continue} li.firstChild.style.transform = `scaleY(${clamp((this.sound.state.voices[li.dataset.id]?.[0] ?? 0) * 4)})`}
             $("time").textContent = `${this.clock(t)} / ${this.clock(this.seconds)}`; if (!this.scrubbing) {$("scrub").value = t / this.seconds * 1000}
         }
         if (this.isPlaying && this.tick % 9 === 0 && this.mode === "sound" && this.selected && hasMoves(this.selected)) {this.paneStale = true}
@@ -1232,7 +1232,7 @@ class Headset {
         else if (hit?.thread !== undefined) {app.loom.grab(hit.thread); h.hold = {thread: true, y: h.ray.position.y}; this.buzz(h, .5)}
         else if (hit?.trick) {const o = app.scene.objects.find(q => q.id === hit.id); app.mark(); if (o.id !== app.selectedId) {app.select(o.id)} app.hold(o); app.tricks.grab(o, hit.trick); h.hold = {trick: true, held: true}; this.buzz(h, .5)}
         else if (hit?.light) {const o = app.scene.objects.find(q => q.id === hit.light); app.mark(); if (o.id !== app.selectedId) {app.select(o.id)} app.hold(o); h.hold = {light: o, rear: hit.rear, held: true}; this.buzz(h, .5)}
-        else if (hit?.control) {const c = hit.control; if ("w" in c) {app.pressControl(c); this.buzz(h, .5)} else {const o = app.scene.objects[c.strip]; if (!o && c.strip >= 0) {return} app.mark(); if (o && o.id !== app.selectedId) {app.select(o.id)} if (o) {app.hold(o)} h.hold = {control: c, held: !!o, y: h.ray.position.y, start: null}; this.buzz(h, .3)}}
+        else if (hit?.control) {const c = hit.control; if ("w" in c) {app.pressControl(c); this.buzz(h, .5)} else {const o = app.scene.objects[c.strip]; if (!o && c.strip >= 0) {return} app.mark(); if (o && o.id !== app.selectedId) {app.select(o.id, true); app.fromDesk = true} if (o) {app.hold(o)} h.hold = {control: c, held: !!o, y: h.ray.position.y, start: null}; this.buzz(h, .3)}}
         else if (hit?.item) {this.grab(h, false, hit)}
         else {const p = app.picture.aim(h.caster.ray, 3); if (p) {app.settle(p); this.buzz(h, .6)} else {h.hold = {air: true}}}
     }

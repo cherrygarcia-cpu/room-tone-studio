@@ -85,7 +85,7 @@ export function installPalette(app) {
     }
     let last = ""
     const refresh = () => {
-        const o = app.selected, show = on && !!o && !document.body.classList.contains("console") && !app.renderer?.xr?.isPresenting && !app.tour?.on
+        const o = app.selected, show = on && !!o && !app.fromDesk && !document.body.classList.contains("console") && !app.renderer?.xr?.isPresenting && !app.tour?.on
         if (!show) {box.hidden = true; last = ""; tree.hide(); return}
         tree.follow(o)
         const list = parts(o), key = (tree.open ? "+" : "") + o.id + o.name + (clip?.from ?? "") + list.map(p => p.kind + p.name).join("|"); if (key === last && !box.hidden) {return} last = key

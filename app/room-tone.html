@@ -51173,7 +51173,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
 .tippulse{animation:tippulse 1.2s ease-out 3;outline:3px solid #ffc766!important;outline-offset:2px}@keyframes tippulse{50%{outline-color:transparent}}
 #tipnote{position:fixed;z-index:59;left:50%;bottom:70px;transform:translateX(-50%);background:#15171cee;color:#eee;padding:8px 14px;border-radius:8px;font:14px 'Barlow Semi Condensed',system-ui,sans-serif;border:1px solid #ffc76666}
 `;
-  var KEYS = [["Space", "play or stop"], ["W S", "walk forward, back (with a sound steered: nearer, further)"], ["A D", "step left, right (steered: round to the left, right)"], ["↑ ↓", "look up, down (steered: higher, lower)"], ["← →", "turn left, right (steered: turn it)"], ["Q E", "steered: smaller, bigger"], ["Z", "the chosen sound back to its first size"], ["Shift", "the keys and the mouse always move you: a Shift-click on a sound looks round and leaves it where it is"], ["[ ]", "slower, faster: walking, turning and steering"], ["Alt-drag", "Turn on its other axis, Stretch every way at once, a handful of specks"], ["N", "walk only"], ["Home", "centre me: back in the chair, looking at the middle"], ["L", "the palette on or off"], ["I", "what you see: specks, pointing cones, floor lines, names, paths"], ["J", "just the sound in hand in view (again: everything)"], ["Ctrl/Cmd-click", "in the list: take another sound in hand (its row lights up); Shift-click: a run of them. Move one, they all move; M and O act on them all"], ["Esc", "let go of the chosen sound"], ["Ctrl/Cmd-click a sound", "pick it up and carry it as you walk and turn; click or Esc sets it down (in the headset: keep the trigger or pinch on it and travel)"], ["1 2 3", "Move, Turn, Stretch; the same again puts the tool down"], ["4 5 6 7 8 9", "Steer, Walk only, Guide, Record, Waves, Weave (each button shows its key)"], ["0", "reset what the tool does (Shift: everything)"], ["M O", "mute, solo"], ["R", "record moves"], ["G", "floor guide"], ["P", "every sound into particles"], ["F", "waves"], ["B", "weave"], ["C", "tape"], ["T", "tracks"], ["S", "in Tape: cut"], ["X", "in Tracks: split"], ["V", "chair or above"], ["Delete", "remove the chosen sound or piece"], ["Ctrl/Cmd Z", "undo"], ["Ctrl/Cmd S", "save (Shift: save as)"], ["Ctrl/Cmd M", "mute everything, or unmute everything if anything is muted"], ["Ctrl/Cmd O", "unsolo everything"], ["Ctrl/Cmd Shift O", "open a session"], ["K", "console only"], ["Shift-click fader", "gang it"], ["H", "tips on or off"], ["?", "this guide"]];
+  var KEYS = [["Space", "play or stop"], ["W S", "walk forward, back (with a sound steered: nearer, further)"], ["A D", "step left, right (steered: round to the left, right)"], ["↑ ↓", "look up, down (steered: higher, lower)"], ["← →", "turn left, right (steered: turn it)"], ["Q E", "steered: smaller, bigger"], ["Z", "the chosen sound back to its first size"], ["Shift", "the keys and the mouse always move you: a Shift-click on a sound looks round and leaves it where it is"], ["[ ]", "slower, faster: walking, turning and steering"], ["Alt-drag", "Turn on its other axis, Stretch every way at once, a handful of specks"], ["N", "walk only"], ["Home", "centre me: back in the chair, looking at the middle"], ["L", "the palette on or off"], ["I", "what you see: specks, pointing cones, floor lines, names, paths"], ["J", "just the sound in hand in view (again: everything)"], ["Ctrl/Cmd-click", "in the list: take another sound in hand (its row lights up); Shift-click: a run of them. Move one, they all move; M and O act on them all"], ["Esc", "let go of the chosen sound"], ["Ctrl/Cmd-click a sound", "pick it up and carry it as you walk and turn; click or Esc sets it down (in the headset: keep the trigger or pinch on it and travel)"], ["1 2 3", "Move, Turn, Stretch; the same again puts the tool down"], ["4 5 6 7 8 9", "Steer, Walk only, Guide, Record, Waves, Weave (each button shows its key)"], ["0", "reset what the tool does (Shift: everything)"], ["M O", "mute, solo"], ["Tab / Shift Tab", "the next sound, the one before (only the soloed ones, if any are); Solo follows solos each in turn; Turn to it turns your view"], ["R", "record moves"], ["G", "floor guide"], ["P", "every sound into particles"], ["F", "waves"], ["B", "weave"], ["C", "tape"], ["T", "tracks"], ["S", "in Tape: cut"], ["X", "in Tracks: split"], ["V", "chair or above"], ["Delete", "remove the chosen sound or piece"], ["Ctrl/Cmd Z", "undo"], ["Ctrl/Cmd S", "save (Shift: save as)"], ["Ctrl/Cmd M", "mute everything, or unmute everything if anything is muted"], ["Ctrl/Cmd O", "unsolo everything"], ["Ctrl/Cmd Shift O", "open a session"], ["K", "console only"], ["Shift-click fader", "gang it"], ["H", "tips on or off"], ["?", "this guide"]];
   var textOf = (el2) => (el2?.textContent || "").replace(/\s+/g, " ").trim();
   var clean = (s2) => s2.replace(/\s*\([A-Z]\)$/, "").trim();
   function installTips(app) {
@@ -54867,7 +54867,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
     };
     let last = "";
     const refresh = () => {
-      const o = app.selected, show = on2 && !!o && !document.body.classList.contains("console") && !app.renderer?.xr?.isPresenting && !app.tour?.on;
+      const o = app.selected, show = on2 && !!o && !app.fromDesk && !document.body.classList.contains("console") && !app.renderer?.xr?.isPresenting && !app.tour?.on;
       if (!show) {
         box2.hidden = true;
         last = "";
@@ -55082,6 +55082,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
       if (!fromList) {
         app.also.clear();
       }
+      app.fromDesk = false;
       return was(id, stay);
     };
     app.listClick = (id, e) => {
@@ -55140,12 +55141,12 @@ body.console.tapehidden #tapeback{display:inline-flex}
       if (all2 || app.also.size === 0 || !app.selected) {
         return quiet(what, all2);
       }
-      const ids = inHand(), list = app.scene.objects.filter((o) => ids.has(o.id)), on2 = !list.every((o) => o[what]);
+      const ids = inHand(), list2 = app.scene.objects.filter((o) => ids.has(o.id)), on2 = !list2.every((o) => o[what]);
       app.mark();
-      list.forEach((o) => {
+      list2.forEach((o) => {
         o[what] = on2;
       });
-      app.say(`${what === "mute" ? on2 ? "Muted" : "Back in" : on2 ? "Soloed" : "No longer soloed"}: ${list.map((o) => o.name).join(", ")}.`);
+      app.say(`${what === "mute" ? on2 ? "Muted" : "Back in" : on2 ? "Soloed" : "No longer soloed"}: ${list2.map((o) => o.name).join(", ")}.`);
       app.touch(true);
       app.paneStale = true;
     };
@@ -55220,16 +55221,16 @@ body.console.tapehidden #tapeback{display:inline-flex}
       app.touch(true);
     };
     const bring = () => {
-      const C3 = app.carrying;
-      if (!C3) {
+      const C4 = app.carrying;
+      if (!C4) {
         return;
       }
       if (app.view === "above" || !app.selected) {
         app.pickUp(false);
         return;
       }
-      const { p, yaw: yaw2 } = me(), turn = yaw2 - C3.yaw, q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), turn), r = new Quaternion();
-      for (const it of C3.items) {
+      const { p, yaw: yaw2 } = me(), turn = yaw2 - C4.yaw, q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), turn), r = new Quaternion();
+      for (const it of C4.items) {
         const w = rotY(it.at, yaw2).add(p);
         it.q.pos = [w.x, it.at.y + p.y, w.z];
         r.set(...it.rot).premultiply(q);
@@ -55425,6 +55426,104 @@ body.console.tapehidden #tapeback{display:inline-flex}
     };
     specks(app.clouds);
     specks(app.crowds);
+    const CK = "earlifter.cycle";
+    let C3 = { follow: false, turn: true };
+    try {
+      Object.assign(C3, JSON.parse(localStorage.getItem(CK) || "{}"));
+    } catch {
+    }
+    const keepC = () => {
+      try {
+        localStorage.setItem(CK, JSON.stringify(C3));
+      } catch {
+      }
+    };
+    const faceTo = (o) => {
+      if (!C3.turn || app.view !== "seat" || app.renderer.xr.isPresenting || document.body.classList.contains("console")) {
+        return;
+      }
+      const at2 = new Vector3(...o.pos), d = at2.sub(app.seat ?? new Vector3(0, 1.5, 0));
+      app.lookGoal = { yaw: Math.atan2(-d.x, -d.z), pitch: Math.max(-1.2, Math.min(1.2, Math.atan2(d.y, Math.hypot(d.x, d.z)))) };
+    };
+    app.cycle = (dir = 1) => {
+      const all2 = app.scene.objects.filter((q) => !q.twin);
+      if (!all2.length) {
+        return;
+      }
+      const soloed = all2.filter((q) => q.solo), ring = !C3.follow && soloed.length ? soloed : all2;
+      const i = ring.findIndex((q) => q.id === app.selectedId), next = ring[((i < 0 ? dir > 0 ? -1 : 0 : i) + dir + ring.length) % ring.length];
+      if (C3.follow) {
+        app.mark();
+        all2.forEach((q) => {
+          q.solo = q === next;
+        });
+        app.scene.objects.filter((q) => q.twin).forEach((q) => {
+          q.solo = q.twin === next.id;
+        });
+      }
+      app.select(next.id, true);
+      faceTo(next);
+      lightRows();
+      app.touch(true);
+      app.paneStale = true;
+      app.say(`${next.name}${C3.follow ? ", on its own" : soloed.length ? ` (soloed ${ring.indexOf(next) + 1} of ${ring.length})` : ` (${ring.indexOf(next) + 1} of ${ring.length})`}. Tab for the next, Shift Tab back.`);
+    };
+    const cbar = document.createElement("div");
+    cbar.id = "cyclebar";
+    const cb = (text3, title, fn, key) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = text3;
+      b.title = title;
+      b.onclick = () => {
+        fn();
+        b.blur();
+      };
+      if (key) {
+        b.dataset.key = key;
+      }
+      cbar.append(b);
+      return b;
+    };
+    cb("◀ Back", "Shift Tab: the sound before (the soloed ones only, if any are soloed)", () => app.cycle(-1));
+    cb("Next ▶", "Tab: the next sound (the soloed ones only, if any are soloed)", () => app.cycle(1));
+    const fol = cb("Solo follows", "Solo each sound in turn, on its own, as you go through them", () => {
+      C3.follow = !C3.follow;
+      keepC();
+      paintC();
+      app.say(C3.follow ? "Solo follows: each sound you go to plays on its own." : "Solo stays where it is: Next goes through the soloed sounds, or all of them.");
+    });
+    const tur = cb("Turn to it", "Turn your view to each sound as you go to it", () => {
+      C3.turn = !C3.turn;
+      keepC();
+      paintC();
+      app.say(C3.turn ? "Going to a sound turns you to face it." : "Going to a sound no longer turns you.");
+    });
+    const paintC = () => {
+      fol.ariaPressed = String(C3.follow);
+      tur.ariaPressed = String(C3.turn);
+    };
+    paintC();
+    const dl = app.drawList.bind(app);
+    app.drawList = (...a) => {
+      const r = dl(...a);
+      list.prepend(cbar);
+      return r;
+    };
+    const list = document.getElementById("list");
+    list.prepend(cbar);
+    addEventListener("keydown", (e) => {
+      if (e.code !== "Tab" || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      const a = document.activeElement;
+      if (a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable || a.closest?.("#seemenu,#paltree,#tipsmenu,[role=dialog]"))) {
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      app.cycle(e.shiftKey ? -1 : 1);
+    }, true);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.id = "seebtn";
@@ -55541,6 +55640,9 @@ body.console.tapehidden #tapeback{display:inline-flex}
 .snd[aria-pressed=true]{background:#f4efe2;color:#111;box-shadow:0 0 0 3px #111,0 0 0 5px #ffd23c;font-weight:700}
 .snd.held{background:#e9dfc4;color:#111;box-shadow:0 0 0 2px #111,0 0 0 4px #ffd23c;font-weight:700}.snd.held.muted{background:#ff8d7c}.snd.held.soloed{background:#ffe17a}
 .snd[aria-pressed=true].muted{background:#ff8d7c;color:#111}.snd[aria-pressed=true].soloed{background:#ffe17a;color:#111}
+#cyclebar{position:sticky;top:0;z-index:2;pointer-events:auto;display:flex;flex-wrap:wrap;gap:3px;padding:0 0 4px;flex:none}
+#cyclebar button{height:28px;min-height:28px;flex:none;padding:2px 7px;font-size:13px;background:rgba(24,33,38,.92)}#cyclebar button[aria-pressed=true]{background:#ffd23c;color:#111}
+@media(max-width:760px){#cyclebar{position:static;flex-wrap:nowrap}}
 .in #seemenu{visibility:visible}.xr #seemenu{visibility:hidden}
 `;
     document.head.append(css2);
@@ -59562,7 +59664,8 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
             this.mark();
             const o = this.scene.objects[c.strip];
             if (o && o.id !== this.selectedId) {
-              this.select(o.id);
+              this.select(o.id, true);
+              this.fromDesk = true;
             }
             if (o && c.strip >= 0) {
               this.hold(o);
@@ -60149,6 +60252,9 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
       this.tick = (this.tick ?? 0) + 1;
       if (this.tick % 3 === 0) {
         for (const li of $3("list").children) {
+          if (!li.classList.contains("snd")) {
+            continue;
+          }
           li.firstChild.style.transform = `scaleY(${clamp3((this.sound.state.voices[li.dataset.id]?.[0] ?? 0) * 4)})`;
         }
         $3("time").textContent = `${this.clock(t)} / ${this.clock(this.seconds)}`;
@@ -60984,7 +61090,8 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
           }
           app.mark();
           if (o && o.id !== app.selectedId) {
-            app.select(o.id);
+            app.select(o.id, true);
+            app.fromDesk = true;
           }
           if (o) {
             app.hold(o);
