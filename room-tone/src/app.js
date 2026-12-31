@@ -280,8 +280,8 @@ class App {
     }
     // W S nearer and farther, A D round you, arrows up, down and turning, Q E size. It gathers speed and coasts to a stop.
     steer(dt) {
-        const o = this.selected, w = this.walk, on = this.steering && !this.walkOnly && o && !this.renderer.xr.isPresenting, d = this.drift, key = (a, b) => on ? (w.has(a) ? 1 : 0) - (w.has(b) ? 1 : 0) : 0
-        const want = {near: key("KeyW", "KeyS"), around: key("KeyD", "KeyA"), up: key("ArrowUp", "ArrowDown"), face: key("ArrowRight", "ArrowLeft"), size: key("KeyE", "KeyQ")}, busy = Object.values(want).some(v => v), quick = w.has("ShiftLeft") || w.has("ShiftRight") ? 3 : 1
+        const o = this.selected, w = this.walk, shift = w.has("ShiftLeft") || w.has("ShiftRight"), on = this.steering && !this.walkOnly && o && !shift && !this.renderer.xr.isPresenting, d = this.drift, key = (a, b) => on ? (w.has(a) ? 1 : 0) - (w.has(b) ? 1 : 0) : 0
+        const want = {near: key("KeyW", "KeyS"), around: key("KeyD", "KeyA"), up: key("ArrowUp", "ArrowDown"), face: key("ArrowRight", "ArrowLeft"), size: key("KeyE", "KeyQ")}, busy = Object.values(want).some(v => v), quick = 1
         if (busy && this.steered !== o) {if (this.steered) {this.letGo()} this.mark(); this.steered = o; this.hold(o)}
         if (!this.steered) {return}
         if (!o || this.steered !== o) {this.steered = null; this.drift = {}; this.letGo(); return}
@@ -821,17 +821,17 @@ class App {
         this.renderer.render(this.world, this.camera)
     }
     moveCamera(dt) {
-        const c = this.camera, cover = this.tracksOpen ? $("tracks").offsetHeight : this.waves.on ? $("waves").offsetHeight : 0, me = this.walkOnly || !(this.steering && this.selected)
+        const c = this.camera, cover = this.tracksOpen ? $("tracks").offsetHeight : this.waves.on ? $("waves").offsetHeight : 0, me = this.walkOnly || !(this.steering && this.selected) || this.walk.has("ShiftLeft") || this.walk.has("ShiftRight")
         // the lanes stand in front of the desk, so the view lifts to keep the room above them
         this.lift = (this.lift ?? 0) + (cover - (this.lift ?? 0)) * Math.min(1, dt * 8); if (Math.abs(this.lift - (this.lifted ?? 0)) > .4 || this.liftH !== innerHeight + innerWidth) {this.lifted = this.lift; this.liftH = innerHeight + innerWidth; if (this.lift > 1) {c.setViewOffset(innerWidth, innerHeight, 0, this.lift / 2, innerWidth, innerHeight)} else {c.clearViewOffset()}}
         if (this.view === "above") {
             const a = this.above ??= {yaw: .5, pitch: .75, far: 9}; a.cx ??= 0; a.cz ??= 0
             // from above the keys still move you: W A S D slide over the floor, left and right arrows go round, up and down tilt
-            if (me) {const w = this.walk, k = (w.has("ShiftLeft") || w.has("ShiftRight") ? 3 : 1) * dt, f = (w.has("KeyW") ? 1 : 0) - (w.has("KeyS") ? 1 : 0), s = (w.has("KeyD") ? 1 : 0) - (w.has("KeyA") ? 1 : 0), turn = (w.has("ArrowRight") ? 1 : 0) - (w.has("ArrowLeft") ? 1 : 0), tilt = (w.has("ArrowUp") ? 1 : 0) - (w.has("ArrowDown") ? 1 : 0), m = a.far * .45 * k
+            if (me) {const w = this.walk, k = dt, f = (w.has("KeyW") ? 1 : 0) - (w.has("KeyS") ? 1 : 0), s = (w.has("KeyD") ? 1 : 0) - (w.has("KeyA") ? 1 : 0), turn = (w.has("ArrowRight") ? 1 : 0) - (w.has("ArrowLeft") ? 1 : 0), tilt = (w.has("ArrowUp") ? 1 : 0) - (w.has("ArrowDown") ? 1 : 0), m = a.far * .45 * k
                 a.cx += (-Math.sin(a.yaw) * f + Math.cos(a.yaw) * s) * m; a.cz += (-Math.cos(a.yaw) * f - Math.sin(a.yaw) * s) * m; a.yaw += turn * 1.4 * k; a.pitch = clamp(a.pitch + tilt * .9 * k, .15, 1.5)}
             c.position.set(a.cx + Math.sin(a.yaw) * Math.cos(a.pitch) * a.far, 1 + Math.sin(a.pitch) * a.far, a.cz + Math.cos(a.yaw) * Math.cos(a.pitch) * a.far); c.lookAt(a.cx, 1, a.cz)
         } else {
-            const speed = (this.walk.has("ShiftLeft") ? 6 : 2.2) * dt, f = !me ? 0 : (this.walk.has("KeyW") || this.walk.has("ArrowUp") ? 1 : 0) - (this.walk.has("KeyS") || this.walk.has("ArrowDown") ? 1 : 0), s = !me ? 0 : (this.walk.has("KeyD") || this.walk.has("ArrowRight") ? 1 : 0) - (this.walk.has("KeyA") || this.walk.has("ArrowLeft") ? 1 : 0), {yaw, pitch} = this.look
+            const speed = 2.6 * dt, f = !me ? 0 : (this.walk.has("KeyW") || this.walk.has("ArrowUp") ? 1 : 0) - (this.walk.has("KeyS") || this.walk.has("ArrowDown") ? 1 : 0), s = !me ? 0 : (this.walk.has("KeyD") || this.walk.has("ArrowRight") ? 1 : 0) - (this.walk.has("KeyA") || this.walk.has("ArrowLeft") ? 1 : 0), {yaw, pitch} = this.look
             this.seat ??= V(...SEAT); if (f || s) {this.seat.x += (-Math.sin(yaw) * f + Math.cos(yaw) * s) * speed; this.seat.z += (-Math.cos(yaw) * f - Math.sin(yaw) * s) * speed}
             c.position.copy(this.seat); c.rotation.set(pitch, yaw, 0, "YXZ")
         }
@@ -1122,7 +1122,9 @@ class Headset {
     }
     centre() {const {rig, camera} = this.app, head = V(); camera.getWorldPosition(head); const q = new T.Quaternion(); camera.getWorldQuaternion(q); const f = V(0, 0, -1).applyQuaternion(q), a = Math.atan2(-f.x, -f.z); rig.rotation.y -= a; rig.updateMatrixWorld(true); camera.getWorldPosition(head); rig.position.x -= head.x; rig.position.z -= head.z}
     press(h) {
-        const app = this.app; if (h.airy && app.playing_.on) {return} let hit = app.pick(this.aim(h), true); if (hit?.item && hit.item !== app.selectedId && app.selected) {const p = app.picture.aim(h.caster.ray, 1.5); if (p && !app.picture.who(p)) {hit = null}}
+        const app = this.app; if (h.airy && app.playing_.on) {return}
+        // both triggers down: travel, not take hold. A hold the first trigger began a moment ago is let go.
+        const other = this.hands[1 - h.i]; if (other.trig) {if (other.hold && performance.now() - (other.pressAt ?? 0) < 450) {this.release(other)} return} h.pressAt = performance.now(); let hit = app.pick(this.aim(h), true); if (hit?.item && hit.item !== app.selectedId && app.selected) {const p = app.picture.aim(h.caster.ray, 1.5); if (p && !app.picture.who(p)) {hit = null}}
         if (hit?.deck || hit?.deckTab) {const r = app.deck.press(h, hit, this.tip(h)); if (r) {h.hold = r} this.buzz(h, .35); return}
         if (app.drawing && !hit?.slate && !hit?.board) {const f = app.floorAt(h.caster); if (f) {app.drawFrom(...f); h.hold = {draw: true}; this.buzz(h, .5); return}}
         if (hit?.board) {const K = app.tracks, now = performance.now(), x = hit.board.x * K.w, y = (1 - hit.board.y) * K.h; h.hold = {board: true}; if (now - (this.tapped ?? 0) < 350) {K.twice(x, y)} else {K.down(x, y)} this.tapped = now; this.buzz(h, .3)}
@@ -1200,15 +1202,38 @@ class Headset {
         if (was.item) {if (this.pair) {this.pair = null; const other = this.hands[1 - h.i]; if (other.hold?.item) {other.hold = null; this.grab(other, true, {item: was.item.id})}} else if (app.flight?.live) {app.endFlight()}}
     }
     buzz(h, k) {h.source?.gamepad?.hapticActuators?.[0]?.pulse?.(k, 28)}
+    // move yourself where you are looking: forward and back, side to side
+    travel(ax, ay, dt) {const app = this.app, q = new T.Quaternion(); app.camera.getWorldQuaternion(q); const f = V(0, 0, -1).applyQuaternion(q); f.y = 0; f.normalize(); const r = V(-f.z, 0, f.x); app.rig.position.addScaledVector(f, -ay * dt * 2.4).addScaledVector(r, ax * dt * 2.4)}
+    // An open hand circled in front of you walks you: clockwise forward, the other way back, faster as it circles faster.
+    // The same circling as rolling the tape, so it is left to the tape where the tape machine is in reach.
+    circleWalk(h, dt) {
+        const app = this.app, J = n => h.hand?.joints?.[n], palm = J("middle-finger-metacarpal") ?? J("wrist"), w = h.walkCircle ??= {track: [], omega: 0, held: 0}
+        const it = J("index-finger-tip"), th = J("thumb-tip"), open = it?.visible && th?.visible && V().setFromMatrixPosition(it.matrixWorld).distanceTo(V().setFromMatrixPosition(th.matrixWorld)) > .07
+        const tape = app.deck?.group.visible && app.deck.group.worldToLocal(V().setFromMatrixPosition(palm?.matrixWorld ?? h.grip.matrixWorld)).z < .4
+        if (!h.source?.hand || h.hold || !palm?.visible || !open || tape || dt <= 0) {w.track.length = 0; w.omega *= .8; w.held = 0; w.ang = undefined; return}
+        // in the plane facing you: x to your right, y up
+        const p = app.camera.worldToLocal(V().setFromMatrixPosition(palm.matrixWorld)), now = performance.now()
+        w.track.push({x: p.x, y: p.y, at: now}); while (w.track.length && now - w.track[0].at > 500) {w.track.shift()}
+        const c = w.track.reduce((a, q) => ({x: a.x + q.x / w.track.length, y: a.y + q.y / w.track.length}), {x: 0, y: 0}), ang = Math.atan2(p.y - c.y, p.x - c.x), r = Math.hypot(p.x - c.x, p.y - c.y)
+        if (w.ang !== undefined && r > .03) {let d = ang - w.ang; d = Math.atan2(Math.sin(d), Math.cos(d)); w.omega += (d / dt - w.omega) * Math.min(1, dt * 4)} else {w.omega *= .9}
+        w.ang = ang; const turns = Math.abs(w.omega) / (Math.PI * 2)
+        // a real circle, kept up for a moment, before it moves you: a wave or a point does not
+        w.held = turns > .7 ? w.held + dt : 0; if (w.held < .35) {return}
+        this.travel(0, Math.sign(w.omega) * Math.min(2.5, turns * .9), dt)
+    }
     update(dt) {
         const app = this.app
         if (this.settle > 0 && --this.settle === 0) {this.centre()} this.steeple(); this.fingers()
         for (const h of this.hands) {
             if (!h.source) {h.dot.visible = false; continue}
             const caster = this.aim(h), pad = h.source.gamepad, ax = pad?.axes?.[2] ?? 0, ay = pad?.axes?.[3] ?? 0, stick = Math.hypot(ax, ay) > .18
+            h.trig = !!pad?.buttons?.[0]?.pressed
             const presses = pad?.buttons ?? [], edge = i => {const on = !!presses[i]?.pressed, was = h["b" + i]; h["b" + i] = on; return on && !was}
             if (edge(4)) {app.play()} if (edge(5)) {if (h.source.handedness === "left") {app.rig.position.set(0, 0, 0); this.centre()} else {app.slate.mesh.visible = !app.slate.mesh.visible}}
             const airy = app.playing_.on && !h.hold && app.playing_.see(h, dt); if (airy) {h.dot.visible = h.beam.visible = false; continue} h.beam.visible = true
+            // both triggers held and a stick: you travel, whatever the stick would otherwise move
+            if (this.hands.every(q => q.trig) && stick) {this.travel(ax, ay, dt); continue}
+            this.circleWalk(h, dt)
             const hit = h.hold ? null : app.pick(caster, true), far = hit?.distance ?? 4
             h.beam.scale.z = h.hold?.item ? Math.min(30, distanceOf(h.hold.item)) : far; h.dot.visible = !!hit; if (hit) {h.dot.position.copy(hit.point); h.dot.scale.setScalar(Math.max(.6, far * .7))}
             if (h.hold?.deckScrub) {app.deck.drag(h, this.tip(h))} else {app.deck.wave(h, dt)} if (h.hold?.deckSize) {app.deck.sizeTo(this.gap().length())}

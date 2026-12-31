@@ -78,6 +78,8 @@ The room starts as clean open ground, and the mix is always held still in the ci
 ## Moving round the room
 
 - **N, or Walk only:** nothing in the room can be chosen or lit up, so the keys and the mouse only ever move you. The desk still works.
+- **Shift and W A S D** move you, whatever the keys would otherwise steer (Steer, Move, Turn, Stretch).
+- **In the headset:** circle an open hand in front of you to walk where you are looking: clockwise forward, the other way back, faster as you circle faster (near the tape machine the same circling rolls the tape instead). With controllers, hold both triggers and push a stick to travel, whatever the stick would otherwise move.
 - **Esc** lets go of the chosen sound, so the keys walk you again (with a sound chosen and Steer on, W A S D move the sound).
 - **Drawing:** the view goes above the floor; W A S D slide over it, the arrows turn and tilt it. **Done drawing** (or Esc) stops and takes you back to the view you were in.
 - **Loop:** drag along the ruler in Tracks to loop a part (half a second or longer); double-click the ruler to loop the whole song again; Undo takes a new loop back. A room linked to Room Tone Studio starts with the loop off.
