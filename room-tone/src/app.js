@@ -104,8 +104,23 @@ class App {
         this.selectedId = id; if (this.selected) {this.lastSound = id}
         if (stay) {} else if (this.selected) {if (this.mode !== "sound" && this.mode !== "look" && !(this.mode === "play" && this.selected.synth)) {this.open("sound", false)}} else if (this.selectedProp && this.mode !== "way") {this.open("way", false)}
         this.slate.mode = this.selectedProp ? "way" : this.slate.mode === "way" && this.selected ? "sound" : this.slate.mode
-        this.tracks.reveal(); this.touch(true)
+        this.tracks.reveal(); this.touch(true); if (id && !stay) {this.faceIfHidden(id)}
     }
+    // Choosing a sound you cannot see turns you to look at it (not in Console only, nor in the headset). On by default;
+    // the note that says so has Look back and Stop turning me, and Session has the switch.
+    get autoLook() {if (this.autoLookSet === undefined) {try {this.autoLookSet = localStorage.getItem("roomtone.autolook") !== "0"} catch {this.autoLookSet = true}} return this.autoLookSet}
+    set autoLook(v) {this.autoLookSet = !!v}
+    faceIfHidden(id) {
+        const o = this.scene.objects.find(q => q.id === id) ?? this.scene.props.find(q => q.id === id); if (!o || this.autoLook === false || this.view !== "seat" || this.renderer.xr.isPresenting || document.body.classList.contains("console")) {return}
+        const at = V(...(o.clips ? objectPose(this.seen(o), this.now()).pos : o.pos)), ndc = at.clone().project(this.camera)
+        if (ndc.z < 1 && Math.abs(ndc.x) < .92 && Math.abs(ndc.y) < .9) {return}
+        const was = {...this.look}, d = at.sub(this.seat ?? V(...SEAT)); this.lookGoal = {yaw: Math.atan2(-d.x, -d.z), pitch: clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -1.2, 1.2)}
+        let b = $("lookback"); if (!b) {b = document.createElement("div"); b.id = "lookback"; b.setAttribute("role", "status"); b.style.cssText = "position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:31;display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:8px;background:#121618ee;color:#ece6d4;font:600 13px 'Barlow Semi Condensed',system-ui"; document.body.append(b)}
+        b.innerHTML = ""; const say = document.createElement("span"); say.textContent = `Turned to ${o.name ?? o.type}.`; const back = document.createElement("button"); back.type = "button"; back.textContent = "Look back"; const stop = document.createElement("button"); stop.type = "button"; stop.textContent = "Stop turning me"
+        back.onclick = () => {this.lookGoal = was; b.hidden = true}; stop.onclick = () => {this.lookGoal = was; this.setAutoLook(false); b.hidden = true}
+        b.append(say, back, stop); b.hidden = false; clearTimeout(this.lookNote); this.lookNote = setTimeout(() => {b.hidden = true}, 6000)
+    }
+    setAutoLook(on) {this.autoLook = on; try {localStorage.setItem("roomtone.autolook", on ? "1" : "0")} catch {} this.say(on ? "Choosing a sound you cannot see turns you to it." : "Choosing a sound no longer turns you. Session has the switch to bring it back."); this.paneStale = true}
     step(d) {const list = this.scene.objects, i = list.findIndex(o => o.id === this.selectedId); if (list.length) {this.select(list[(i + d + list.length) % list.length].id)}}
     removeSelected() {
         const id = this.selectedId, mate = this.selectedProp?.mate; this.mark()
@@ -833,7 +848,9 @@ class App {
         } else {
             const speed = 2.6 * dt, f = !me ? 0 : (this.walk.has("KeyW") ? 1 : 0) - (this.walk.has("KeyS") ? 1 : 0), s = !me ? 0 : (this.walk.has("KeyD") ? 1 : 0) - (this.walk.has("KeyA") ? 1 : 0)
             // W A S D walk and strafe; the arrows turn you left and right and look up and down
-            if (me) {const turn = (this.walk.has("ArrowLeft") ? 1 : 0) - (this.walk.has("ArrowRight") ? 1 : 0), tilt = (this.walk.has("ArrowUp") ? 1 : 0) - (this.walk.has("ArrowDown") ? 1 : 0); if (turn || tilt) {this.look = {yaw: this.look.yaw + turn * 1.7 * dt, pitch: clamp(this.look.pitch + tilt * 1.1 * dt, -1.45, 1.45)}}}
+            if (me) {const turn = (this.walk.has("ArrowLeft") ? 1 : 0) - (this.walk.has("ArrowRight") ? 1 : 0), tilt = (this.walk.has("ArrowUp") ? 1 : 0) - (this.walk.has("ArrowDown") ? 1 : 0); if (turn || tilt) {this.lookGoal = null; this.look = {yaw: this.look.yaw + turn * 1.7 * dt, pitch: clamp(this.look.pitch + tilt * 1.1 * dt, -1.45, 1.45)}}}
+            // turning to face a chosen sound: the shortest way round, easing in; any look of your own takes over
+            if (this.lookGoal) {const G = this.lookGoal, dy = Math.atan2(Math.sin(G.yaw - this.look.yaw), Math.cos(G.yaw - this.look.yaw)), dp = G.pitch - this.look.pitch, k = Math.min(1, dt * 5); this.look = {yaw: this.look.yaw + dy * k, pitch: this.look.pitch + dp * k}; if (Math.abs(dy) + Math.abs(dp) < .004) {this.lookGoal = null}}
             const {yaw, pitch} = this.look
             this.seat ??= V(...SEAT); if (f || s) {this.seat.x += (-Math.sin(yaw) * f + Math.cos(yaw) * s) * speed; this.seat.z += (-Math.cos(yaw) * f - Math.sin(yaw) * s) * speed}
             c.position.copy(this.seat); c.rotation.set(pitch, yaw, 0, "YXZ")
@@ -910,7 +927,7 @@ class App {
             const dx = e.clientX - drag.x, dy = e.clientY - drag.y
             if (drag.look) {
                 drag.x = e.clientX; drag.y = e.clientY
-                if (this.view === "above") {this.above.yaw -= dx * .006; this.above.pitch = clamp(this.above.pitch + dy * .006, .08, 1.5)} else {this.look.yaw += dx * .0032; this.look.pitch = clamp(this.look.pitch + dy * .0032, -1.45, 1.45)}
+                if (this.view === "above") {this.above.yaw -= dx * .006; this.above.pitch = clamp(this.above.pitch + dy * .006, .08, 1.5)} else {this.lookGoal = null; this.look.yaw += dx * .0032; this.look.pitch = clamp(this.look.pitch + dy * .0032, -1.45, 1.45)}
             } else if (drag.control) {
                 const c = drag.control, v = clamp(drag.start - dy / 220 + (c.key === "pan" ? dx / 300 : 0)); this.setControl(c, v)
                 const lead = this.scene.objects[c.strip]
