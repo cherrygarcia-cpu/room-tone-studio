@@ -160,6 +160,27 @@ export function installViewing(app) {
         if (S.ring && app.selectedProp && !app.selected) {const g = app.props.get(app.selectedProp.id); if (g) {const p = app.selectedProp; main.position.copy(g.position); main.scale.setScalar(Math.max(...p.size) * 1.5 + .2); main.visible = true}}
         for (let i = k; i < spare.length; i++) {spare[i].visible = false}
         for (const p of app.scene.props) {const g = app.props.get(p.id); if (g && solo) {g.visible = false} else if (g && !g.visible && !g.userData.hidden) {g.visible = true}}
+        ghosts()
+    }
+    // a thing kept for one sound (or a few) is a ghost: its surfaces almost clear, its edges drawn in its sound's colour,
+    // so it shows whose it is and blocks nothing from view. Introduced to the room, it is drawn solid again.
+    const ghosts = () => {
+        for (const p of app.scene.props) {
+            const g = app.props.get(p.id); if (!g) {continue}
+            const own = !!p.only?.length, owner = own ? app.scene.objects.find(q => q.id === p.only[0]) : null, key = own ? `g${owner?.color ?? ""}` : "s"
+            if (g.userData.ghostKey === key) {continue} g.userData.ghostKey = key
+            g.traverse(m => {
+                if (m.userData.edge) {m.visible = own; if (own) {m.material.color.set(owner?.color ?? "#ffd23c")} return}
+                if (!m.isMesh && !m.isPoints) {return}
+                const U = m.userData
+                if (own) {
+                    if (!U.solid) {U.solid = m.material; const mats = Array.isArray(m.material) ? m.material : [m.material]; const ghost = mats.map(x => {const c = x.clone(); c.transparent = true; c.depthWrite = false; c.opacity = Math.min(x.opacity ?? 1, m.isPoints ? .25 : .08); return c}); U.ghost = Array.isArray(m.material) ? ghost : ghost[0]}
+                    m.material = U.ghost
+                    if (m.isMesh && m.geometry && !U.edges && m.geometry.attributes?.position?.count < 20000) {const e = new T.LineSegments(new T.EdgesGeometry(m.geometry, 28), new T.LineBasicMaterial({color: owner?.color ?? "#ffd23c", transparent: true, opacity: .95, depthWrite: false})); e.userData.edge = true; e.raycast = () => {}; e.renderOrder = 7; m.add(e); U.edges = e}
+                    if (U.edges) {U.edges.visible = true; U.edges.material.color.set(owner?.color ?? "#ffd23c")}
+                } else if (U.solid) {m.material = U.solid; if (U.edges) {U.edges.visible = false}}
+            })
+        }
     }
     const specks = (who, fn) => {
         const was = who.show.bind(who)

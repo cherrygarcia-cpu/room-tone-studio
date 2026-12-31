@@ -44189,6 +44189,42 @@ void main() {
           }, (v) => v === 0 ? "no" : metres(v), { curve: 2.5 }));
         }
         if (kind !== "pocket") {
+          const real2 = scene.objects.filter((q) => !q.twin), names2 = (item.only ?? []).map((id) => real2.find((q) => q.id === id)?.name).filter(Boolean), others = real2.filter((q) => !(item.only ?? []).includes(q.id));
+          if (item.only?.length) {
+            rows.push(
+              { t: "note", text: `Kept for ${names2.join(" and ") || "one sound"} only: drawn as an outline, and every other sound passes through it as if it were not there.` },
+              { t: "buttons", opts: [{ name: "Introduce it to the room", do: () => {
+                app.mark();
+                item.only = [];
+                app.touch(true);
+                app.paneStale = true;
+                app.say(`${item.type} is in the room now: every sound is touched by it, like a bus they all go through. It is drawn solid.`);
+              } }] }
+            );
+            if (others.length) {
+              rows.push({ t: "choice", label: "Join another sound", get: () => "", set: (v) => {
+                if (!v) {
+                  return;
+                }
+                item.only = [.../* @__PURE__ */ new Set([...item.only ?? [], v])];
+                app.say(`${item.type} now works on ${real2.find((q) => q.id === v)?.name} too. Still an outline: the rest pass through.`);
+              }, opts: [{ v: "", name: "Choose a sound" }, ...others.map((q) => ({ v: q.id, name: q.name }))] });
+            }
+          } else {
+            const mine2 = app.selected ?? scene.objects.find((q) => q.id === app.lastSound);
+            rows.push({ t: "note", text: "In the room: every sound is touched by it." });
+            if (mine2) {
+              rows.push({ t: "buttons", opts: [{ name: `Keep it for ${mine2.name} only`, do: () => {
+                app.mark();
+                item.only = [mine2.id];
+                app.touch(true);
+                app.paneStale = true;
+                app.say(`${item.type} works on ${mine2.name} only now, drawn as an outline.`);
+              } }] });
+            }
+          }
+        }
+        if (kind !== "pocket") {
           rows.push({ t: "choice", many: 1, label: "Works on", get: () => item.only?.length ? item.only : [""], set: (v) => {
             const on2 = new Set(item.only ?? []);
             v === "" ? on2.clear() : on2.has(v) ? on2.delete(v) : on2.add(v);
@@ -55314,6 +55350,66 @@ body.console.tapehidden #tapeback{display:inline-flex}
         } else if (g && !g.visible && !g.userData.hidden) {
           g.visible = true;
         }
+      }
+      ghosts();
+    };
+    const ghosts = () => {
+      for (const p of app.scene.props) {
+        const g = app.props.get(p.id);
+        if (!g) {
+          continue;
+        }
+        const own2 = !!p.only?.length, owner = own2 ? app.scene.objects.find((q) => q.id === p.only[0]) : null, key = own2 ? `g${owner?.color ?? ""}` : "s";
+        if (g.userData.ghostKey === key) {
+          continue;
+        }
+        g.userData.ghostKey = key;
+        g.traverse((m) => {
+          if (m.userData.edge) {
+            m.visible = own2;
+            if (own2) {
+              m.material.color.set(owner?.color ?? "#ffd23c");
+            }
+            return;
+          }
+          if (!m.isMesh && !m.isPoints) {
+            return;
+          }
+          const U = m.userData;
+          if (own2) {
+            if (!U.solid) {
+              U.solid = m.material;
+              const mats = Array.isArray(m.material) ? m.material : [m.material];
+              const ghost = mats.map((x) => {
+                const c = x.clone();
+                c.transparent = true;
+                c.depthWrite = false;
+                c.opacity = Math.min(x.opacity ?? 1, m.isPoints ? 0.25 : 0.08);
+                return c;
+              });
+              U.ghost = Array.isArray(m.material) ? ghost : ghost[0];
+            }
+            m.material = U.ghost;
+            if (m.isMesh && m.geometry && !U.edges && m.geometry.attributes?.position?.count < 2e4) {
+              const e = new LineSegments(new EdgesGeometry(m.geometry, 28), new LineBasicMaterial({ color: owner?.color ?? "#ffd23c", transparent: true, opacity: 0.95, depthWrite: false }));
+              e.userData.edge = true;
+              e.raycast = () => {
+              };
+              e.renderOrder = 7;
+              m.add(e);
+              U.edges = e;
+            }
+            if (U.edges) {
+              U.edges.visible = true;
+              U.edges.material.color.set(owner?.color ?? "#ffd23c");
+            }
+          } else if (U.solid) {
+            m.material = U.solid;
+            if (U.edges) {
+              U.edges.visible = false;
+            }
+          }
+        });
       }
     };
     const specks = (who, fn) => {

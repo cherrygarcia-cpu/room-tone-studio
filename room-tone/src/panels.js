@@ -189,6 +189,20 @@ const panelOf = (app, mode) => {
             rows.push(...["Width", "Height", "Depth"].map((label, i) => slide("p" + i, label, .1, wide, () => item.size[i], v => {const was = item.size[i]; item.size[i] = v; if (i === 1 && Math.abs(item.pos[1] - was / 2) < .3) {item.pos[1] = v / 2}}, metres, {log: 1})),
                 slide("pyaw", "Turned", -180, 180, () => facingOf(item), v => {turnBy(item, [0, 1, 0], (v - facingOf(item)) * Math.PI / 180)}, deg, {mid: 1}))
             if (kind !== "pocket" && kind !== "tube" && kind !== "hush" && kind !== "drift") {rows.push(slide("pspin", kind === "ball" ? "Swings" : "Keeps turning", -4, 4, () => item.spin, v => {item.spin = Math.abs(v) < .02 ? 0 : v}, v => v === 0 ? "still" : `${Math.abs(v).toFixed(2)} a second`, {mid: 1, cube: 1}), slide("pslide", "Slides side to side", 0, 20, () => item.slide, v => {item.slide = v < .05 ? 0 : v}, v => v === 0 ? "no" : metres(v), {curve: 2.5}))}
+            if (kind !== "pocket") {
+                // kept for one sound it is a ghost, an outline the rest pass through; joined, it serves another sound too;
+                // introduced, it stands in the world like a bus every sound goes through, and is drawn solid
+                const real = scene.objects.filter(q => !q.twin), names = (item.only ?? []).map(id => real.find(q => q.id === id)?.name).filter(Boolean), others = real.filter(q => !(item.only ?? []).includes(q.id))
+                if (item.only?.length) {
+                    rows.push({t: "note", text: `Kept for ${names.join(" and ") || "one sound"} only: drawn as an outline, and every other sound passes through it as if it were not there.`},
+                        {t: "buttons", opts: [{name: "Introduce it to the room", do: () => {app.mark(); item.only = []; app.touch(true); app.paneStale = true; app.say(`${item.type} is in the room now: every sound is touched by it, like a bus they all go through. It is drawn solid.`)}}]})
+                    if (others.length) {rows.push({t: "choice", label: "Join another sound", get: () => "", set: v => {if (!v) {return} item.only = [...new Set([...(item.only ?? []), v])]; app.say(`${item.type} now works on ${real.find(q => q.id === v)?.name} too. Still an outline: the rest pass through.`)}, opts: [{v: "", name: "Choose a sound"}, ...others.map(q => ({v: q.id, name: q.name}))]})}
+                } else {
+                    const mine = app.selected ?? scene.objects.find(q => q.id === app.lastSound)
+                    rows.push({t: "note", text: "In the room: every sound is touched by it."})
+                    if (mine) {rows.push({t: "buttons", opts: [{name: `Keep it for ${mine.name} only`, do: () => {app.mark(); item.only = [mine.id]; app.touch(true); app.paneStale = true; app.say(`${item.type} works on ${mine.name} only now, drawn as an outline.`)}}]})}
+                }
+            }
             if (kind !== "pocket") {rows.push({t: "choice", many: 1, label: "Works on", get: () => item.only?.length ? item.only : [""], set: v => {const on = new Set(item.only ?? []); v === "" ? on.clear() : on.has(v) ? on.delete(v) : on.add(v); item.only = [...on]}, opts: [{v: "", name: "Everything"}, ...scene.objects.map(q => ({v: q.id, name: q.name}))]})}
             rows.push({t: "buttons", opts: [{name: "Another like it", do: () => app.again()}, {name: "Remove it", do: () => app.removeSelected()}]}, {t: "buttons", opts: [{name: "Build something else", do: () => app.select(null)}]})
         } else {
