@@ -28,7 +28,7 @@ button:hover{background:#546b76}button[aria-pressed=true]{background:var(--ink);
 .snd img{width:32px;height:32px;margin:-3px -3px -3px -5px;flex:none}.snd i{width:7px;height:24px;border-radius:2px;background:var(--c);transform-origin:50% 100%;transform:scaleY(0);box-shadow:none;flex:none}.snd{border-bottom:3px solid var(--c)}
 </style>
 <nav id="bar" aria-label="Studio"><h1>Room Tone</h1>
-<button type="button" data-m="sound">Sound</button><button type="button" data-m="play">Play</button><button type="button" data-m="space">Space</button><button type="button" data-m="desk">Desk</button><button type="button" data-m="way">Build</button><button type="button" data-m="setups">Setups</button><button type="button" data-m="match">Match</button><button type="button" data-m="lab">Lab</button><button type="button" data-m="files">Session</button><button type="button" data-m="export">Print</button>
+<button type="button" data-m="sound">Sound</button><button type="button" data-m="play">Play</button><button type="button" data-m="desk">Desk</button><button type="button" data-m="way">Build</button><button type="button" data-m="setups">Setups</button><button type="button" data-m="match">Match</button><button type="button" data-m="files">Session</button><button type="button" data-m="export">Print</button>
 <button type="button" id="dust" aria-pressed="false" title="P. Every sound into particles, and back to whole sounds"></button><span class="gap"></span><button type="button" id="save" title="Ctrl or Cmd S. Add Shift to save as a new file"></button><button type="button" id="saveas" title="Ctrl or Cmd, Shift and S. Keeps this one and carries on in a new file"></button><button type="button" id="undo" aria-label="Undo"></button><button type="button" id="viewbtn"></button><button type="button" id="vr2" hidden>Headset</button><button type="button" id="ar2" hidden>My room</button></nav>
 <div id="list" aria-label="Sounds"></div>
 
@@ -43288,10 +43288,13 @@ void main() {
       if (!o) {
         return { title: "Pick a sound", say: "Click one in the room, on the desk, or in the list.", rows: [] };
       }
+      if (app.tab === "Strip" && !document.body.classList.contains("console")) {
+        app.tab = "Place";
+      }
       const tab = app.tab;
       rows.push({ t: "tabs", get: () => app.tab, set: (v) => {
         app.tab = v;
-      }, opts: ["Place", "Shape", "Body", "Strip", "Forces", "Effects", "Many", "Flight"] });
+      }, opts: ["Place", "Shape", "Body", "Forces", "Effects", "Many", "Flight"] });
       if (tab === "Place") {
         if (hasMoves(o)) {
           rows.push({ t: "note", text: app.armed ? "Recording: whatever you change while it plays is kept." : "This sound has recorded moves. Changing it here sets a point at the line." }, { t: "buttons", opts: [{ name: "Forget its moves", do: () => {
@@ -43500,6 +43503,18 @@ void main() {
     }
     if (mode === "desk") {
       const d = scene.desk, wire2 = d.type === "Straight wire";
+      const seeing = [
+        { t: "toggle", label: "Guide floor", say: ground.y < 0 ? `see-through, at your feet, with the UHJ map on it. The true floor is ${Math.round(-ground.y)} metres down, so you can put sounds under you` : "this room has a real floor. The other places let you put sounds under you", get: () => scene.guideFloor !== false, set: (v) => {
+          scene.guideFloor = v;
+        } },
+        ...scene.guideFloor !== false && ground.y < 0 ? [slide("gfloor", "How solid it looks", 0.05, 1, () => scene.floorTint ?? 0.4, (v) => {
+          scene.floorTint = v;
+        })] : [],
+        { t: "toggle", label: "Glass round the desk", say: "every sound as a light in its own direction, and a mirror for what is behind you", get: () => app.glass.on, set: (v) => app.glass.toggle(v) },
+        { t: "toggle", label: "Far sounds stay in time", say: "off: sound takes as long to reach you as it really would", get: () => scene.keepTime, set: (v) => {
+          scene.keepTime = v;
+        } }
+      ];
       rows.push({ t: "choice", label: "Built with", get: () => d.type, set: (v) => {
         d.type = v;
       }, opts: names(DESKS, false) });
@@ -43527,6 +43542,9 @@ void main() {
       );
       rows.push(...waveRows(app));
       rows.push({ t: "note", text: "Quiet sound comes out as loud as it went in, apart from the lift tape gives the deep bass, so Straight wire is a fair comparison. To hear one sound break up, open it and turn up Pushed into the desk." }, { t: "note", text: "Stereo prints carry the strips and the tape. Ambisonic prints carry the strips only, because bending those channels would smear where things are." });
+      rows.push({ t: "note", text: "The room: open ground, with the mix held still in the circle." }, slide("air", "Thickness of the air", 0, 1, () => scene.air, (v) => {
+        scene.air = v;
+      }, pct2, { ends: ["clear", "fog"] }), ...seeing);
       return { title: "The desk", say: DESKS[d.type].say, rows };
     }
     if (mode === "way") {
@@ -50281,7 +50299,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     "btn:Save": { t: "Save", does: "Saves the session.", how: "Ctrl or Cmd and S." },
     "btn:Open": { t: "Open", does: "Opens a saved session.", how: "Ctrl or Cmd and O." },
     "#consolebtn": { t: "Console only", does: "Just the mixing board and the multitrack on a reel of tape: for mixing on faders alone.", how: "Press K. Each lane on the tape has M (mute), S (solo) and G (gang). Shift-click a fader to gang it; moving any ganged fader moves them all. Drag the tape to move through the song.", daw: "The Mix window, with the tracks above it.", tape: "A console in front of a 24-track machine.", words: ["Bus", "Automation"] },
-    "tab:Strip": { t: "Strip", does: "The track's channel strip, as on a console: trim, filters, a four-band EQ, a leveller, compressor or limiter, and out to a mix bus. The rack below the room shows it as hardware.", daw: "The channel strip of a console-style DAW, with EQ and dynamics built in.", words: ["EQ", "Compression", "Bus"] },
+    "tab:Strip": { t: "Strip", how: "In Console only (K), the Strip button on the console row.", does: "The track's channel strip, as on a console: trim, filters, a four-band EQ, a leveller, compressor or limiter, and out to a mix bus. The rack below the room shows it as hardware.", daw: "The channel strip of a console-style DAW, with EQ and dynamics built in.", words: ["EQ", "Compression", "Bus"] },
     "hw:input": { t: "Input", does: "How loud the track arrives at its strip, on a VU meter. 0 VU is −18 dBFS, the level every stage after it is set for.", how: "Play the song, then press Set to 0 VU, or turn Trim until the needle swings round 0 on the loud parts.", daw: "Clip gain or input trim, watched on a VU meter.", tape: "Setting the level to the tape machine's calibration tone.", words: ["Gain staging", "VU"] },
     "hw:trim": { t: "Trim", does: "Turns the track up or down before anything else on the strip.", how: "Aim for the needle around 0 on the loud parts. Double-click to put it back to 0 dB.", daw: "Input trim.", words: ["Gain staging"] },
     "hw:sweet": { t: "Set to 0 VU", does: "Listens to how loud the track has been while the song played, and trims it so it meets the strip at 0 VU.", how: "Play at least the loudest part of the song first.", words: ["Gain staging"] },
@@ -50332,7 +50350,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     { g: "Get rid of rumble, or dull a harsh sound", steps: [{ s: "First try moving it: further away or turned from you softens it; something in its way shadows the highs." }, { s: "Then Effects: the porthole (high pass) for rumble, the blanket (low pass) for harshness.", open: "sound", tab: "Effects" }] },
     { g: "Keep a vocal at an even level", steps: [{ s: "Forces › Spring: loud moments push it back, quiet ones let it lean in.", open: "sound", tab: "Forces" }, { s: "Waves (F) shows how much it is being squeezed.", show: "#wavesbtn" }] },
     { g: "Stop two sounds fighting over the same notes", steps: [{ s: "Press F for Waves: overlapping waves clash.", show: "#wavesbtn" }, { s: "Move one: higher, further, or round to the side. Only then reach for EQ, or pull a thread out with Weave (B).", show: "#weavebtn" }] },
-    { g: "Add reverb, or make it sound like a real place", steps: [{ s: "Space › Where you are.", open: "space" }, { s: "Further away means more of the place. For one sound alone, Build a small room and stand it inside." }] },
+    { g: "Add reverb, or make it sound like a real place", steps: [{ s: "Build › a small room, a hall or a pocket, and stand the sound inside it. The open ground itself stays clean.", open: "way" }, { s: "Or Sound › Effects › Echo for a simple repeat.", open: "sound" }] },
     { g: "Make a sound move during the song", steps: [{ s: "Press on the sound and keep still until a red dot shows by its name, then move it: the move is recorded in time with the song." }, { s: "Or Flight: give it a way of moving, or Record a flight.", open: "sound", tab: "Flight" }, { s: "Undo takes back a recorded move." }] },
     { g: "Cut, move or remove part of a track", steps: [{ s: "Tape (C) shows one track as a strip: S cuts, drag moves, Delete removes.", show: "#tapebtn" }, { s: "Tracks (T) shows them all: X splits, Ctrl or Cmd and D copies.", show: "#tracksbtn" }] },
     { g: "Mute or solo a sound", steps: [{ s: "Click it, then M to mute, O to solo." }] },
@@ -53678,11 +53696,22 @@ body.console.tapehidden #tapeback{display:inline-flex}
       const k = -o.y / d.y;
       return k > 300 ? null : [o.x + d.x * k, o.z + d.z * k];
     }
-    setSpace(name) {
-      if (this.scene.space !== name) {
-        this.scene.space = name;
+    // There is one place: open ground, clean, with the mix held still in the circle. A session or setup that names
+    // another is opened here all the same.
+    setSpace() {
+      this.cleanSpace();
+    }
+    cleanSpace() {
+      const sc = this.scene;
+      if (!sc) {
+        return;
+      }
+      if (sc.space !== "Open ground") {
+        sc.space = "Open ground";
         this.changeSpace();
-        this.touch();
+      }
+      if (sc.still === false) {
+        sc.still = true;
       }
     }
     asPlaced() {
@@ -55907,6 +55936,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
         }
       }
       this.eye = this.camera.getWorldPosition(this.eyeV ??= V4());
+      this.cleanSpace();
       if (this.renderer.xr.isPresenting) {
         this.xr.update(dt);
       } else {

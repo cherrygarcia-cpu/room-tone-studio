@@ -163,9 +163,12 @@ export class Rack {
         const style = el("style"); style.textContent = CSS; document.head.append(style)
         document.body.insertAdjacentHTML("beforeend", DEFS)
         this.el = el("section"); this.el.id = "rack"; this.el.hidden = true; this.el.setAttribute("aria-label", "Rack"); document.body.append(this.el)
-        const loop = () => {requestAnimationFrame(loop); if (!this.el.hidden) {this.tick()}}; requestAnimationFrame(loop)
+        // in Console only the desk keeps listening, so Set every track to 0 VU works from the console's own tools
+        const loop = () => {requestAnimationFrame(loop); if (!this.el.hidden) {this.tick()} else if (this.app.isPlaying && document.body.classList.contains("console")) {this.listen()}}; requestAnimationFrame(loop)
     }
     mark() {this.app.mark?.()}
+    // how loud each strip's input runs while the song plays: the loud parts, not the gaps
+    listen(voices = this.app.sound?.state?.voices ?? {}) {this.levels ??= {}; for (const o of this.app.scene.objects) {const m = voices[o.id]?.at(-1); if (!m || !(m[0] > -40)) {continue} const L = this.levels[o.id] ??= {avg: m[0], n: 0}; L.n++; L.avg += (Math.max(L.avg, m[0]) - L.avg) * (m[0] > L.avg ? .05 : .002)}}
     touch() {this.app.dirty = true; this.app.paneStale = true}
     show(mode, o = null) {
         if (!mode) {this.el.hidden = true; this.mode = null; this.for = null; return}
@@ -365,6 +368,18 @@ export class Rack {
         if (lines !== this.hearShown) {this.hearShown = lines; this.hearSay.innerHTML = lines}
     }
 
+    // every track out through the bus that suits it (drums, bass, keys, voices, effects)
+    sortAll() {const app = this.app, sc = app.scene; this.mark(); for (const o of sc.objects) {o.strip ??= newStrip(); o.strip.bus = busFor(o)} this.touch(); this.mode = null; app.say?.("Every track now goes out through a bus that suits it. Change any of them on its strip.")}
+    // gain staging for the whole desk: every strip trimmed so its loud parts meet it at 0 VU
+    stageAll() {
+        const app = this.app, sc = app.scene, start = () => this.mark(), ch = () => {this.touch(); this.mode = null}
+        const heard = Object.entries(this.levels ?? {}).filter(([, v]) => v.n > 40)
+        if (!heard.length) {app.say?.("Play the song for a few seconds first, so every strip can hear how loud its track is."); return}
+        start(); let n = 0
+        for (const [id, v] of heard) {const o = sc.objects.find(q => q.id === id); if (!o) {continue} o.strip ??= newStrip(); o.strip.trim = Math.max(-24, Math.min(24, o.strip.trim - v.avg)); v.avg = 0; n++}
+        ch(); app.say?.(`${n} tracks trimmed so their loud parts meet their strips at 0 VU (-18 dBFS): every plug-in after works where its knobs say.`)
+    }
+
     deskUnits() {
         const app = this.app, sc = app.scene, start = () => this.mark(), ch = () => this.touch()
         sc.buses ??= BUSES.map(newBus); sc.desk.master ??= newMaster()
@@ -380,17 +395,12 @@ export class Rack {
             this.el.append(u)
         }
         const sort = el("button", "hwbtn", "Sort every track into a bus"); sort.type = "button"; sort.dataset.tip = "hw:sort"
-        sort.onclick = () => {start(); for (const o of sc.objects) {o.strip ??= newStrip(); o.strip.bus = busFor(o)} ch(); app.say?.("Every track now goes out through a bus that suits it. Change any of them on its strip.")}
+        sort.onclick = () => this.sortAll()
         if (this.el.firstChild) {sort.style.cssText = "font-size:10px;padding:3px 4px"; this.el.firstChild.append(sort)}
         // gain staging for the whole desk: every strip trimmed so its loud parts meet it at 0 VU
         const stage = el("button", "hwbtn", "Set every track to 0 VU"); stage.type = "button"; stage.dataset.tip = "hw:stageall"; stage.style.cssText = "font-size:10px;padding:3px 4px;margin-top:4px"
-        stage.onclick = () => {
-            const heard = Object.entries(this.levels ?? {}).filter(([, v]) => v.n > 40)
-            if (!heard.length) {app.say?.("Play the song for a few seconds first, so every strip can hear how loud its track is."); return}
-            start(); let n = 0
-            for (const [id, v] of heard) {const o = sc.objects.find(q => q.id === id); if (!o) {continue} o.strip ??= newStrip(); o.strip.trim = Math.max(-24, Math.min(24, o.strip.trim - v.avg)); v.avg = 0; n++}
-            ch(); app.say?.(`${n} tracks trimmed so their loud parts meet their strips at 0 VU (-18 dBFS): every plug-in after works where its knobs say.`)
-        }
+        stage.onclick = () => this.stageAll()
+
         this.el.firstChild?.append(stage)
         // master
         const M = sc.desk.master, mu = el("div", "unit u-master"); mu.dataset.tip = "hw:master"; mu.append(el("h4", "", "Master section"))
@@ -458,7 +468,7 @@ export class Rack {
         } else if (this.mode === "desk") {
             const sc = app.scene, voices = app.sound?.state?.voices ?? {}
             // how loud each strip's input runs while the song plays: the loud parts, not the gaps
-            if (playing) {this.levels ??= {}; for (const o of sc.objects) {const m = voices[o.id]?.at(-1); if (!m || !(m[0] > -40)) {continue} const L = this.levels[o.id] ??= {avg: m[0], n: 0}; L.n++; L.avg += (Math.max(L.avg, m[0]) - L.avg) * (m[0] > L.avg ? .05 : .002)}}
+            if (playing) {this.listen(voices)}
             for (const u of this.busUnits ?? []) {
                 this.drawReels(u, playing)
                 const members = sc.objects.filter(o => o.strip?.bus === u.bus.name), gr = members.reduce((m, o) => Math.max(m, voices[o.id]?.at(-1)?.[5] ?? 0), 0)

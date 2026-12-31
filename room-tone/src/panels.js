@@ -68,8 +68,10 @@ const panelOf = (app, mode) => {
     const rows = []
     if (mode === "sound") {
         if (!o) {return {title: "Pick a sound", say: "Click one in the room, on the desk, or in the list.", rows: []}}
+        // the channel strip belongs to the console: it is in Console only, beside the desk, and not among the sound's tabs
+        if (app.tab === "Strip" && !document.body.classList.contains("console")) {app.tab = "Place"}
         const tab = app.tab
-        rows.push({t: "tabs", get: () => app.tab, set: v => {app.tab = v}, opts: ["Place", "Shape", "Body", "Strip", "Forces", "Effects", "Many", "Flight"]})
+        rows.push({t: "tabs", get: () => app.tab, set: v => {app.tab = v}, opts: ["Place", "Shape", "Body", "Forces", "Effects", "Many", "Flight"]})
         if (tab === "Place") {
             if (hasMoves(o)) {rows.push({t: "note", text: app.armed ? "Recording: whatever you change while it plays is kept." : "This sound has recorded moves. Changing it here sets a point at the line."}, {t: "buttons", opts: [{name: "Forget its moves", do: () => {o.auto = null}}]})}
             if (app.guide.on) {rows.push({t: "read", label: "stereo", get: () => app.stereoOf(o)})}
@@ -144,6 +146,10 @@ const panelOf = (app, mode) => {
     }
     if (mode === "desk") {
         const d = scene.desk, wire = d.type === "Straight wire"
+        // the room is always open ground and the mix is always held still in the circle: what helps you see it lives here
+        const seeing = [{t: "toggle", label: "Guide floor", say: ground.y < 0 ? `see-through, at your feet, with the UHJ map on it. The true floor is ${Math.round(-ground.y)} metres down, so you can put sounds under you` : "this room has a real floor. The other places let you put sounds under you", get: () => scene.guideFloor !== false, set: v => {scene.guideFloor = v}}, ...(scene.guideFloor !== false && ground.y < 0 ? [slide("gfloor", "How solid it looks", .05, 1, () => scene.floorTint ?? .4, v => {scene.floorTint = v})] : []),
+            {t: "toggle", label: "Glass round the desk", say: "every sound as a light in its own direction, and a mirror for what is behind you", get: () => app.glass.on, set: v => app.glass.toggle(v)},
+            {t: "toggle", label: "Far sounds stay in time", say: "off: sound takes as long to reach you as it really would", get: () => scene.keepTime, set: v => {scene.keepTime = v}}]
         rows.push({t: "choice", label: "Built with", get: () => d.type, set: v => {d.type = v}, opts: names(DESKS, false)})
         if (!wire) {rows.push(slide("drive", "Strip drive", .05, 1.5, () => d.drive, v => {d.drive = v}, v => pct(v / 1.5), {say: "every sound passes through this first, before it enters the room"}),
             slide("tape", "Tape", 0, 1, () => d.tape, v => {d.tape = v}, v => v < .01 ? "off" : pct(v), {say: "on the whole mix: rounds the peaks, thickens the bottom"}),
@@ -152,6 +158,7 @@ const panelOf = (app, mode) => {
             {t: "toggle", label: "Show the buses and master", say: "the desk's rack, below the room", get: () => !app.rack?.closed, set: v => {if (app.rack) {app.rack.closed = !v; app.rack.mode = null}}})
         rows.push(...waveRows(app))
         rows.push({t: "note", text: "Quiet sound comes out as loud as it went in, apart from the lift tape gives the deep bass, so Straight wire is a fair comparison. To hear one sound break up, open it and turn up Pushed into the desk."}, {t: "note", text: "Stereo prints carry the strips and the tape. Ambisonic prints carry the strips only, because bending those channels would smear where things are."})
+        rows.push({t: "note", text: "The room: open ground, with the mix held still in the circle."}, slide("air", "Thickness of the air", 0, 1, () => scene.air, v => {scene.air = v}, pct, {ends: ["clear", "fog"]}), ...seeing)
         return {title: "The desk", say: DESKS[d.type].say, rows}
     }
     if (mode === "way") {

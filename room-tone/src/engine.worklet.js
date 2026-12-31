@@ -164,7 +164,10 @@ class Field extends AudioWorkletProcessor {
             case "track": this.addTrack(m); break
             case "drop": this.tracks.delete(m.id); break
             case "play": if (m.on && !this.playing) {this.wake()} this.playing = m.on; break
-            case "seek": this.frame = Math.max(0, Math.round((Number.isFinite(m.t) ? m.t : 0) * this.sr)); this.wake(); break
+            case "seek": this.frame = Math.max(0, Math.round((Number.isFinite(m.t) ? m.t : 0) * this.sr)); this.target = this.frame; this.wake(); break
+            // scrubbing heard: the song follows the tape at the speed it is pulled past the head, backwards too
+            case "scrub": this.scrub = !!m.on && !this.playing; this.rate = 0; this.target = this.frame; if (this.scrub) {this.wake()} break
+            case "scrubTo": this.target = Math.max(0, (Number.isFinite(m.t) ? m.t : 0) * this.sr); if (!this.scrub) {this.frame = Math.round(this.target)} break
             case "span": {
                 this.length = Math.max(1, Math.round(m.seconds * this.sr)); this.loop = m.loop; this.edged = !!m.region
                 this.from = m.region ? Math.round(m.region[0] * this.sr) : 0; this.to = m.region ? Math.round(m.region[1] * this.sr) : this.length; if (this.frame >= this.length) {this.frame = this.loop ? this.from : 0} break
@@ -177,6 +180,7 @@ class Field extends AudioWorkletProcessor {
             case "ear": if (m.pos.every(Number.isFinite) && m.basis.every(Number.isFinite)) {this.ear = m.pos; this.basis.set(m.basis)}
         }
     }
+    get heard() {return this.playing || !!this.scrub}
     wake() {for (const v of this.voices.values()) {if (v.lead > 0) {v.prime = true}}}
     // copies that come before the sound need its next few seconds. Starting in the middle, those are run through quickly first
     rehearse(v) {
@@ -247,19 +251,19 @@ class Field extends AudioWorkletProcessor {
         const dist = Math.hypot(at[0] - this.earNow[0], at[1] - this.earNow[1], at[2] - this.earNow[2]), wantAdvance = this.scene.keepTime ? dist / this.space.c * sr : 0
         if (v.advance < 0) {v.advance = wantAdvance}
         const slope = clamp((wantAdvance - v.advance) * .06 / N, -.6, .6), begin = v.advance + (v.lead ?? 0) * sr; v.advance += slope * N
-        const want = this.playing && !v.silent ? 1 : 0, step = (want - v.fade) / N * .25, fade = v.fade
+        const want = this.heard && !v.silent ? 1 : 0, step = (want - v.fade) / N * .25, fade = v.fade
         L.fill(0); R.fill(0); v.active = false
         if (fade < 1e-4 && want === 0) {v.fade = 0; return}
         v.fade = fade + step * N; v.sizeLines(v.stereo)
-        const still = Math.abs(slope) < 1e-5, start = this.frame + (still ? Math.round(begin) : begin), {from, to} = this, span = to - from
+        const rate = this.scrub ? this.rate ?? 0 : 1, still = Math.abs(slope) < 1e-5 && rate === 1, start = this.frame + (still ? Math.round(begin) : begin), {from, to} = this, span = to - from
         // the look-ahead can reach round the end of the loop, so a block may come in two pieces
         for (let i = 0; i < N;) {
-            let pos = start + i * (1 + slope), n = N - i
-            if (this.loop && span > 0 && this.frame < to) {
+            let pos = start + i * (rate + slope), n = N - i
+            if (this.loop && !this.scrub && span > 0 && this.frame < to) {
                 if (pos >= to) {pos = from + (pos - from) % span}
                 n = Math.min(n, Math.max(1, Math.ceil((to - pos) / (1 + slope))))
             }
-            for (const c of v.clips) {if (pos < c.at + c.len && pos + n * (1 + slope) >= c.at) {this.read(v, c, pos, i, n, still ? 0 : slope)}}
+            for (const c of v.clips) {const a = pos, b = pos + n * (rate + slope); if (Math.min(a, b) < c.at + c.len && Math.max(a, b) >= c.at) {this.read(v, c, pos, i, n, still ? 0 : rate - 1 + slope)}}
             i += n
         }
         const f0 = fade; for (let c = 0; c < (v.stereo ? 2 : 1); c++) {const b = v.x[c]; for (let i = 0; i < N; i++) {b[i] *= f0 + step * (i + 1)}}
@@ -363,7 +367,7 @@ class Field extends AudioWorkletProcessor {
             if (fx.echo > 0 || E.wet > 1e-4) {E.echo(x, chans, fx.echo, fx.beat * 60 / (this.scene.bpm || 120), fx.again)}
         }
         if (o.troupe && v.company) {
-            const K = v.company, was = K.held ?? 1, now = this.playing || v.synth?.sounding || v.idle < 400 && v.synth || !early ? early ? db(-v.push) : 1 : 0; K.held = was + clamp(now - was, -.12, .12); K.hear(x, chans); K.hold(x, chans, v.lead, K.held, o.troupe.only)
+            const K = v.company, was = K.held ?? 1, now = this.heard || v.synth?.sounding || v.idle < 400 && v.synth || !early ? early ? db(-v.push) : 1 : 0; K.held = was + clamp(now - was, -.12, .12); K.hear(x, chans); K.hold(x, chans, v.lead, K.held, o.troupe.only)
             if (early) {let e = 0, m = 0; for (let c = 0; c < chans; c++) {for (let i = 0; i < N; i++) {const s = Math.abs(x[c][i]); e += s * s; if (s > m) {m = s}}} e = Math.sqrt(e / N / chans); v.top = Math.max(v.top ?? 0, m); v.level += (e - v.level) * (e > v.level ? .5 : .06); v.peak = Math.max(m, v.peak * .97)}
         }
         let left = 0; for (let c = 0; c < chans; c++) {for (let i = 0; i < N; i += 2) {const s = Math.abs(x[c][i]); if (s > left) {left = s}}} v.out = Math.max(v.out ?? 0, left); v.caught = Math.max(v.caught ?? 0, E.limitDb); v.hushed = Math.max(v.hushed ?? 0, E.essDb)
@@ -645,6 +649,11 @@ class Field extends AudioWorkletProcessor {
         }
         this.main.run(out, this.basis)
         if (scope) {if (scope.id === "*") {scope.buf.set(out[0].subarray(0, N), scope.at)} scope.at += N; if (scope.at === 1024) {scope.at = 0; if (this.playing) {const x = scope.buf.slice(); this.port.postMessage({type: "scope", x}, [x.buffer])}}}
+        if (this.scrub && !this.playing) {
+            // the tape catches up with where it is being pulled to, as reels do: fast when far behind, coasting to a stop
+            const err = this.target - this.frame, want = clamp(err / (this.sr * .07), -4, 4); this.rate += (want - this.rate) * .45
+            if (Math.abs(err) < 2 && Math.abs(this.rate) < .02) {this.rate = 0} this.frame = Math.max(0, this.frame + this.rate * N)
+        }
         if (this.playing) {
             this.frame += N
             if (this.loop && this.frame >= this.to && this.frame - N < this.to) {this.frame = this.from + (this.frame - this.to) % Math.max(N, this.to - this.from)}

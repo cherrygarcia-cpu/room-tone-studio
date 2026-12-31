@@ -65,6 +65,10 @@ In the room, **Console** (or K) shows just the mixing board, with the whole mult
 
 Only paired headsets can reach the room. To forget them all, delete `paired-headsets.txt` in `~/Library/Application Support/Room Tone Studio`.
 
+## The room
+
+There is one place: open ground, clean, with the mix always held still in the circle (inside the glass you hear it from the chair, as it will print). Thickness of the air, the guide floor, the glass round the desk and far sounds staying in time are under Desk. The channel strip is part of the console: Console only › Strip. The Lab is gone.
+
 ## Moving round the room
 
 - **N, or Walk only:** nothing in the room can be chosen or lit up, so the keys and the mouse only ever move you. The desk still works.

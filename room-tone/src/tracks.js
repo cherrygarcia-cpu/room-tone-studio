@@ -190,7 +190,7 @@ export class Tracks {
     change(held, f) {const c = held.o.clips.find(k => k.id === held.id); if (c) {held.o.clips = held.o.clips.map(k => k === c ? {...c, ...f(held.was)} : k)}}
     move(x, y) {
         const d = this.drag, {app} = this; if (!d) {return} const t = this.t(x), dt = t - d.t
-        if (d.kind === "ruler") {if (Math.abs(x - d.x) > 5) {const a = this.snapped(Math.min(d.t, t)), b = this.snapped(Math.max(d.t, t)); if (b - a > .05) {app.scene.loop = [a, b]; app.sound.loop || app.toggleLoop(); app.span()}} this.stale = true; return}
+        if (d.kind === "ruler") {if (Math.abs(x - d.x) > 5) {const a = this.snapped(Math.min(d.t, t)), b = this.snapped(Math.max(d.t, t)); if (b - a > .5) {app.mark(); app.scene.loop = [a, b]; app.toggleLoop(true)}} this.stale = true; return}
         if (d.kind === "key") {
             const L = LANES[this.lane], keys = d.o.auto[this.lane], i = keys.indexOf(d.key); if (i < 0) {return}
             let v = this.valueAt(d.row, y); if (L.turn) {v += 360 * Math.round((d.key[1] - v) / 360)} const next = [+clamp(t, i ? keys[i - 1][0] + .01 : 0, i < keys.length - 1 ? keys[i + 1][0] - .01 : 1e5).toFixed(3), v]
@@ -214,7 +214,7 @@ export class Tracks {
         app.edited()
     }
     up() {const d = this.drag; this.drag = null; this.tip = null; this.stale = true; if (d?.kind === "body" && d.moved && d.held.length === 1) {this.app.select(d.held[0].o.id)}}
-    twice(x, y) {const f = this.find(x, y), {app} = this; if (f.ruler) {app.scene.loop = null; app.span(); this.stale = true} else if (f.key) {app.mark(); const {o} = f.row; o.auto = {...o.auto, [this.lane]: o.auto[this.lane].filter(k => k !== f.key)}; app.touch()}}
+    twice(x, y) {const f = this.find(x, y), {app} = this; if (f.ruler) {app.mark(); app.scene.loop = null; app.span(); app.say("The loop is the whole song again."); this.stale = true} else if (f.key) {app.mark(); const {o} = f.row; o.auto = {...o.auto, [this.lane]: o.auto[this.lane].filter(k => k !== f.key)}; app.touch()}}
     wheel(x, y, dx, dy, zoom, side) {if (zoom) {this.zoom(Math.exp(-dy * .003), x)} else {const h = Math.abs(dx) > Math.abs(dy) ? dx : side ? dy : 0; if (h) {this.left = clamp(this.left + h / this.px, 0, Math.max(0, this.app.seconds * 1.2))} else {this.top = clamp(this.top + dy, 0, Math.max(0, this.tall - this.h + 10))} this.stale = true}}
     split() {
         const {app} = this, t = app.now(); app.mark(); const made = []

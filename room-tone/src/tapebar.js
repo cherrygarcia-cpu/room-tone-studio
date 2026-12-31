@@ -106,6 +106,6 @@ export function installTapeBar(app) {
     wrap.addEventListener("pointermove", e => {if (held) {seekBy(e.clientX - held.x)}})
     const let_go = () => {if (held) {held = null; wrap.classList.remove("held"); app.scrubbing = false}}
     wrap.addEventListener("pointerup", let_go); wrap.addEventListener("pointercancel", let_go)
-    wrap.addEventListener("wheel", e => {e.preventDefault(); held = null; seekBy(-(e.deltaY + e.deltaX) * .6)}, {passive: false})
+    wrap.addEventListener("wheel", e => {const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0; if (!d) {return} e.preventDefault(); held = null; seekBy(-d * .6)}, {passive: false})
     return {wrap}
 }

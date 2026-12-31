@@ -38,6 +38,7 @@ import {installTips} from "./tips.js"
 import {installTapeBar} from "./tapebar.js"
 import {Rack} from "./hardware.js"
 import {installConsoleOnly} from "./consoleview.js"
+import {installDeck} from "./deck3d.js"
 
 const $ = id => document.getElementById(id)
 const V = (x, y, z) => new T.Vector3(x, y, z)
@@ -113,9 +114,26 @@ class App {
     }
     // ---- building. Choose a piece and it lands somewhere sensible, or draw it on the floor.
     choose(type) {
-        if (!type) {this.drawing = null; this.touch(true); return}
-        if (this.sketch) {this.drawing = this.drawing === type ? null : type; this.selectedId = null; if (this.drawing && !this.renderer.xr.isPresenting && this.view !== "above") {this.setView("above")} if (this.drawing) {this.say("Drag on the floor to draw it.")} this.touch(true); return}
+        if (!type) {const was = this.drawing; this.drawing = null; if (was && this.drawView && this.view !== this.drawView && !this.renderer.xr.isPresenting) {this.setView(this.drawView)} this.drawView = null; this.drawButton(); if (was) {this.say("Drawing done. W A S D walk you again.")} this.touch(true); return}
+        if (this.sketch) {
+            if (this.drawing === type) {this.choose(null); return}
+            if (!this.drawing) {this.drawView = this.view} this.drawing = type; this.selectedId = null
+            if (!this.renderer.xr.isPresenting && this.view !== "above") {this.setView("above")}
+            this.drawButton(); this.say("Drag on the floor to draw it. W A S D move over the floor, the arrows turn and tilt the view. Esc or Done drawing to stop."); this.touch(true); return
+        }
         this.addProp(type)
+    }
+    // a way out of drawing that is always in sight
+    drawButton() {
+        let b = $("drawdone"); if (!b) {b = document.createElement("button"); b.type = "button"; b.id = "drawdone"; b.textContent = "Done drawing (Esc)"; b.style.cssText = "position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:30;padding:8px 16px;font-size:15px"; b.onclick = () => this.choose(null); document.body.append(b)}
+        b.hidden = !this.drawing
+    }
+    // Walk only: nothing in the room can be lit up or chosen, so the keys and the mouse only ever move you. The desk still works.
+    setWalkOnly(on = !this.walkOnly) {
+        this.walkOnly = on; const b = $("walkonly"); if (b) {b.ariaPressed = on} document.body.classList.toggle("walkonly", on)
+        if (on) {if (this.drawing) {this.choose(null)} this.walkSteer = this.steering; this.setSteering(false); this.select(null, true); this.say("Walk only: W A S D and the arrows move you, nothing can be chosen. N to choose things again.")}
+        else {if (this.walkSteer !== undefined) {this.setSteering(this.walkSteer)} this.say("You can choose sounds and things again.")}
+        this.touch(true)
     }
     setDown(p) {this.scene.props.push(p); return p}
     addProp(type) {
@@ -174,7 +192,10 @@ class App {
     }
     drawEnd() {const k = this.stroke; this.stroke = null; if (k && !k.p) {this.past.pop()} this.touch(true)}
     floorAt(ray) {const {origin: o, direction: d} = ray.ray; if (d.y > -.01) {return null} const k = -o.y / d.y; return k > 300 ? null : [o.x + d.x * k, o.z + d.z * k]}
-    setSpace(name) {if (this.scene.space !== name) {this.scene.space = name; this.changeSpace(); this.touch()}}
+    // There is one place: open ground, clean, with the mix held still in the circle. A session or setup that names
+    // another is opened here all the same.
+    setSpace() {this.cleanSpace()}
+    cleanSpace() {const sc = this.scene; if (!sc) {return} if (sc.space !== "Open ground") {sc.space = "Open ground"; this.changeSpace()} if (sc.still === false) {sc.still = true}}
     asPlaced() {const key = this.scene.song; this.mark(); placeSong(this.scene, key); this.selectedId = this.scene.objects[0]?.id ?? null; this.changeSpace(); this.touch(true); this.say("As the song was placed")}
     useSetup(name) {this.mark(); applySetup(this.scene, name); if (SETUPS[name].guide) {this.setGuide(true)} this.selectedId = this.scene.objects[0]?.id ?? null; this.changeSpace(); this.touch(true); this.say(name)}
     recordFlight() {
@@ -197,7 +218,7 @@ class App {
     // ---------------------------------------------------------------- moves through the song
     // the sound as it stands at this moment of the song
     seen(o) {if (o.live || !hasMoves(o)) {return o} const {pos, rot, grow, level, cut, top} = automated(o, this.now()); return {...o, fx: {...o.fx, cut: cut > 20 ? cut : 0, top: top < 20000 ? top : 0}, pos, rot, level, size: grow === 1 ? o.size : o.size.map(v => v * grow)}}
-    edited() {this.seconds = Math.max(1, songEnd(this.scene)); const l = this.scene.loop; if (l && l[0] >= this.seconds) {this.scene.loop = null} this.span(); this.touch(true)}
+    edited() {this.seconds = Math.max(1, songEnd(this.scene), this.linkedSeconds ?? 0); const l = this.scene.loop; if (l && l[0] >= this.seconds) {this.scene.loop = null} this.span(); this.touch(true)}
     stamp(t) {const b = t * (this.scene.bpm || 120) / 60 + 1e-4; return `Bar ${Math.floor(b / 4) + 1}, beat ${(b % 4 + 1).toFixed(2).replace(/\.?0+$/, "")}`}
     // Taking hold: from here on the hand decides, not the recording. Several hands (mouse and keys) can hold at once.
     hold(o) {
@@ -212,6 +233,10 @@ class App {
         const g = this.gest; if (!g || --g.hands > 0) {return} this.gest = null; const {o} = g; delete o.live
         if (this.take) {this.keepTake(o, g); this.endHeld()}
         else if (this.heldArm) {this.endHeld()}
+        else if (hasMoves(o) && document.body.classList.contains("console")) {
+            // Console only: a move is a ride. Only Record keeps it; letting go hands the fader back to what was recorded.
+            if (!this.rideSaid) {this.rideSaid = true; this.say("Console only: fader moves are not kept unless Record is on. The fader goes back to its recorded moves.")}
+        }
         else if (hasMoves(o)) {
             // not recording: the change becomes a point in the lanes that are already there
             const now = readLanes(o), t = this.now(); let any = false
@@ -228,6 +253,7 @@ class App {
     // Press on a sound and keep still for a moment: from then on, if it is moved while held, the movement is recorded in time with the song.
     // Letting go ends it. A sound that is simply dragged is not recorded.
     ripen() {
+        if (document.body.classList.contains("console") && !this.armed) {return}
         const g = this.gest, held = this.grabbed?.item === g?.o && (this.tool === "Move" ? this.grabbed : null) || this.xr?.hands?.some(h => h.hold?.item === g?.o) || this.tricks.drag?.o === g?.o; if (!g || !held || g.spoiled || (this.armed && !this.heldArm) || this.flight?.live) {return}
         const far = distanceOf(g.o), now = performance.now(), slack = far * .012 + (this.renderer.xr.isPresenting ? .03 : .004); g.since ??= now; g.at ??= [...g.o.pos]; const K = this.tricks.drag, moved = K ? Math.abs(Math.log(this.tricks.value() / (g.hz ??= this.tricks.value()))) * far * .3 : Math.hypot(...g.o.pos.map((v, i) => v - g.at[i]))
         if (!g.ripe) {if (moved > slack) {g.spoiled = true} else if (now - g.since > 700) {g.ripe = true; g.at = [...g.o.pos]; g.hz = undefined; this.xr?.hands?.forEach(h => {if (h.hold?.item === g.o || h.hold?.trick) {this.xr.buzz(h, .8)}}); this.say(`Move ${g.o.name} now and the movement is recorded. Let go to stop.`)}}
@@ -255,7 +281,7 @@ class App {
     }
     // W S nearer and farther, A D round you, arrows up, down and turning, Q E size. It gathers speed and coasts to a stop.
     steer(dt) {
-        const o = this.selected, w = this.walk, on = this.steering && o && !this.renderer.xr.isPresenting, d = this.drift, key = (a, b) => on ? (w.has(a) ? 1 : 0) - (w.has(b) ? 1 : 0) : 0
+        const o = this.selected, w = this.walk, on = this.steering && !this.walkOnly && o && !this.renderer.xr.isPresenting, d = this.drift, key = (a, b) => on ? (w.has(a) ? 1 : 0) - (w.has(b) ? 1 : 0) : 0
         const want = {near: key("KeyW", "KeyS"), around: key("KeyD", "KeyA"), up: key("ArrowUp", "ArrowDown"), face: key("ArrowRight", "ArrowLeft"), size: key("KeyE", "KeyQ")}, busy = Object.values(want).some(v => v), quick = w.has("ShiftLeft") || w.has("ShiftRight") ? 3 : 1
         if (busy && this.steered !== o) {if (this.steered) {this.letGo()} this.mark(); this.steered = o; this.hold(o)}
         if (!this.steered) {return}
@@ -547,7 +573,7 @@ class App {
                 stream.getTracks().forEach(t => t.stop()); this.recording = false
                 try {
                     const b = await this.sound.context.decodeAudioData(await new Blob(chunks).arrayBuffer()), take = b.getChannelData(0), late = (this.sound.context.outputLatency || .03) + .02, p = new Float32Array(take)
-                    const o = this.addSound("Voice", [p], {pos: [.1, 1.6, -4.4], size: [.3, .4, .3]}); o.clips[0].at = Math.max(0, at - late); this.edited(); this.select(o.id)
+                    const o = this.addSound("Voice", [p], {pos: [.1, 1.6, -4.4], size: [.3, .4, .3]}); o.clips[0].at = Math.max(0, at - late); this.edited(); this.select(o.id); this.onTake?.(o, p, b.sampleRate, o.clips[0].at)
                 } catch (error) {this.say(`The take could not be read: ${error.message}`)}
                 this.touch(true)
             }
@@ -560,7 +586,10 @@ class App {
     play(on = !this.isPlaying) {this.isPlaying = on; this.sound.send({type: "play", on}); this.anchor = null; $("play").innerHTML = icon(on ? "Pause" : "Play"); $("play").ariaLabel = on ? "Pause" : "Play"}
     // where a sound really is just now, its own movement included
     poseNow(o) {return objectPose(this.seen(o), this.now())}
-    seek(t) {this.sound.send({type: "seek", t}); this.sound.state = {...this.sound.state, t}; this.anchor = null}
+    // While the tape is being pulled, the song is heard at the speed it moves (Scrub sound in Console only)
+    get scrubbing() {return !!this.scrubHeld}
+    set scrubbing(v) {v = !!v; if (v === !!this.scrubHeld) {return} this.scrubHeld = v; const heard = v && this.scrubSound !== false && !this.isPlaying; this.sound?.send?.({type: "scrub", on: heard}); this.onScrub?.(v)}
+    seek(t) {if (this.scrubHeld && this.scrubSound !== false && !this.isPlaying) {this.sound.send({type: "scrubTo", t}); this.sound.state = {...this.sound.state, t}; this.anchor = null; return} this.sound.send({type: "seek", t}); this.sound.state = {...this.sound.state, t}; this.anchor = null}
     now() {
         const s = this.sound.state
         if (!this.anchor || this.anchor.t !== s.t) {this.anchor = {t: s.t, at: performance.now()}}
@@ -754,7 +783,7 @@ class App {
         if (c.group === "listen") {this.listen(c.key)} else if (c.key === "play") {this.play()} else if (c.key === "home") {this.seek(0)} else if (c.key === "loop") {this.toggleLoop()} else if (c.key === "rec") {this.arm()} else if (c.key === "tracks") {this.showTracks()}
         else if (o) {if (c.key === "select") {this.select(o.id)} else {this.mark(); this.flip(o, c.key); this.touch()}}
     }
-    toggleLoop() {this.sound.loop = !this.sound.loop; $("loop").ariaPressed = this.sound.loop; this.span()}
+    toggleLoop(on = !this.sound.loop) {this.sound.loop = on; $("loop").ariaPressed = on; const r = this.scene.loop; this.say(on ? r ? `Looping ${r[0].toFixed(1)} to ${r[1].toFixed(1)} seconds. Double-click the ruler to loop the whole song.` : "Looping the whole song." : "Loop off: the song plays to its end."); this.span()}
     // Inside the glass the mix holds still: it is heard from the chair, wherever you lean, step or look, so it can always be judged and is
     // what will be printed. Outside, it is heard from where you stand. A headset still follows your head as it turns, or the sounds would turn with you.
     earNow() {
@@ -770,7 +799,7 @@ class App {
         const real = (time - (this.last ?? time)) / 1000, dt = Math.min(.05, real); this.last = time
         if (this.fade > 0) {this.veil.visible = true; const m = this.veil.material; if (this.fade === 1) {m.opacity = Math.min(1, m.opacity + dt * 6); if (m.opacity >= 1) {this.showSpace(); this.fade = .5}} else {m.opacity -= dt * 2.4; if (m.opacity <= 0) {m.opacity = 0; this.fade = 0; this.veil.visible = false}}}
         this.eye = this.camera.getWorldPosition(this.eyeV ??= V())
-        if (this.renderer.xr.isPresenting) {this.xr.update(dt)} else {this.moveCamera(dt)}
+        this.cleanSpace(); if (this.renderer.xr.isPresenting) {this.xr.update(dt)} else {this.moveCamera(dt)} this.deck?.frame()
         this.steer(dt); this.ripen(); this.follow(real); this.match.glide(dt); this.match.show(); if (ride(this.scene)) {this.dirty = true}
         if (this.flight?.live) {this.flight.clock += Math.min(1, real); while (this.flight.clock >= .05) {this.flight.clock -= .05; const o = this.scene.objects.find(q => q.id === this.flight.id); if (o) {this.flight.points.push([...o.pos])}}}
         // long jobs get the machine to themselves
@@ -793,11 +822,15 @@ class App {
         this.renderer.render(this.world, this.camera)
     }
     moveCamera(dt) {
-        const c = this.camera, cover = this.tracksOpen ? $("tracks").offsetHeight : this.waves.on ? $("waves").offsetHeight : 0, me = !(this.steering && this.selected)
+        const c = this.camera, cover = this.tracksOpen ? $("tracks").offsetHeight : this.waves.on ? $("waves").offsetHeight : 0, me = this.walkOnly || !(this.steering && this.selected)
         // the lanes stand in front of the desk, so the view lifts to keep the room above them
         this.lift = (this.lift ?? 0) + (cover - (this.lift ?? 0)) * Math.min(1, dt * 8); if (Math.abs(this.lift - (this.lifted ?? 0)) > .4 || this.liftH !== innerHeight + innerWidth) {this.lifted = this.lift; this.liftH = innerHeight + innerWidth; if (this.lift > 1) {c.setViewOffset(innerWidth, innerHeight, 0, this.lift / 2, innerWidth, innerHeight)} else {c.clearViewOffset()}}
         if (this.view === "above") {
-            const a = this.above ??= {yaw: .5, pitch: .75, far: 9}; c.position.set(Math.sin(a.yaw) * Math.cos(a.pitch) * a.far, 1 + Math.sin(a.pitch) * a.far, Math.cos(a.yaw) * Math.cos(a.pitch) * a.far); c.lookAt(0, 1, 0)
+            const a = this.above ??= {yaw: .5, pitch: .75, far: 9}; a.cx ??= 0; a.cz ??= 0
+            // from above the keys still move you: W A S D slide over the floor, left and right arrows go round, up and down tilt
+            if (me) {const w = this.walk, k = (w.has("ShiftLeft") || w.has("ShiftRight") ? 3 : 1) * dt, f = (w.has("KeyW") ? 1 : 0) - (w.has("KeyS") ? 1 : 0), s = (w.has("KeyD") ? 1 : 0) - (w.has("KeyA") ? 1 : 0), turn = (w.has("ArrowRight") ? 1 : 0) - (w.has("ArrowLeft") ? 1 : 0), tilt = (w.has("ArrowUp") ? 1 : 0) - (w.has("ArrowDown") ? 1 : 0), m = a.far * .45 * k
+                a.cx += (-Math.sin(a.yaw) * f + Math.cos(a.yaw) * s) * m; a.cz += (-Math.cos(a.yaw) * f - Math.sin(a.yaw) * s) * m; a.yaw += turn * 1.4 * k; a.pitch = clamp(a.pitch + tilt * .9 * k, .15, 1.5)}
+            c.position.set(a.cx + Math.sin(a.yaw) * Math.cos(a.pitch) * a.far, 1 + Math.sin(a.pitch) * a.far, a.cz + Math.cos(a.yaw) * Math.cos(a.pitch) * a.far); c.lookAt(a.cx, 1, a.cz)
         } else {
             const speed = (this.walk.has("ShiftLeft") ? 6 : 2.2) * dt, f = !me ? 0 : (this.walk.has("KeyW") || this.walk.has("ArrowUp") ? 1 : 0) - (this.walk.has("KeyS") || this.walk.has("ArrowDown") ? 1 : 0), s = !me ? 0 : (this.walk.has("KeyD") || this.walk.has("ArrowRight") ? 1 : 0) - (this.walk.has("KeyA") || this.walk.has("ArrowLeft") ? 1 : 0), {yaw, pitch} = this.look
             this.seat ??= V(...SEAT); if (f || s) {this.seat.x += (-Math.sin(yaw) * f + Math.cos(yaw) * s) * speed; this.seat.z += (-Math.cos(yaw) * f - Math.sin(yaw) * s) * speed}
@@ -811,6 +844,8 @@ class App {
         const targets = [], out = {}
         if (forSlate) {const h = ray.intersectObjects([this.slate.mesh, this.board].filter(m => m.visible), false)[0]; if (h) {return {[h.object === this.board ? "board" : "slate"]: h.uv, distance: h.distance, point: h.point}}}
         if (forSlate && this.pad.visible) {const h = ray.intersectObject(this.pad, false)[0]; if (h) {return {pad: h.uv, distance: h.distance, point: h.point}}}
+        if (forSlate && this.deck) {const d = this.deck.pick(ray); if (d) {return d}}
+        if (this.walkOnly) {const h = ray.intersectObjects(this.desk.controls, true).find(q => q.object.visible), c = h?.object.userData.controls; return c ? {distance: h.distance, point: h.point, control: c[h.instanceId]} : null}
         const strip = this.tape.hit(ray); if (strip) {return strip} const thread = this.loom.hit(ray); if (thread) {return {thread: thread.band, distance: thread.distance, point: thread.point}} const trick = this.tricks.pick(ray); if (trick) {return trick} const light = this.glass.pick(ray); if (light) {return light}
         for (const [id, b] of this.bodies) {if (b.orb.visible) {targets.push(b.orb)} else if (b.mesh.visible) {targets.push(b.mesh)} if (b.cab) {targets.push(...b.cab.children)}}
         for (const [id, b] of this.bodies) {b.cab?.children.forEach(m => {m.userData.item = id})}
@@ -898,6 +933,8 @@ class App {
             if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName) && e.code !== "Escape" && !((e.ctrlKey || e.metaKey) && /Key[SO]/.test(e.code)) && !(document.activeElement.type === "range" && e.code === "Space")) {return}
             if (this.playing_.key(e, true)) {return}
             if (e.code === "Escape" && this.drawing) {this.choose(null); return} if (/^Arrow/.test(e.code)) {e.preventDefault()}
+            if (e.code === "Escape" && !this.tape.on && this.selected && !e.ctrlKey && !e.metaKey) {this.select(null, true); this.say("Nothing chosen: the keys walk you round the room."); this.touch(true); return}
+            if (e.code === "KeyN" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {this.setWalkOnly(); return}
             if (e.code === "Space") {e.preventDefault(); this.play()} else if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ") {e.preventDefault(); this.undo()} else if ((e.ctrlKey || e.metaKey) && this.ready && e.code === "KeyS") {e.preventDefault(); this.saveSession(e.shiftKey)} else if ((e.ctrlKey || e.metaKey) && this.ready && e.code === "KeyO") {e.preventDefault(); this.openPicker()}
             else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.repeat && this.ready && (e.code === "KeyM" || e.code === "KeyO") && this.scene.objects[0]) {e.preventDefault(); this.command = true; this.mark(); this.flip(this.scene.objects[0], e.code === "KeyM" ? "mute" : "solo"); this.touch()}
             else if ((e.ctrlKey || e.metaKey) && e.code === "KeyD" && this.tracksOpen) {e.preventDefault(); this.tracks.copy()} else if (e.ctrlKey || e.metaKey || e.altKey) {return}
@@ -948,7 +985,8 @@ class App {
     // the rack below the room: the chosen sound's strip, or the desk's buses and master
     rackNow() {
         const R = this.rack; if (!R) {return}
-        const pane = !$("pane").hidden, want = !pane || this.tracksOpen || this.waves?.on || this.xr?.session ? null : this.mode === "sound" && this.tab === "Strip" && this.selected ? "strip" : this.mode === "desk" ? "desk" : null
+        const ask = document.body.classList.contains("console") ? this.consoleRack : null
+        const pane = !$("pane").hidden, want = ask ? (ask === "strip" && !this.selected ? null : ask) : !pane || this.tracksOpen || this.waves?.on || this.xr?.session ? null : this.mode === "sound" && this.tab === "Strip" && this.selected ? "strip" : this.mode === "desk" ? "desk" : null
         const key = want + (want === "strip" ? this.selectedId : "")
         if (key !== R.want) {R.want = key; R.closed = false; R.mode = null}
         if (want === "strip" && R.for && R.for !== this.selected) {R.mode = null} if (want === "desk" && R.scene !== this.scene) {R.scene = this.scene; R.mode = null}
@@ -1010,7 +1048,7 @@ class App {
         $("vol").oninput = e => {if (this.sound.volume) {this.sound.volume.gain.value = Math.pow(e.target.value / 100, 2) * 2}}
         $("listen").replaceChildren(...Object.entries(LISTEN).map(([v, x]) => {const o = document.createElement("option"); o.value = v; o.textContent = x.name; return o})); $("listen").value = this.sound?.mode ?? "uhj"; $("listen").onchange = e => this.listen(e.target.value); $("uhjback").onclick = () => this.listen("uhj"); $("uhjoff").onclick = () => {this.uhjNote = false; this.drawUhj()}
         $("tools").replaceChildren(...["Move", "Turn", "Stretch"].map(v => {const b = document.createElement("button"); b.type = "button"; b.dataset.v = v; b.innerHTML = icon(v) + `<span>${v}</span>`; b.onclick = () => this.setTool(v); return b})); {const b = document.createElement("button"); b.type = "button"; b.id = "reset"; b.title = "0. Resets what the tool in hand does. Shift resets place, turn, size and motion together."; b.innerHTML = icon("Reset") + "<span>Reset</span>"; b.onclick = e => this.reset(e.shiftKey); $("tools").append(b)} this.setTool("Move")
-        put("rec", "Record", "Record"); put("tracksbtn", "Tracks", "Tracks"); put("steer", "Steer", "Steer"); put("guidebtn", "Guide", "Guide"); put("wavesbtn", "Waves", "Waves"); $("wavesbtn").onclick = () => this.showWaves(); $("wavepic").append(this.waves.canvas); this.bindSqueeze(); $("weavebtn").innerHTML = icon("Weave") + "<span>Weave</span>"; $("weavebtn").onclick = () => this.showWeave(); $("tapebtn").innerHTML = icon("Tape") + "<span>Tape</span>"; $("tapebtn").onclick = () => this.showTape(); $("grip").onclick = () => {const K = Object.keys(GRIPS), next = K[(K.indexOf(this.gripShown) + 1) % K.length]; this.scene.objects.forEach(o => {if (o.swarm) {o.swarm.grip = next}}); this.touch(true)}; $("apart").onclick = () => {this.mark(); const on = !(this.scene.apart !== false && this.scene.clear); this.scene.apart = this.scene.clear = on; this.paneStale = true; this.touch(true)}; $("dust").innerHTML = icon("Cloud") + "<span>Particles</span>"; $("dust").onclick = () => this.dust(); $("weaveback").onclick = () => {this.mark(); this.selected.fx.threads = null; this.touch(true)}; for (const [p, name] of [["pitch", "Low to high"], ["map", "Left to right"], ["press", "Squeeze"]]) {const b = document.createElement("button"); b.type = "button"; b.textContent = name; b.dataset.p = p; b.onclick = () => {this.waves.pane = p; this.drawWaves()}; $("wavetabs").append(b)} $("guidebtn").onclick = () => this.setGuide(); $("rec").onclick = () => this.arm(); $("tracksbtn").onclick = () => this.showTracks(); $("steer").onclick = () => this.setSteering(!this.steering); this.setSteering(innerWidth >= 760)
+        put("rec", "Record", "Record"); put("tracksbtn", "Tracks", "Tracks"); put("steer", "Steer", "Steer"); put("walkonly", "Walk", "Walk only"); $("walkonly").onclick = () => this.setWalkOnly(); put("guidebtn", "Guide", "Guide"); put("wavesbtn", "Waves", "Waves"); $("wavesbtn").onclick = () => this.showWaves(); $("wavepic").append(this.waves.canvas); this.bindSqueeze(); $("weavebtn").innerHTML = icon("Weave") + "<span>Weave</span>"; $("weavebtn").onclick = () => this.showWeave(); $("tapebtn").innerHTML = icon("Tape") + "<span>Tape</span>"; $("tapebtn").onclick = () => this.showTape(); $("grip").onclick = () => {const K = Object.keys(GRIPS), next = K[(K.indexOf(this.gripShown) + 1) % K.length]; this.scene.objects.forEach(o => {if (o.swarm) {o.swarm.grip = next}}); this.touch(true)}; $("apart").onclick = () => {this.mark(); const on = !(this.scene.apart !== false && this.scene.clear); this.scene.apart = this.scene.clear = on; this.paneStale = true; this.touch(true)}; $("dust").innerHTML = icon("Cloud") + "<span>Particles</span>"; $("dust").onclick = () => this.dust(); $("weaveback").onclick = () => {this.mark(); this.selected.fx.threads = null; this.touch(true)}; for (const [p, name] of [["pitch", "Low to high"], ["map", "Left to right"], ["press", "Squeeze"]]) {const b = document.createElement("button"); b.type = "button"; b.textContent = name; b.dataset.p = p; b.onclick = () => {this.waves.pane = p; this.drawWaves()}; $("wavetabs").append(b)} $("guidebtn").onclick = () => this.setGuide(); $("rec").onclick = () => this.arm(); $("tracksbtn").onclick = () => this.showTracks(); $("steer").onclick = () => this.setSteering(!this.steering); this.setSteering(innerWidth >= 760)
         for (const b of document.querySelectorAll("#pad button")) {const code = b.dataset.k; b.onpointerdown = e => {b.setPointerCapture(e.pointerId); this.walk.add(code)}; b.onpointerup = b.onpointercancel = () => this.walk.delete(code)}
         this.bindLanes()
         for (const b of document.querySelectorAll("#bar [data-m]")) {b.onclick = () => this.open(b.dataset.m)} $("pface").onclick = () => this.open(this.mode === "look" ? "sound" : "look", false); $("shut").onclick = () => this.open(this.mode)
@@ -1086,6 +1124,7 @@ class Headset {
     centre() {const {rig, camera} = this.app, head = V(); camera.getWorldPosition(head); const q = new T.Quaternion(); camera.getWorldQuaternion(q); const f = V(0, 0, -1).applyQuaternion(q), a = Math.atan2(-f.x, -f.z); rig.rotation.y -= a; rig.updateMatrixWorld(true); camera.getWorldPosition(head); rig.position.x -= head.x; rig.position.z -= head.z}
     press(h) {
         const app = this.app; if (h.airy && app.playing_.on) {return} let hit = app.pick(this.aim(h), true); if (hit?.item && hit.item !== app.selectedId && app.selected) {const p = app.picture.aim(h.caster.ray, 1.5); if (p && !app.picture.who(p)) {hit = null}}
+        if (hit?.deck || hit?.deckTab) {const r = app.deck.press(h, hit, this.tip(h)); if (r) {h.hold = r} this.buzz(h, .35); return}
         if (app.drawing && !hit?.slate && !hit?.board) {const f = app.floorAt(h.caster); if (f) {app.drawFrom(...f); h.hold = {draw: true}; this.buzz(h, .5); return}}
         if (hit?.board) {const K = app.tracks, now = performance.now(), x = hit.board.x * K.w, y = (1 - hit.board.y) * K.h; h.hold = {board: true}; if (now - (this.tapped ?? 0) < 350) {K.twice(x, y)} else {K.down(x, y)} this.tapped = now; this.buzz(h, .3)}
         else if (hit?.slate) {h.hold = {slate: true}; app.slate.press(hit.slate); this.buzz(h, .3)}
@@ -1102,6 +1141,7 @@ class Headset {
         const app = this.app; if (h.hold || h.airy && app.playing_.on) {return}
         if (app.tape.on) {const p = app.tape.group.worldToLocal(this.tip(h)); if (hit?.tape || Math.abs(p.z) < .16 && Math.abs(p.y) < .14 && Math.abs(p.x) < .8) {this.takeTape(h, hit?.tape ?? [p.x, p.y]); return}}
         if (hit?.slate || hit?.board) {const m = hit.board ? app.board : app.slate.mesh; h.hold = {carry: m}; h.ray.attach(m); return}
+        if (hit?.deck) {const other = this.hands[1 - h.i]; if (other.hold?.carry === app.deck.group) {h.hold = {deckSize: true}; app.deck.sizeStart(this.gap().length())} else {h.hold = {carry: app.deck.group}; h.ray.attach(app.deck.group)} this.buzz(h, .6); return}
         const other = this.hands[1 - h.i], id = hit?.item ?? (other.hold?.item ? other.hold.item.id : null); if (!id) {return}
         if (id !== app.selectedId) {app.mark(); app.select(id)} else {app.mark()}
         const it = app.item; app.hold(it); if (hit?.speck !== undefined && (it.swarm.grip ?? "whole") !== "whole") {h.hold = {held: true, specks: app.takeSpecks(it, hit, it.swarm.grip), arm: this.reach(h)}; this.buzz(h, .7); return} const m = new T.Matrix4().compose(V(...it.pos), new T.Quaternion(...it.rot), V(1, 1, 1)); h.ray.updateWorldMatrix(true, false)
@@ -1156,6 +1196,7 @@ class Headset {
     reach(h) {const p = V().setFromMatrixPosition(h.ray.matrixWorld), e = this.app.eye; return Math.hypot(p.x - e.x, (p.y - e.y + .25) * .6, p.z - e.z)}
     release(h) {
         const app = this.app, was = h.hold; h.hold = null; if (!was) {return}
+        if (was.deckSize) {app.deck.sizeEnd()} if (was.deckScrub) {app.scrubbing = false}
         if (was.draw) {app.drawEnd()} if (was.board) {app.tracks.up()} if (was.item || was.held) {app.letGo()} if (was.slate) {app.slate.release()} if (was.carry) {app.world.attach(was.carry)} if (was.pad) {app.squeeze.done(); app.touch(true)} if (was.trick) {app.tricks.done(); app.touch(true)} if (was.thread) {app.loom.done()} if (was.tape) {const r = app.tape.up(); if (r) {this.buzz(h, r === "glue" ? 1 : .4)}}
         if (was.item) {if (this.pair) {this.pair = null; const other = this.hands[1 - h.i]; if (other.hold?.item) {other.hold = null; this.grab(other, true, {item: was.item.id})}} else if (app.flight?.live) {app.endFlight()}}
     }
@@ -1171,6 +1212,8 @@ class Headset {
             const airy = app.playing_.on && !h.hold && app.playing_.see(h, dt); if (airy) {h.dot.visible = h.beam.visible = false; continue} h.beam.visible = true
             const hit = h.hold ? null : app.pick(caster, true), far = hit?.distance ?? 4
             h.beam.scale.z = h.hold?.item ? Math.min(30, distanceOf(h.hold.item)) : far; h.dot.visible = !!hit; if (hit) {h.dot.position.copy(hit.point); h.dot.scale.setScalar(Math.max(.6, far * .7))}
+            if (h.hold?.deckScrub) {app.deck.drag(h, this.tip(h))} else {app.deck.wave(h, dt)} if (h.hold?.deckSize) {app.deck.sizeTo(this.gap().length())}
+            if (hit?.deck && stick) {app.deck.stick(ax, ay, dt)}
             if (hit?.board && stick) {const K = app.tracks; if (Math.abs(ay) > Math.abs(ax)) {K.zoom(Math.exp(-ay * dt * 1.6), hit.board.x * K.w)} else {K.wheel(0, 0, ax * 900 * dt, 0)}}
             if (hit?.thread !== undefined) {app.loom.over = hit.thread} if (h.hold?.pad) {const s = caster.intersectObject(app.pad, false)[0]; if (s) {app.squeeze.pull(app.gripPad(s.uv))}}
             if (hit?.tape) {app.tape.over = hit.tape; if (stick) {if (Math.abs(ay) > Math.abs(ax)) {app.tape.zoom(Math.exp(-ay * dt * 1.8), hit.tape[0])} else {app.tape.goal = null; app.tape.left = clamp(app.tape.left + ax * dt * app.tape.span * .8, 0, app.seconds)}}}
@@ -1194,7 +1237,7 @@ class Headset {
                     app.setControl(c, clamp(h.hold.start - turn / (Math.PI * 1.5) + (h.ray.position.y - h.hold.y) * 1.2))
                 } else {app.setControl(c, clamp(h.hold.start + (h.ray.position.y - h.hold.y) * 2.6))} app.touch()
             } else if (h.hold?.item && !this.pair) {this.carry(h, dt, ax, ay, stick)}
-            else if (!h.hold && !hit?.slate && !hit?.board && stick) {
+            else if (!h.hold && !hit?.slate && !hit?.board && !hit?.deck && stick) {
                 if (h.source.handedness === "left") {const q = new T.Quaternion(); app.camera.getWorldQuaternion(q); const f = V(0, 0, -1).applyQuaternion(q); f.y = 0; f.normalize(); const r = V(-f.z, 0, f.x); app.rig.position.addScaledVector(f, -ay * dt * 2.4).addScaledVector(r, ax * dt * 2.4)}
                 else if (Math.abs(ax) > .6) {if (!h.snapped) {h.snapped = true; const head = app.eye.clone(), a = -Math.sign(ax) * Math.PI / 6; app.rig.position.sub(head).applyAxisAngle(V(0, 1, 0), a).add(head); app.rig.rotation.y += a}}
             }
@@ -1226,7 +1269,7 @@ export const start = async workletCode => {
         console.error(error); $("enter").textContent = "The studio cannot be drawn here"
         $("entersay").textContent = "This browser is not giving the page any 3D graphics. Turn on hardware acceleration in its settings, or try another browser."; globalThis.roomToneReady = true; return
     }
-    app.xr = new Headset(app); app.bindPointer(); app.bindPage(); app.tips = installTips(app); app.tapeBar = installTapeBar(app); app.rack = new Rack(app); app.consoleOnly = installConsoleOnly(app)
+    app.xr = new Headset(app); app.bindPointer(); app.bindPage(); app.tips = installTips(app); app.tapeBar = installTapeBar(app); app.rack = new Rack(app); app.consoleOnly = installConsoleOnly(app); app.deck = installDeck(app)
     const enter = $("enter"); enter.onclick = () => app.begin().catch(() => {}); $("retry").onclick = () => app.begin().catch(() => {}); enter.textContent = "Enter the studio"; enter.disabled = false; globalThis.roomToneReady = true; globalThis.roomTonePictures = pictures
     // The headset is asked about only now, and nobody waits for the answer.
     const offer = async (kind, id, words) => {
