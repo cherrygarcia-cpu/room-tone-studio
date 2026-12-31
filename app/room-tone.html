@@ -110,170 +110,44 @@ CanvasRenderingContext2D.prototype.roundRect ??= function (x, y, w, h, r) {r = M
       return (s2 - 1) / 2147483646;
     };
   })();
-  var hair = () => {
-    let out = "";
-    const tones = ["#2b1a0f", "#3a2414", "#4a2f1a", "#5c3a1f", "#24160c", "#6b4424", "#7a4e2a"];
-    const C3 = [300, 440], line = (pts, w, c, o) => {
-      let d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
-      for (let k = 1; k < pts.length - 1; k++) {
-        const m = [(pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2];
-        d += ` Q${pts[k][0].toFixed(1)} ${pts[k][1].toFixed(1)} ${m[0].toFixed(1)} ${m[1].toFixed(1)}`;
-      }
-      const L3 = pts[pts.length - 1];
-      d += ` L${L3[0].toFixed(1)} ${L3[1].toFixed(1)}`;
-      out += `<path d="${d}" stroke="${c}" stroke-width="${w.toFixed(2)}" opacity="${o.toFixed(2)}"/>`;
-    };
-    const at2 = (phi, R4) => [C3[0] + R4 * Math.sin(phi), C3[1] - R4 * Math.cos(phi) * 1.04];
-    for (let i = 0; i < 300; i++) {
-      const part = -0.32 + (rnd() - 0.5) * 0.08, end2 = (rnd() * 2 - 1) * 2.05, R0 = 128 + rnd() * 8, R1 = 136 + rnd() * 16, n = 9, pts = [];
-      for (let k = 0; k <= n; k++) {
-        const u = k / n, phi = part + (end2 - part) * u;
-        pts.push(at2(phi, R0 + (R1 - R0) * u + Math.sin(u * 9 + i) * 1.5));
-      }
-      if (Math.abs(end2) > 1.35) {
-        const last = pts[pts.length - 1], side3 = Math.sign(end2), drop = 60 + rnd() * 120;
-        pts.push([last[0] + side3 * (6 + rnd() * 10), last[1] + drop * 0.5], [last[0] + side3 * (2 + rnd() * 18) + (rnd() - 0.5) * 10, last[1] + drop]);
-      }
-      line(pts, 1.6 + rnd() * 3, tones[rnd() * tones.length | 0], 0.6 + rnd() * 0.4);
-    }
-    for (let i = 0; i < 46; i++) {
-      const x0 = 262 + rnd() * 24, y0 = 312 + rnd() * 6, x1 = 214 + rnd() * 120, y1 = 334 + rnd() * 30, pts = [[x0, y0], [(x0 + x1) / 2 - 10, y0 + 4 + rnd() * 6], [x1, y1]];
-      line(pts, 1.4 + rnd() * 2.2, tones[rnd() * tones.length | 0], 0.7 + rnd() * 0.3);
-    }
-    for (let i = 0; i < 36; i++) {
-      const phi = (rnd() * 2 - 1) * 1.6, a = at2(phi, 140), b = at2(phi + (rnd() - 0.5) * 0.5, 156 + rnd() * 26);
-      line([a, [(a[0] + b[0]) / 2 + (rnd() - 0.5) * 20, (a[1] + b[1]) / 2], b], 0.8, "#b07e4e", 0.3 + rnd() * 0.3);
-    }
-    return out;
-  };
-  var brow = (cx, flip) => {
-    const a = cx - 38 * flip, b = cx + 38 * flip;
-    let out = `<path d="M${a} ${388 - (flip > 0 ? 0 : 6)} Q${cx} ${356} ${b} ${388 - (flip > 0 ? 6 : 0)} Q${cx} ${370} ${a} ${388 - (flip > 0 ? 0 : 6)} Z" fill="#3a2414" opacity=".55" filter="url(#dfsoft)"/>`;
-    for (let i = 0; i < 110; i++) {
-      const u = rnd(), x = cx + (u - 0.5) * 76 * flip, arch = 384 - Math.sin(u * Math.PI) * 18 - (flip > 0 ? u : 1 - u) * 6, y = arch + (rnd() - 0.5) * 6;
-      out += `<path d="M${x.toFixed(1)} ${(y + 4).toFixed(1)} l${(7 * flip + (rnd() - 0.5) * 3).toFixed(1)} ${(-5 - rnd() * 3).toFixed(1)}" stroke="${rnd() > 0.3 ? "#2a190e" : "#4b301b"}" stroke-width="${(1.3 + rnd() * 1.5).toFixed(2)}" stroke-linecap="round"/>`;
-    }
-    return out;
-  };
-  var lashes = (cx, cy, rx) => {
-    let out = "";
-    for (let i = 0; i < 18; i++) {
-      const u = i / 17, x = cx - rx + u * rx * 2, y = cy - Math.sin(u * Math.PI) * 21 - 1;
-      out += `<path d="M${x.toFixed(1)} ${y.toFixed(1)} l${((u - 0.5) * 6).toFixed(1)} -6" stroke="#1d120a" stroke-width="1.3" stroke-linecap="round"/>`;
-    }
-    return out;
-  };
-  var eye = (id, cx) => `
-<g>
-  <path d="M${cx - 38} 448 Q${cx} 428 ${cx + 38} 446" fill="none" stroke="#7a4a33" stroke-width="2" opacity=".5"/>
-  <ellipse cx="${cx}" cy="458" rx="40" ry="14" fill="#6b3a26" opacity=".18"/>
-  <path id="${id}white" d="M${cx - 33} 446 Q${cx} 420 ${cx + 33} 444 Q${cx} 470 ${cx - 33} 446 Z" fill="url(#dfsclera)"/>
-  <clipPath id="${id}clip"><path d="M${cx - 33} 446 Q${cx} 420 ${cx + 33} 444 Q${cx} 470 ${cx - 33} 446 Z"/></clipPath>
-  <g clip-path="url(#${id}clip)">
-    <path d="M${cx - 30} 449 q9 -3 15 1 M${cx + 18} 450 q6 -4 12 -2 M${cx - 26} 442 q6 2 10 0" stroke="#c9605a" stroke-width=".9" fill="none" opacity=".55"/>
-    <g id="${id}iris"><circle cx="${cx}" cy="445" r="13.5" fill="url(#dfiris)"/><circle cx="${cx}" cy="445" r="13.5" fill="none" stroke="#1d2a2a" stroke-width="2"/>
-      <circle cx="${cx}" cy="445" r="5.6" fill="#070707"/><circle cx="${cx - 4}" cy="440" r="3" fill="#fff" opacity=".95"/><circle cx="${cx + 4}" cy="449" r="1.3" fill="#fff" opacity=".6"/></g>
-    <path d="M${cx - 33} 446 Q${cx} 420 ${cx + 33} 444" fill="none" stroke="#3a1e12" stroke-width="6" opacity=".35"/>
-  </g>
-  <path d="M${cx - 34} 446 Q${cx} 419 ${cx + 34} 444" fill="none" stroke="#2a160c" stroke-width="2.6" stroke-linecap="round"/>
-  <path d="M${cx - 31} 448 Q${cx} 469 ${cx + 31} 446" fill="none" stroke="#8a4f3a" stroke-width="1.4" opacity=".8"/>
-  <path d="M${cx - 28} 451 Q${cx} 470 ${cx + 28} 450" fill="none" stroke="#f6d2c0" stroke-width="1.2" opacity=".5"/>
-  ${lashes(cx, 446, 33)}
-</g>`;
-  var ear = (id, flip) => `<g id="${id}"><path class="rim" fill="url(#dfear)" stroke="#7d4630" stroke-width="2.4"/><path class="cup" fill="#a95b44" opacity=".75"/><path class="fold" fill="none" stroke="#7d4630" stroke-width="1.6" opacity=".7"/></g>`;
-  var SVG = `<svg id="doorface" viewBox="0 0 600 760" xmlns="${NS}" role="img" aria-label="A startled listener, eyes wide, following a glowing sphere of sound that floats above his head and lifts his ears on two strings">
+  var ear = (id, flip) => `<g id="${id}"><path class="rim" fill="url(#dfear)" stroke="#8a5236" stroke-width="2.5"/><path class="cup" fill="#b8664c" opacity=".7"/><path class="fold" fill="none" stroke="#8a5236" stroke-width="1.4" opacity=".5"/></g>`;
+  var SVG = `<svg id="doorface" viewBox="0 0 600 720" xmlns="${NS}" role="img" aria-label="A listener, mouth open, his ears pulled straight up on two strings by a glowing sphere of sound that floats above his head, his eyes following it">
 <defs>
-  <radialGradient id="dfskin" cx="46%" cy="36%" r="72%"><stop offset="0" stop-color="#f3c7a2"/><stop offset=".45" stop-color="#dfa47c"/><stop offset=".8" stop-color="#c0805a"/><stop offset="1" stop-color="#93573a"/></radialGradient>
-  <radialGradient id="dfshade" cx="50%" cy="42%" r="62%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#3a1608" stop-opacity=".55"/></radialGradient>
-  <linearGradient id="dfear" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#c98a64"/><stop offset=".6" stop-color="#e2a27e"/><stop offset="1" stop-color="#ec9e86"/></linearGradient>
-  <radialGradient id="dfsclera" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#fffdf7"/><stop offset=".75" stop-color="#f1e6d8"/><stop offset="1" stop-color="#cdb5a2"/></radialGradient>
-  <radialGradient id="dfiris" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#c9a457"/><stop offset=".35" stop-color="#7f8a5e"/><stop offset=".8" stop-color="#4a6a72"/><stop offset="1" stop-color="#243a40"/></radialGradient>
-  <radialGradient id="dforb" cx="38%" cy="32%" r="68%"><stop offset="0" stop-color="#fffbe6"/><stop offset=".3" stop-color="#ffd84d" stop-opacity=".92"/><stop offset=".75" stop-color="#ff8f2e" stop-opacity=".45"/><stop offset="1" stop-color="#ff7a1a" stop-opacity=".15"/></radialGradient>
-  <radialGradient id="dfglow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffd23c" stop-opacity=".5"/><stop offset="1" stop-color="#ffd23c" stop-opacity="0"/></radialGradient>
-  <radialGradient id="dfwarm" cx="50%" cy="20%" r="80%"><stop offset="0" stop-color="#ffcf6a" stop-opacity=".22"/><stop offset="1" stop-color="#ffcf6a" stop-opacity="0"/></radialGradient>
-  <linearGradient id="dfshirt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9b896"/><stop offset="1" stop-color="#7d6e55"/></linearGradient>
-  <filter id="dfpores" x="0" y="0" width="100%" height="100%">
-    <feTurbulence type="fractalNoise" baseFrequency="1.25" numOctaves="2" seed="4" result="fine"/>
-    <feDiffuseLighting in="fine" surfaceScale="1.4" lighting-color="#fff2e6" result="lit"><feDistantLight azimuth="230" elevation="58"/></feDiffuseLighting>
-    <feTurbulence type="fractalNoise" baseFrequency=".022" numOctaves="3" seed="9" result="blot"/>
-    <feColorMatrix in="blot" type="matrix" values="0 0 0 0 .75  0 0 0 0 .25  0 0 0 0 .2  1.2 0 0 0 -.45" result="red"/>
-    <feBlend in="SourceGraphic" in2="lit" mode="multiply" result="pored"/>
-    <feComposite in="red" in2="SourceGraphic" operator="in" result="redin"/>
-    <feBlend in="redin" in2="pored" mode="multiply" result="skin"/>
-    <feComposite in="skin" in2="SourceGraphic" operator="in"/>
-  </filter>
-  <filter id="dfstubble" x="0" y="0" width="100%" height="100%">
-    <feTurbulence type="fractalNoise" baseFrequency="2.2" numOctaves="1" seed="2" result="n"/>
-    <feColorMatrix in="n" type="matrix" values="0 0 0 0 .16  0 0 0 0 .1  0 0 0 0 .06  0 0 0 9 -4.6"/>
-  </filter>
-  <filter id="dfweave"><feTurbulence type="turbulence" baseFrequency=".9 .12" numOctaves="2" seed="5" result="w"/><feColorMatrix in="w" type="saturate" values="0" result="g"/><feBlend in="SourceGraphic" in2="g" mode="multiply"/><feComposite in2="SourceGraphic" operator="in"/></filter>
-  <filter id="dfsoft"><feGaussianBlur stdDeviation="3"/></filter>
-  <clipPath id="dfface"><path d="M300 312 C384 312 424 372 424 446 C424 508 410 552 384 588 C360 620 330 638 300 638 C270 638 240 620 216 588 C190 552 176 508 176 446 C176 372 216 312 300 312 Z"/></clipPath>
-  <filter id="dfmaskblur"><feGaussianBlur stdDeviation="7"/></filter>
-  <mask id="dfbeard"><rect width="600" height="760" fill="#000"/><g filter="url(#dfmaskblur)">
-    <path d="M190 520 C200 600 250 640 300 640 C350 640 400 600 410 520 C396 560 372 588 348 596 C336 560 318 548 300 548 C282 548 264 560 252 596 C228 588 204 560 190 520 Z" fill="#fff"/>
-    <path d="M262 528 C280 518 320 518 338 528 C330 536 318 538 300 536 C282 538 270 536 262 528 Z" fill="#fff"/>
-    </g></mask>
-  <linearGradient id="dfbeardfade" x1="0" y1="0" x2="0" y2="1"><stop offset=".6" stop-color="#000" stop-opacity=".4"/><stop offset=".8" stop-color="#000" stop-opacity="0"/></linearGradient>
+<radialGradient id="dfskin" cx="45%" cy="38%" r="70%"><stop offset="0" stop-color="#f0c39c"/><stop offset=".65" stop-color="#d4996f"/><stop offset="1" stop-color="#a8694a"/></radialGradient>
+<linearGradient id="dfear" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#d4996f"/><stop offset="1" stop-color="#e9a07e"/></linearGradient>
+<radialGradient id="dforb" cx="40%" cy="35%" r="65%"><stop offset="0" stop-color="#fff8d8"/><stop offset=".35" stop-color="#ffd23c" stop-opacity=".85"/><stop offset=".8" stop-color="#ff8a2a" stop-opacity=".35"/><stop offset="1" stop-color="#ff8a2a" stop-opacity=".1"/></radialGradient>
+<radialGradient id="dfglow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffd23c" stop-opacity=".45"/><stop offset="1" stop-color="#ffd23c" stop-opacity="0"/></radialGradient>
+<radialGradient id="dfmouth" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#5a1616"/><stop offset="1" stop-color="#1c0606"/></radialGradient>
+<clipPath id="dfeyeL"><ellipse cx="244" cy="418" rx="31" ry="17"/></clipPath>
+<clipPath id="dfeyeR"><ellipse cx="356" cy="418" rx="31" ry="17"/></clipPath>
 </defs>
-<g id="dfstrings" stroke="#e6dcc4" stroke-width="1.6" opacity=".8" fill="none"><path id="dfsl"/><path id="dfsr"/></g>
-<\!-- shoulders, rough linen shirt, neck -->
-<path d="M36 760 C56 664 166 622 244 612 L356 612 C434 622 544 664 564 760 Z" fill="url(#dfshirt)" filter="url(#dfweave)"/>
-<path d="M244 612 L284 690 L300 660 L316 690 L356 612" fill="#9b8a6c" stroke="#5e5140" stroke-width="2"/>
-<path d="M252 560 L250 626 Q300 664 350 626 L348 560 Z" fill="#b97a55"/>
-<path d="M252 600 Q300 640 348 600 L348 580 Q300 616 252 580 Z" fill="#7d4a30" opacity=".45"/>
-<path d="M290 676 q10 30 4 60" stroke="#2a1a10" stroke-width="2" fill="none" opacity=".7"/>
-<\!-- the back of the hair, then the ears -->
-<path d="M164 430 C156 330 220 290 300 290 C380 290 444 330 436 430 C446 500 456 560 444 610 C424 590 414 540 410 480 L190 480 C186 540 176 590 156 610 C144 560 154 500 164 430 Z" fill="#24160c"/>
-<\!-- the face -->
-<g clip-path="url(#dfface)">
-  <rect x="170" y="300" width="260" height="345" fill="url(#dfskin)" filter="url(#dfpores)"/>
-  <rect x="170" y="300" width="260" height="345" fill="url(#dfshade)"/>
-  <rect x="170" y="300" width="260" height="345" fill="#2a1a10" filter="url(#dfstubble)" mask="url(#dfbeard)"/>
-  <\!-- forehead creases, lifted with the brows -->
-  <g fill="none" stroke-linecap="round">
-    <path d="M232 352 Q266 340 300 346 Q334 340 368 352" stroke="#8a4f34" stroke-width="2.4" opacity=".55"/><path d="M232 355 Q266 343 300 349 Q334 343 368 355" stroke="#ffe0c4" stroke-width="1.4" opacity=".35"/>
-    <path d="M222 368 Q262 354 300 362 Q338 354 378 368" stroke="#8a4f34" stroke-width="2.6" opacity=".6"/><path d="M222 371 Q262 357 300 365 Q338 357 378 371" stroke="#ffe0c4" stroke-width="1.4" opacity=".35"/>
-    <path d="M238 383 Q270 374 300 380 Q330 374 362 383" stroke="#8a4f34" stroke-width="2" opacity=".45"/>
-    <path d="M292 398 q8 -8 16 0" stroke="#8a4f34" stroke-width="1.6" opacity=".45"/>
-  </g>
-  <\!-- cheekbones and the hollows under them -->
-  <ellipse cx="226" cy="500" rx="30" ry="18" fill="#e07c64" opacity=".25" filter="url(#dfsoft)"/><ellipse cx="374" cy="500" rx="30" ry="18" fill="#e07c64" opacity=".25" filter="url(#dfsoft)"/>
-  <path d="M196 520 Q214 560 240 580" stroke="#7a3f28" stroke-width="10" opacity=".14" fill="none" filter="url(#dfsoft)"/><path d="M404 520 Q386 560 360 580" stroke="#7a3f28" stroke-width="10" opacity=".14" fill="none" filter="url(#dfsoft)"/>
-  <\!-- the nose: a lit bridge, a round tip, nostrils pulled wide -->
-  <path d="M292 430 C290 470 282 494 278 508" stroke="#8a4f34" stroke-width="3" fill="none" opacity=".45"/>
-  <path d="M304 428 C306 466 312 490 316 500" stroke="#ffe2c8" stroke-width="5" fill="none" opacity=".4" filter="url(#dfsoft)"/>
-  <ellipse cx="300" cy="508" rx="20" ry="15" fill="#e59c78" opacity=".55"/><ellipse cx="303" cy="502" rx="7" ry="5" fill="#fff0de" opacity=".55"/>
-  <path d="M272 512 C266 500 272 492 282 498 M328 512 C334 500 328 492 318 498" stroke="#7d4630" stroke-width="2.4" fill="none"/>
-  <ellipse cx="286" cy="517" rx="7" ry="3.5" fill="#3c1a10"/><ellipse cx="314" cy="517" rx="7" ry="3.5" fill="#3c1a10"/>
-  <\!-- the folds from the nose to the mouth, deep with the grimace -->
-  <path d="M268 506 C252 530 250 552 256 572" stroke="#7d4630" stroke-width="3" fill="none" opacity=".55"/><path d="M332 506 C348 530 350 552 344 572" stroke="#7d4630" stroke-width="3" fill="none" opacity=".55"/>
-  <\!-- the mouth: lips drawn back over clenched, parted teeth -->
-  <path d="M256 566 C272 548 290 546 300 550 C310 546 328 548 344 566 C330 590 314 598 300 598 C286 598 270 590 256 566 Z" fill="#5a2018"/>
-  <path d="M262 565 C278 556 322 556 338 565 L336 574 C320 568 280 568 264 574 Z" fill="#f2eadb"/>
-  <path d="M276 558 v14 M288 556 v15 M300 555 v15 M312 556 v15 M324 558 v14" stroke="#b9ab94" stroke-width="1.2"/>
-  <path d="M268 584 C282 590 318 590 332 584 L328 578 C316 582 284 582 272 578 Z" fill="#e6dccb"/>
-  <path d="M256 566 C272 548 290 546 300 550 C310 546 328 548 344 566 C326 554 274 554 256 566 Z" fill="#b5654f"/>
-  <path d="M260 572 C276 600 324 600 340 572 C326 606 274 606 260 572 Z" fill="#b5654f"/>
-  <path d="M282 594 Q300 600 318 594" stroke="#f0b49a" stroke-width="2" fill="none" opacity=".6"/>
-  <path d="M286 530 q14 6 28 0" stroke="#8a4f34" stroke-width="1.6" fill="none" opacity=".5"/>
-  <\!-- brows and eyes -->
-  ${brow(250, -1)}${brow(350, 1)}
-  ${eye("dfel", 252)}${eye("dfer", 348)}
-</g>
-<path d="M300 312 C384 312 424 372 424 446 C424 508 410 552 384 588 C360 620 330 638 300 638 C270 638 240 620 216 588 C190 552 176 508 176 446 C176 372 216 312 300 312 Z" fill="none" stroke="#6e3c27" stroke-width="2"/>
-<\!-- the hair over all, strand by strand -->
-<g fill="none" stroke-linecap="round">${hair()}</g>
-<\!-- the ears, poking out through the hair -->
+<g id="dfstrings" stroke="#cfc6b0" stroke-width="2" opacity=".75" fill="none"><path id="dfsl"/><path id="dfsr"/></g>
+<path d="M40 720 C60 628 168 592 246 582 L354 582 C432 592 540 628 560 720 Z" fill="#2c3a42"/>
+<path d="M246 582 L300 642 L354 582" fill="none" stroke="#1b252b" stroke-width="6"/>
+<path d="M252 540 L252 600 Q300 630 348 600 L348 540 Z" fill="#b97a55"/>
 ${ear("dfearl", 1)}${ear("dfearr", -1)}
-<\!-- the sphere -->
+<g id="dfclips" fill="#c8a24a" stroke="#5b4416" stroke-width="2"><rect id="dfcl" x="-9" y="-13" width="18" height="26" rx="3"/><rect id="dfcr" x="-9" y="-13" width="18" height="26" rx="3"/></g>
+<ellipse cx="300" cy="432" rx="128" ry="160" fill="url(#dfskin)" stroke="#8a5236" stroke-width="2.5"/>
+<path d="M174 392 C164 286 226 262 300 262 C374 262 436 286 426 392 C410 328 372 304 300 304 C228 304 190 328 174 392 Z" fill="#2a1a10"/>
+<path id="dfbl" d="M206 384 Q240 360 276 378" fill="none" stroke="#2a1a10" stroke-width="7" stroke-linecap="round"/>
+<path id="dfbr" d="M324 378 Q360 360 394 384" fill="none" stroke="#2a1a10" stroke-width="7" stroke-linecap="round"/>
+<ellipse cx="244" cy="418" rx="31" ry="17" fill="#fbf6ea" stroke="#5a3424" stroke-width="2.5"/>
+<g clip-path="url(#dfeyeL)"><g id="dfeliris"><circle cx="244" cy="418" r="15" fill="#4b6d7a"/><circle cx="244" cy="418" r="7" fill="#111"/><circle cx="240" cy="414" r="2.6" fill="#fff" opacity=".9"/></g><path d="M220 426 q8-4 14 0 M262 428 q6-5 12-1" stroke="#d98a80" stroke-width="1.2" fill="none"/></g>
+<ellipse cx="356" cy="418" rx="31" ry="17" fill="#fbf6ea" stroke="#5a3424" stroke-width="2.5"/>
+<g clip-path="url(#dfeyeR)"><g id="dferiris"><circle cx="356" cy="418" r="15" fill="#4b6d7a"/><circle cx="356" cy="418" r="7" fill="#111"/><circle cx="352" cy="414" r="2.6" fill="#fff" opacity=".9"/></g><path d="M332 428 q8-4 14 0 M372 426 q6-5 12-1" stroke="#d98a80" stroke-width="1.2" fill="none"/></g>
+<path d="M212 412 Q244 396 276 412" fill="none" stroke="#5a3424" stroke-width="3.5"/><path d="M324 412 Q356 396 388 412" fill="none" stroke="#5a3424" stroke-width="3.5"/>
+<path d="M300 424 C296 452 288 474 284 486 C292 494 308 494 316 486" fill="none" stroke="#8a5236" stroke-width="3" stroke-linecap="round"/>
+<ellipse cx="222" cy="478" rx="22" ry="12" fill="#e0806a" opacity=".35"/><ellipse cx="378" cy="478" rx="22" ry="12" fill="#e0806a" opacity=".35"/>
+<ellipse cx="300" cy="540" rx="34" ry="42" fill="url(#dfmouth)" stroke="#6a2a1c" stroke-width="3"/>
+<path d="M272 516 Q300 506 328 516 L326 524 Q300 516 274 524 Z" fill="#f6efe0"/>
+<ellipse cx="300" cy="566" rx="20" ry="11" fill="#b8434a"/>
 <g id="dfsphere">
-  <circle r="140" fill="url(#dfglow)"/>
+  <circle r="120" fill="url(#dfglow)"/>
   <g fill="none" stroke="#ffd23c" stroke-width="2"><circle id="dfring1" r="70"/><circle id="dfring2" r="70"/></g>
   <circle r="58" fill="url(#dforb)" stroke="#fff3c4" stroke-width="2"/>
-  <g fill="none" stroke="#7a3d10" stroke-width="1.3" opacity=".6"><ellipse rx="58" ry="17"/><ellipse cy="-21" rx="50" ry="13"/><ellipse cy="21" rx="50" ry="13"/><ellipse id="dfm1" rx="40" ry="58"/><ellipse id="dfm2" rx="20" ry="58"/><ellipse id="dfm3" rx="5" ry="58"/></g>
-  <g fill="#fff8e0" opacity=".32"><ellipse cx="-22" rx="20" ry="11"/><ellipse cx="22" rx="20" ry="11"/><ellipse cy="-22" rx="10" ry="18"/><ellipse cy="22" rx="10" ry="18"/></g>
-  <ellipse cx="-18" cy="-24" rx="15" ry="8" fill="#fff" opacity=".6" transform="rotate(-30 -18 -24)"/>
+  <g fill="none" stroke="#7a3d10" stroke-width="1.4" opacity=".55"><ellipse rx="58" ry="18"/><ellipse cy="-20" rx="51" ry="14"/><ellipse cy="20" rx="51" ry="14"/><ellipse id="dfm1" rx="40" ry="58"/><ellipse id="dfm2" rx="20" ry="58"/><ellipse id="dfm3" rx="5" ry="58"/></g>
+  <g fill="#fff8e0" opacity=".35"><ellipse cx="-22" rx="20" ry="11"/><ellipse cx="22" rx="20" ry="11"/><ellipse cy="-22" rx="10" ry="18"/><ellipse cy="22" rx="10" ry="18"/></g>
+  <ellipse cx="-18" cy="-24" rx="15" ry="8" fill="#fff" opacity=".55" transform="rotate(-30 -18 -24)"/>
   <g id="dfmotes" fill="#fff2b0"></g>
 </g>
 </svg>`;
@@ -297,8 +171,8 @@ ${ear("dfearl", 1)}${ear("dfearr", -1)}
       c.setAttribute("r", (1 + rnd() * 1.8).toFixed(1));
       motes.append(c);
     }
-    const ears = [{ g: $4("dfearl"), base: [176, 490], root: [178, 418], side: -1 }, { g: $4("dfearr"), base: [424, 490], root: [422, 418], side: 1 }];
-    const strings2 = [$4("dfsl"), $4("dfsr")], irises = [{ g: $4("dfeliris"), c: [252, 445] }, { g: $4("dferiris"), c: [348, 445] }];
+    const ears = [{ g: $4("dfearl"), base: [182, 470], root: [186, 412], side: -1 }, { g: $4("dfearr"), base: [418, 470], root: [414, 412], side: 1 }];
+    const strings2 = [$4("dfsl"), $4("dfsr")], irises = [{ g: $4("dfeliris"), c: [244, 418] }, { g: $4("dferiris"), c: [356, 418] }], clips = [$4("dfcl"), $4("dfcr")];
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let look = [0, 0];
     const frame = (now) => {
@@ -306,7 +180,7 @@ ${ear("dfearl", 1)}${ear("dfearr", -1)}
         return;
       }
       const t = still ? 2 : now / 1e3;
-      const x = 300 + Math.sin(t * 0.42) * 128 + Math.sin(t * 1.1) * 18, y = 150 + Math.sin(t * 0.73 + 1) * 46 + Math.cos(t * 0.31) * 14;
+      const x = 300 + Math.sin(t * 0.42) * 96 + Math.sin(t * 1.1) * 14, y = 140 + Math.sin(t * 0.73 + 1) * 40 + Math.cos(t * 0.31) * 12;
       sphere.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
       const ph2 = t * 0.9;
       m.forEach((e, i) => e.setAttribute("rx", (Math.abs(Math.cos(ph2 + i * Math.PI / 3)) * 58).toFixed(1)));
@@ -322,8 +196,9 @@ ${ear("dfearl", 1)}${ear("dfearr", -1)}
         c.setAttribute("opacity", (0.35 + 0.5 * Math.abs(Math.sin(a * 1.7))).toFixed(2));
       });
       ears.forEach((E, i) => {
-        const [bx, by] = E.base, [rx, ry] = E.root, hx = x + E.side * 34, hy = y + 44, dx = hx - bx, dy = hy - by, len = Math.hypot(dx, dy), reach = Math.min(len - 26, Math.max(120, len * 0.78)), ux = dx / len, uy = dy / len;
-        const tx = bx + ux * reach, ty = by + uy * reach, nx = -uy * E.side, ny = ux * E.side, w = 52;
+        const [bx, by] = E.base, [rx, ry] = E.root;
+        const tx = bx + E.side * 62 + (x - 300) * 0.32, ty = Math.max(130, Math.min(262, y + 66 + Math.abs(x - 300) * 0.1)), hx = x + E.side * 40, hy = y + 30;
+        const dx = tx - bx, dy = ty - by, reach = Math.hypot(dx, dy), ux = dx / reach, uy = dy / reach, nx = -uy * E.side, ny = ux * E.side, w = 40;
         const rim = `M${bx} ${by} C${bx + nx * w + ux * 40} ${by + ny * w + uy * 40} ${tx + nx * 30 - ux * 70} ${ty + ny * 30 - uy * 70} ${tx} ${ty} C${tx - nx * 10 - ux * 60} ${ty - ny * 10 - uy * 60} ${rx - nx * 8 + ux * 30} ${ry - ny * 8 + uy * 30} ${rx} ${ry} Z`;
         const cx = bx + ux * reach * 0.5 + nx * 14, cy = by + uy * reach * 0.5 + ny * 14;
         const cup = `M${bx + nx * 4 + ux * 20} ${by + ny * 4 + uy * 20} C${bx + nx * 32 + ux * 60} ${by + ny * 32 + uy * 60} ${tx + nx * 16 - ux * 50} ${ty + ny * 16 - uy * 50} ${tx - ux * 14} ${ty - uy * 14} C${cx - nx * 4} ${cy - ny * 4} ${rx + ux * 30} ${ry + uy * 30} ${bx + nx * 4 + ux * 20} ${by + ny * 4 + uy * 20} Z`;
@@ -333,6 +208,7 @@ ${ear("dfearl", 1)}${ear("dfearr", -1)}
         c1.setAttribute("d", cup);
         f1.setAttribute("d", fold);
         strings2[i].setAttribute("d", `M${tx.toFixed(1)} ${ty.toFixed(1)} L${hx.toFixed(1)} ${hy.toFixed(1)}`);
+        clips[i].setAttribute("transform", `translate(${tx.toFixed(1)} ${ty.toFixed(1)}) rotate(${(Math.atan2(hy - ty, hx - tx) * 180 / Math.PI + 90).toFixed(1)})`);
       });
       const want = irises.map(({ c }) => {
         const dx = x - c[0], dy = y - c[1], d = Math.hypot(dx, dy);
@@ -340,7 +216,7 @@ ${ear("dfearl", 1)}${ear("dfearr", -1)}
       });
       look = look.map((v, i) => v + ((want[0][i] + want[1][i]) / 2 - v) * 0.12);
       irises.forEach(({ g, c }, k) => {
-        const own2 = want[k], ox = (look[0] * 0.7 + own2[0] * 0.3) * 15, oy = Math.max(-10, (look[1] * 0.7 + own2[1] * 0.3) * 11);
+        const own2 = want[k], ox = (look[0] * 0.7 + own2[0] * 0.3) * 15, oy = Math.max(-14, (look[1] * 0.7 + own2[1] * 0.3) * 15);
         g.setAttribute("transform", `translate(${ox.toFixed(1)} ${oy.toFixed(1)})`);
       });
       if (!still) {
@@ -5437,9 +5313,9 @@ ${ear("dfearl", 1)}${ear("dfearr", -1)}
      * @param {Vector3} up - The up vector.
      * @return {Matrix4} A reference to this matrix.
      */
-    lookAt(eye2, target, up) {
+    lookAt(eye, target, up) {
       const te = this.elements;
-      _z.subVectors(eye2, target);
+      _z.subVectors(eye, target);
       if (_z.lengthSq() === 0) {
         _z.z = 1;
       }
@@ -36996,9 +36872,9 @@ void main() {
     return k;
   };
   var bell = (k, r, len, color, x = 0, y = 0, z = 0, rx = 0, ry = 0) => k.lathe([[r * 0.16, len], [r * 0.19, len * 0.6], [r * 0.28, len * 0.3], [r * 0.5, len * 0.1], [r, 0], [r * 0.97, 0.012], [r * 0.47, len * 0.13], [r * 0.2, len * 0.5]], color, x, y, z, rx, ry, 0);
-  var head = (x, y, z, s2, cloth, hair2, tone) => {
+  var head = (x, y, z, s2, cloth, hair, tone) => {
     const g = new Kit();
-    g.lathe([[0, -0.62], [0.42, -0.6], [0.38, -0.3], [0.13, -0.2], [0.11, -0.05]], cloth).ball(0.25, tone, 0, 0.16, 0, 0.86, 1.1, 0.92).ball(0.255, hair2, 0, 0.25, -0.045, 0.92, 0.98, 0.92).ball(0.062, "#5a1713", 0, 0.04, 0.2, 0.8, 1.25, 0.5);
+    g.lathe([[0, -0.62], [0.42, -0.6], [0.38, -0.3], [0.13, -0.2], [0.11, -0.05]], cloth).ball(0.25, tone, 0, 0.16, 0, 0.86, 1.1, 0.92).ball(0.255, hair, 0, 0.25, -0.045, 0.92, 0.98, 0.92).ball(0.062, "#5a1713", 0, 0.04, 0.2, 0.8, 1.25, 0.5);
     for (const e of [-1, 1]) {
       g.ball(0.026, C.black, e * 0.085, 0.19, 0.212);
     }
@@ -38951,13 +38827,13 @@ void main() {
       this.cloth = new MeshStandardMaterial({ color: "#8a5a3c", roughness: 1, side: DoubleSide, transparent: true, opacity: 0.86 });
     }
     make() {
-      const G3 = new Group(), brass = new MeshStandardMaterial({ color: "#c9a24a", metalness: 0.85, roughness: 0.3, transparent: true }), plate = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ color: "#39454b", metalness: 0.6, roughness: 0.45, side: DoubleSide, transparent: true, opacity: 0.62 })), rim = new Mesh(new TorusGeometry(1, 0.045, 10, 64), brass), hem = new Mesh(new TorusGeometry(1, 0.035, 10, 64).rotateX(Math.PI / 2), new MeshStandardMaterial({ color: "#e9d3a4", roughness: 0.8, transparent: true })), quilt = new Mesh(new BufferGeometry(), this.cloth), eye2 = new Group();
-      eye2.add(plate, rim);
-      G3.add(eye2, hem, quilt);
+      const G3 = new Group(), brass = new MeshStandardMaterial({ color: "#c9a24a", metalness: 0.85, roughness: 0.3, transparent: true }), plate = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ color: "#39454b", metalness: 0.6, roughness: 0.45, side: DoubleSide, transparent: true, opacity: 0.62 })), rim = new Mesh(new TorusGeometry(1, 0.045, 10, 64), brass), hem = new Mesh(new TorusGeometry(1, 0.035, 10, 64).rotateX(Math.PI / 2), new MeshStandardMaterial({ color: "#e9d3a4", roughness: 0.8, transparent: true })), quilt = new Mesh(new BufferGeometry(), this.cloth), eye = new Group();
+      eye.add(plate, rim);
+      G3.add(eye, hem, quilt);
       rim.renderOrder = hem.renderOrder = 8;
       plate.renderOrder = quilt.renderOrder = 7;
       this.group.add(G3);
-      return { G: G3, eye: eye2, plate, rim, hem, quilt, key: "" };
+      return { G: G3, eye, plate, rim, hem, quilt, key: "" };
     }
     show(t, pose, scale) {
       const { app } = this, want = app.mode === "sound" && app.tab === "Effects" && !$("pane")?.hidden;
@@ -47672,7 +47548,7 @@ void main() {
       }
       return got;
     }
-    show(t, scene, pose, voices, eye2, chosen) {
+    show(t, scene, pose, voices, eye, chosen) {
       for (const [id, m] of this.sets) {
         if (!scene.objects.some((o) => o.id === id && o.swarm)) {
           m.removeFromParent();
@@ -47725,7 +47601,7 @@ void main() {
         base2.set(o.color);
         for (let i = 0; i < n; i++) {
           speck(q, P4, i, t, at2, kept);
-          const b = sliceOf(i, n), S4 = specksOf(b, n), on2 = S4.length < 2 || lit(o, b, 0, t, S4.length) === S4.indexOf(i) || lit(o, b, 1, t, S4.length) === S4.indexOf(i), glow = Math.min(1, Math.pow(power[b] ?? 0, 0.5) * 2.6) * (on2 ? 1 : 0.35), far2 = Math.hypot(at2[0] - eye2.x, at2[1] - eye2.y, at2[2] - eye2.z), k = (62e-4 + 0.0125 * glow + 0.03 * spark * (0.35 + 1.3 * (i * 7919 % 97 / 97))) * Math.max(0.5, far2) * (o.id === chosen ? 1.25 : 1);
+          const b = sliceOf(i, n), S4 = specksOf(b, n), on2 = S4.length < 2 || lit(o, b, 0, t, S4.length) === S4.indexOf(i) || lit(o, b, 1, t, S4.length) === S4.indexOf(i), glow = Math.min(1, Math.pow(power[b] ?? 0, 0.5) * 2.6) * (on2 ? 1 : 0.35), far2 = Math.hypot(at2[0] - eye.x, at2[1] - eye.y, at2[2] - eye.z), k = (62e-4 + 0.0125 * glow + 0.03 * spark * (0.35 + 1.3 * (i * 7919 % 97 / 97))) * Math.max(0.5, far2) * (o.id === chosen ? 1.25 : 1);
           M2.makeScale(k, k, k).setPosition(at2[0], at2[1], at2[2]);
           m.setMatrixAt(i, M2);
           const u = b / (SLICES - 1);
@@ -48840,7 +48716,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
         t.material.dispose();
       });
     }
-    show(t, scene, pose, voices, eye2, chosen) {
+    show(t, scene, pose, voices, eye, chosen) {
       for (const [id, s2] of this.sets) {
         const o = scene.objects.find((o2) => o2.id === id);
         if (!o?.troupe || s2.kind !== o.troupe.kind) {
@@ -48900,7 +48776,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
           s2.glow[i] += (now - s2.glow[i]) * 0.4;
           const g = s2.glow[i], d = drift2(q.i, t, o.troupe.loose) * 14;
           p.set(q.pos[0] + d, q.pos[1] + d * 0.6, q.pos[2]);
-          const far2 = Math.hypot(p.x - eye2.x, p.y - eye2.y, p.z - eye2.z);
+          const far2 = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z);
           if (s2.board) {
             const a = new Vector3(...P4.pos).sub(p).normalize().add(new Vector3(...SEAT).sub(p).normalize());
             Q.setFromUnitVectors(z, a.setY(a.y * 0.5).normalize());
@@ -57612,12 +57488,12 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
       o.pos[1] = DESK.under - 0.16;
     }
     // is the board between your eye and something close beneath it?
-    behindDesk(x, y, z, eye2) {
+    behindDesk(x, y, z, eye) {
       if (y > 0.8 || Math.hypot(x, z) > 2.4) {
         return false;
       }
       let a = 0, b = 1;
-      for (const [p, q, lo, hi] of [[eye2.x, x, DESK.x - DESK.w, DESK.x + DESK.w], [eye2.y, y, DESK.under, 0.95], [eye2.z, z, -1.5, -0.44]]) {
+      for (const [p, q, lo, hi] of [[eye.x, x, DESK.x - DESK.w, DESK.x + DESK.w], [eye.y, y, DESK.under, 0.95], [eye.z, z, -1.5, -0.44]]) {
         const d = q - p;
         if (Math.abs(d) < 1e-6) {
           if (p < lo || p > hi) {
@@ -58867,7 +58743,7 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
       }
     }
     drawThings(t) {
-      const { voices } = this.sound.state, eye2 = this.eye, distant = this.view === "above" && !this.renderer.xr.isPresenting;
+      const { voices } = this.sound.state, eye = this.eye, distant = this.view === "above" && !this.renderer.xr.isPresenting;
       for (const o of this.scene.objects) {
         const b = this.bodies.get(o.id);
         if (!b) {
@@ -58880,7 +58756,7 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
         b.group.quaternion.set(...rot);
         const pulse = 1 + glow * 0.09;
         b.turn.scale.set(o.size[0] / 2 * pulse * grow, o.size[1] / 2 * pulse * grow, o.size[2] / 2 * pulse * grow);
-        const reach = Math.hypot(...o.swarm && o.unsplit ? o.unsplit : o.size) / 2 * (o.swarm ? 1 : grow), far2 = Math.hypot(px2 - eye2.x, py2 - eye2.y, pz2 - eye2.z);
+        const reach = Math.hypot(...o.swarm && o.unsplit ? o.unsplit : o.size) / 2 * (o.swarm ? 1 : grow), far2 = Math.hypot(px2 - eye.x, py2 - eye.y, pz2 - eye.z);
         const big = Math.max(reach < 0.6 ? reach * 1.06 : 0.636 * Math.pow(reach / 0.6, 0.55), 0.16, far2 * 0.042), inner = o.amp ? Math.min(big * 0.5, Math.max(far2 * 0.04, reach * 0.5)) : Math.min(big * 0.8, big * 0.78);
         b.orb.position.set(px2, py2, pz2);
         b.orb.quaternion.set(...rot);
@@ -58889,7 +58765,7 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
         const U = b.orb.material.uniforms;
         U.glow.value = glow;
         U.on.value = on2 ? 1 : 0;
-        b.orb.material.depthTest = !on2 || this.behindDesk(px2, py2, pz2, eye2);
+        b.orb.material.depthTest = !on2 || this.behindDesk(px2, py2, pz2, eye);
         U.dim.value = o.mute ? 0.35 : 1;
         b.actor.position.set(px2, py2 + (o.amp ? o.size[1] / 2 * grow + inner * 0.82 : 0), pz2);
         b.actor.quaternion.set(...rot);
@@ -58938,7 +58814,7 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
         b.trail.visible = on2 && o.motion === "Drawn" && !!o.path;
         b.trail.position.set(...o.pos);
         this.drawTrack(b, o, on2);
-        const near2 = Math.hypot(px2 - eye2.x, py2 - eye2.y, pz2 - eye2.z), lift2 = Math.max(b.orb.scale.x, o.amp ? o.size[1] / 2 * grow + inner * 1.8 : 0) + 0.02 + near2 * 0.03;
+        const near2 = Math.hypot(px2 - eye.x, py2 - eye.y, pz2 - eye.z), lift2 = Math.max(b.orb.scale.x, o.amp ? o.size[1] / 2 * grow + inner * 1.8 : 0) + 0.02 + near2 * 0.03;
         b.tag.position.set(px2, py2 + lift2, pz2);
         const k = this.renderer.xr.isPresenting ? 0.27 : innerHeight < 620 ? 0.3 : 0.235;
         b.tag.scale.set(k, k * 112 / 512, 1);
