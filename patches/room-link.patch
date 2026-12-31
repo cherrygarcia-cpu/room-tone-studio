@@ -2299,10 +2299,10 @@ index 99eae3e..02c036a 100644
  
 diff --git a/crates/ui-egui/examples/hardware_shots.rs b/crates/ui-egui/examples/hardware_shots.rs
 new file mode 100644
-index 0000000..82c8d9c
+index 0000000..335b2f0
 --- /dev/null
 +++ b/crates/ui-egui/examples/hardware_shots.rs
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,220 @@
 +//! Pictures of every built-in plug-in drawn as hardware, one PNG each, rendered offscreen.
 +//!
 +//! `cargo run -p soundcraft-ui-egui --example hardware_shots -- OUT_DIR`
@@ -2379,6 +2379,30 @@ index 0000000..82c8d9c
 +        Err(e) => eprintln!("render failed: {e}"),
 +    };
 +    shoot(&mut harness, format!("{dir}/edit-window.png"));
++    // the offline processes, each as its own unit, then the plain view, then the Easy page
++    if std::env::var_os("ONLY_SUITE").is_some() {
++        for id in ["normalize", "pitch_shift", "ring_mod", "eq_7band", "speed_ramp", "mod_delay", "lofi", "compressor"] {
++            harness.state_mut().ui.audiosuite = Some(id.into());
++            for _ in 0..8 {
++                step(&mut harness);
++            }
++            shoot(&mut harness, format!("{dir}/suite-{id}.png"));
++        }
++        soundcraft_ui_egui::panels::hardware::STANDARD_VIEW.store(true, Ordering::Relaxed);
++        soundcraft_ui_egui::panels::hardware::SHOW_TIPS.store(true, Ordering::Relaxed);
++        for _ in 0..8 {
++            step(&mut harness);
++        }
++        shoot(&mut harness, format!("{dir}/suite-standard-tips.png"));
++        soundcraft_ui_egui::panels::hardware::STANDARD_VIEW.store(false, Ordering::Relaxed);
++        harness.state_mut().ui.audiosuite = None;
++        let _ = harness.state_mut().run("window.easy", serde_json::json!({}));
++        for _ in 0..8 {
++            step(&mut harness);
++        }
++        shoot(&mut harness, format!("{dir}/easy.png"));
++        return;
++    }
 +    // the console in the Mix window: strips with EQ, dynamics and tape, two faders ganged, Console Only with the reel
 +    {
 +        let app = harness.state_mut();
@@ -2497,6 +2521,434 @@ index 0000000..82c8d9c
 +            },
 +            Err(e) => eprintln!("render failed: {e}"),
 +        }
++    }
++}
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index 8cd75c9..3f1616f 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -13,6 +13,7 @@ use soundcraft_time::Samples;
+ use std::sync::Arc;
+ 
+ mod audiosuite;
++mod audiosuite_face;
+ pub mod delete_playlists;
+ mod files;
+ pub mod memory_location;
+diff --git a/crates/ui-egui/src/dialogs/audiosuite.rs b/crates/ui-egui/src/dialogs/audiosuite.rs
+index b2c7995..2fef92e 100644
+--- a/crates/ui-egui/src/dialogs/audiosuite.rs
++++ b/crates/ui-egui/src/dialogs/audiosuite.rs
+@@ -12,11 +12,20 @@ pub(super) fn audiosuite_window(app: &mut SoundApp, ctx: &egui::Context) {
+     let Some(process) = app.ui.audiosuite.clone() else { return };
+     let mut open = true;
+     let title = soundcraft_dsp::plugin_info(&process).map_or_else(|| process.replace('_', " "), |p| p.name.to_string());
+-    let window = egui::Window::new(format!("AudioSuite · {title}")).default_width(360.0);
++    let window = egui::Window::new(format!("AudioSuite · {title}")).default_width(640.0);
+     crate::os_dialog::tool(ctx, window, &mut open, &format!("AudioSuite · {title}"), crate::os_dialog::Size::Content, |ui| {
+         let key = egui::Id::unique(("as_params", process.clone()));
+         let mut params: std::collections::BTreeMap<String, f32> = ui.ctx().memory(|m| m.data.get_temp(key)).unwrap_or_default();
+-        if let Some(info) = soundcraft_dsp::plugin_info(&process) {
++        let found = crate::guide::unit(&process)
++            .map(|u| (u.name, u.what))
++            .or_else(|| crate::guide::PROCESSES.iter().find(|p| p.0 == process).map(|p| (p.1, p.2)));
++        let name = found.map_or(title.as_str(), |f| f.0);
++        let what = found.map_or("", |f| f.1);
++        let standard = crate::panels::hardware::view_bar(ui, true);
++        crate::panels::hardware::tips_box(ui, what, super::audiosuite_face::how(&process));
++        if !standard {
++            super::audiosuite_face::face(ui, &process, name, what, &mut params);
++        } else if let Some(info) = soundcraft_dsp::plugin_info(&process) {
+             for p in info.params {
+                 let v = params.entry(p.id.to_string()).or_insert(p.default);
+                 let mut wide = f64::from(*v);
+diff --git a/crates/ui-egui/src/dialogs/audiosuite_face.rs b/crates/ui-egui/src/dialogs/audiosuite_face.rs
+new file mode 100644
+index 0000000..c1f0ab0
+--- /dev/null
++++ b/crates/ui-egui/src/dialogs/audiosuite_face.rs
+@@ -0,0 +1,383 @@
++//! Each offline process as a unit of its own: an enamelled faceplate in its family's colours, its name engraved, a
++//! window that draws a short sound before (grey) and after (amber) the process with the knobs as they sit now, and a
++//! knob for each setting. The Standard view (the same switch the plug-in windows use) shows plain sliders instead.
++
++use std::collections::BTreeMap;
++use std::f32::consts::TAU;
++
++use egui::{Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
++use soundcraft_dsp::{ParamInfo, Taper, Unit};
++
++use crate::localization::text;
++use crate::theme::{bold, regular};
++
++/// A setting for a process that is not a plug-in: id, name, range, default, unit, taper and choices.
++macro_rules! param {
++    ($id:expr, $name:expr, $min:expr, $max:expr, $default:expr, $unit:expr, $taper:expr, $choices:expr) => {
++        ParamInfo { id: $id, name: $name, min: $min, max: $max, default: $default, unit: $unit, taper: $taper, choices: $choices, automatable: false }
++    };
++}
++
++/// The settings of the processes that are not plug-ins, as parameters, so they turn on knobs like the rest.
++static NORMALIZE: [ParamInfo; 1] = [param!("target_db", "Peak dB", -24.0, 0.0, -0.1, Unit::Db, Taper::Linear, &[])];
++static STRETCH: [ParamInfo; 1] = [param!("ratio", "Length ratio", 0.25, 4.0, 1.0, Unit::Ratio, Taper::Log, &[])];
++static PITCH: [ParamInfo; 1] = [param!("semitones", "Semitones", -24.0, 24.0, 0.0, Unit::Semitones, Taper::Linear, &[])];
++static RAMP: [ParamInfo; 3] = [
++    param!("change", "Change", 0.0, 1.0, 0.0, Unit::Choice, Taper::Linear, &["Slow Down", "Speed Up"]),
++    param!("selection", "Selection", 0.0, 1.0, 0.0, Unit::Choice, Taper::Linear, &["Fit To", "Extend"]),
++    param!("fades", "Fades", 0.0, 1.0, 1.0, Unit::Choice, Taper::Linear, &["Off", "On"]),
++];
++
++/// The settings `process` takes, whether it is a plug-in or one of the plain processes.
++pub(super) fn params_of(process: &str) -> &'static [ParamInfo] {
++    if let Some(info) = soundcraft_dsp::plugin_info(process) {
++        return info.params;
++    }
++    match process {
++        "normalize" => &NORMALIZE,
++        "time_stretch" => &STRETCH,
++        "pitch_shift" => &PITCH,
++        "speed_ramp" => &RAMP,
++        _ => &[],
++    }
++}
++
++/// How to use each process, step by step, for the Tips.
++pub(super) fn how(process: &str) -> &'static str {
++    match process {
++        "normalize" => {
++            "Select the clip or part of it. Set Peak to where the loudest moment should land (-1 dB leaves room for a master limiter). Render. Nothing else about the sound changes, only its level."
++        }
++        "gain" => {
++            "Select the audio. Turn Gain up or down by the dB you want; +6 dB is about twice as loud to the meter. Render. Use it to even out takes before they reach the faders."
++        }
++        "invert" => {
++            "Select the audio and Render. Use it when two microphones on one source cancel each other (the sound goes thin when both are up): flip one and listen for the low end to come back."
++        }
++        "reverse" => {
++            "Select a cymbal, a word or a note and Render. For a swell into a beat, reverse a reverb tail: print the reverb first (Duplicate it with the reverb on), reverse, and line its end up with the hit."
++        }
++        "duplicate" => "Select the audio and Render. It prints a fresh copy, so an edit to the copy leaves the original file alone.",
++        "dc_offset_removal" => {
++            "Select the audio and Render. A wave that sits off the centre line clicks at every edit and wastes headroom; this puts it back on the centre."
++        }
++        "time_stretch" => {
++            "Select the clip. A ratio of 2 makes it twice as long, 0.5 half as long, at the same pitch. Render. For a loop, set the ratio to the new tempo's length over the old."
++        }
++        "pitch_shift" => {
++            "Select the audio and set the semitones: +12 is an octave up, -12 down, +7 a fifth. Render. Small shifts (one or two) keep a voice natural; big ones make it a character."
++        }
++        "speed_ramp" => {
++            "Select the audio. Choose Slow Down for a tape-stop, Speed Up for a spin-up. Fit To keeps the length; Extend lets it grow. Leave Fades on to avoid clicks. Render."
++        }
++        "signal_generator" => {
++            "Make a selection on an empty track where the tone should be. Choose the wave and the frequency (1 kHz is the usual line-up tone) and the level. Render: it writes a new clip there."
++        }
++        "compressor" => {
++            "Select the audio. Lower Threshold until the loud parts dip on the drawing, set Ratio (2 gentle, 4 firm, 10 a wall), then raise Makeup to win the level back. Render."
++        }
++        "maximizer" => {
++            "Select a whole mix. Set Ceiling to -1 dB, lower Threshold until it is as loud as you want, and listen for the punch going: back off a dB from there. Render."
++        }
++        "expander_gate" => {
++            "Select the audio. Raise Threshold until the noise between notes drops away but every note still opens it. Range sets how far the gaps fall. Render."
++        }
++        "de_esser" => "Select a vocal. Set Freq near the hiss (5 to 8 kHz), lower Threshold until the S sounds soften but don't lisp. Render.",
++        "eq_1band" | "eq_7band" => {
++            "Select the audio. Find the frequency with a big boost, sweeping until the bad sound jumps out, then cut it. Boost gently for character. Render. The drawing shows the curve you made."
++        }
++        "channel_strip" => {
++            "Select the audio. Work left to right: clean the lows with the high-pass, shape the tone with the EQ, then even it with the compressor. Render."
++        }
++        "room_reverb" => {
++            "Select the audio. Choose the size of the space, then the mix of wet to dry. Render: the tail is printed into the clip. Leave room after the clip for the tail to ring out."
++        }
++        "mod_delay" => {
++            "Select the audio. Time sets the gap between echoes, Feedback how many come back, Mix how loud they are. A little modulation makes them drift like tape. Render."
++        }
++        "saturator" => {
++            "Select the audio. Turn Drive up until it thickens and warms; Tone darkens or brightens what it adds; Mix blends it with the clean sound. Render."
++        }
++        "lofi" => {
++            "Select the audio. Fewer bits make it gritty, a lower sample rate makes it crunchy and toy-like, noise adds hiss. Mix blends it in. Render."
++        }
++        "rectifier" => "Select the audio. It folds the wave over, adding an octave-up buzz. Mix blends it with the clean sound. Render.",
++        "ring_mod" => {
++            "Select the audio. Frequency sets the metallic tone it rings with; low values tremble, high values clang like a bell or a robot. Mix blends it in. Render."
++        }
++        _ => "Select the audio, set the knobs, and press Render. Undo takes it back.",
++    }
++}
++
++/// A process's family: it sets the enamel.
++fn family(process: &str) -> ([Color32; 2], Color32, Color32) {
++    let rgb = |c: u32| Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8);
++    match process {
++        "compressor" | "maximizer" | "expander_gate" | "de_esser" => ([rgb(0x3a4652), rgb(0x232c34)], rgb(0xe8edf0), rgb(0x1d1f22)),
++        "eq_1band" | "eq_7band" | "channel_strip" => ([rgb(0xe9e1cc), rgb(0xcfc4a8)], rgb(0x2a241a), rgb(0x2b2b2b)),
++        "time_stretch" | "pitch_shift" | "speed_ramp" => ([rgb(0x2f5a4a), rgb(0x1d3b30)], rgb(0xf0ead6), rgb(0xd8c9a0)),
++        "saturator" | "lofi" | "rectifier" | "ring_mod" => ([rgb(0x6e2420), rgb(0x471512)], rgb(0xf6e7cf), rgb(0x1e1a18)),
++        "room_reverb" | "mod_delay" => ([rgb(0x24365c), rgb(0x15203a)], rgb(0xe9e3c8), rgb(0xc9b27a)),
++        _ => ([rgb(0x8c9095), rgb(0x5d6166)], rgb(0x15171a), rgb(0x24272b)),
++    }
++}
++
++/// The short sound the window draws, from 0 to 1: a plucked note that rises fast and fades.
++fn pluck(t: f32, cycles: f32) -> f32 {
++    if !(0.0..=1.0).contains(&t) {
++        return 0.0;
++    }
++    let env = if t < 0.04 { t / 0.04 } else { (-(t - 0.04) * 4.0).exp() };
++    (t * cycles * TAU).sin() * env * 0.6
++}
++
++fn db(v: f32) -> f32 {
++    10f32.powf(v / 20.0)
++}
++
++/// The sound before and after `process`, at `t`.
++fn before_after(process: &str, v: &dyn Fn(&str, f32) -> f32, s: &dyn Fn(&str) -> f32, t: f32) -> (f32, f32) {
++    let x = pluck(t, 9.0);
++    let after = match process {
++        "normalize" => x / 0.6 * db(v("target_db", -0.1)) * 0.9,
++        "gain" => x * db(v("gain", 0.0)),
++        "invert" => -x,
++        "reverse" => pluck(1.0 - t, 9.0),
++        "duplicate" => pluck((t * 2.0).fract(), 9.0),
++        "dc_offset_removal" => return (x + 0.25, x),
++        "time_stretch" => pluck(t / v("ratio", 1.0).max(0.05), 9.0),
++        "pitch_shift" => {
++            let k = 2f32.powf(v("semitones", 0.0) / 12.0);
++            if (0.0..=1.0).contains(&t) { pluck(t, 9.0 * k) } else { 0.0 }
++        }
++        "speed_ramp" => {
++            if !(0.0..=1.0).contains(&t) {
++                return (x, 0.0);
++            }
++            let bend = if v("change", 0.0) > 0.5 { 0.45 } else { -0.45 };
++            let env = if t < 0.04 { t / 0.04 } else { (-(t - 0.04) * 4.0).exp() };
++            ((t + bend * t * t) * 9.0 * TAU).sin() * env * 0.6
++        }
++        "signal_generator" => {
++            let level = db(v("level", -18.0)).clamp(0.02, 1.0) * 0.9;
++            let ph = (t * (2.0 + 10.0 * s("freq"))).fract();
++            let w = match v("waveform", 0.0).round() as i32 {
++                1 => {
++                    if ph < 0.5 {
++                        1.0
++                    } else {
++                        -1.0
++                    }
++                }
++                2 => ph * 2.0 - 1.0,
++                3 => 1.0 - 4.0 * (ph - 0.5).abs(),
++                4 => ((t * 9137.0).sin() * 43_758.547).fract() * 2.0 - 1.0,
++                _ => (ph * TAU).sin(),
++            };
++            return (0.0, w * level);
++        }
++        "ring_mod" => {
++            let m = (t * (2.0 + 40.0 * s("frequency")) * TAU).sin();
++            let mix = s("mix");
++            x * (1.0 - mix) + x * m * mix
++        }
++        "rectifier" => {
++            let r = if v("mode", 0.0) > 0.5 { x.max(0.0) } else { x.abs() };
++            x * (1.0 - s("mix")) + r * s("mix")
++        }
++        "lofi" => {
++            let q = 2f32.powf(v("bits", 8.0).clamp(1.0, 24.0) - 1.0);
++            let steps = (8.0 + 160.0 * s("sample_rate")).round();
++            let held = pluck((t * steps).floor() / steps, 9.0);
++            let crushed = (held * q).round() / q;
++            x * (1.0 - s("mix")) + crushed * s("mix")
++        }
++        "saturator" => {
++            let k = 1.0 + 9.0 * s("drive");
++            let wet = (x * k).tanh() / k.tanh() * 0.6;
++            x * (1.0 - s("mix")) + wet * s("mix")
++        }
++        "compressor" | "maximizer" => {
++            let thr = db(v("threshold", -12.0)) * 0.6;
++            let ratio = if process == "maximizer" { 20.0 } else { v("ratio", 4.0).max(1.0) };
++            let a = x.abs();
++            let y = if a > thr { thr + (a - thr) / ratio } else { a };
++            let make = if process == "maximizer" { db(v("ceiling", -1.0)) * 0.6 / thr.max(0.05) } else { db(v("makeup", 0.0)) };
++            (y * make).min(0.95) * x.signum()
++        }
++        "expander_gate" => {
++            let thr = db(v("threshold", -40.0)) * 0.6;
++            if x.abs() < thr { x * db(-v("range", 40.0).abs()) } else { x }
++        }
++        "de_esser" => {
++            let hiss = (t * 70.0 * TAU).sin() * 0.18 * (-(t - 0.3).powi(2) * 40.0).exp();
++            return (x + hiss, x + hiss * (1.0 - s("range")));
++        }
++        "room_reverb" => {
++            let tail = ((t * 41.0 * TAU).sin() * 0.5 + (t * 67.0 * TAU).sin() * 0.5)
++                * 0.25
++                * (-(t - 0.15).max(0.0) * 2.0).exp()
++                * if t > 0.08 { 1.0 } else { 0.0 };
++            x + tail
++        }
++        "mod_delay" => {
++            let d = 0.08 + 0.3 * s("time");
++            let fb = s("feedback").clamp(0.0, 0.92);
++            let echoes: f32 = (1..6).map(|k| fb.powi(k - 1) * pluck(t - k as f32 * d, 9.0)).sum();
++            x + echoes * s("mix").max(0.3)
++        }
++        _ => x,
++    };
++    (x, after.clamp(-1.0, 1.0))
++}
++
++/// Whether the process is a tone shaper, drawn as a frequency curve instead of a wave.
++fn is_eq(process: &str) -> bool {
++    matches!(process, "eq_1band" | "eq_7band" | "channel_strip")
++}
++
++/// The boost or cut, in dB, at `f` Hz: a bell at each band whose frequency and gain are both settings.
++fn curve_at(params: &[ParamInfo], v: &dyn Fn(&str, f32) -> f32, f: f32) -> f32 {
++    let mut sum = 0.0;
++    for p in params {
++        let Some(stem) = p.id.strip_suffix("freq") else { continue };
++        let gain_id = format!("{stem}gain");
++        let Some(g) = params.iter().find(|q| q.id == gain_id) else { continue };
++        let fc = v(p.id, p.default).max(10.0);
++        let gain = v(g.id, g.default);
++        let octaves = (f / fc).log2();
++        sum += gain * (-octaves * octaves * 1.6).exp();
++    }
++    sum
++}
++
++/// Draws the face and its knobs, editing `values`. Returns nothing: the Render button sits below it.
++pub(super) fn face(ui: &mut Ui, process: &str, name: &str, what: &str, values: &mut BTreeMap<String, f32>) {
++    let params = params_of(process);
++    let (plate, ink, cap) = family(process);
++    let knobs: Vec<&ParamInfo> = params.iter().filter(|p| !matches!(p.unit, Unit::Choice | Unit::Toggle)).collect();
++    let switches: Vec<&ParamInfo> = params.iter().filter(|p| matches!(p.unit, Unit::Choice | Unit::Toggle)).collect();
++    let width = ui.available_width().max(560.0);
++    let per_row = ((width - 40.0) / 92.0).floor().max(1.0) as usize;
++    let knob_rows = knobs.len().div_ceil(per_row);
++    let height = 70.0 + 150.0 + 18.0 + knob_rows as f32 * 100.0 + switches.len() as f32 * 26.0 + 16.0;
++    let (all, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
++    // the plate: two enamels, a lighter band, four screws, the name engraved and what it does under it
++    let p = ui.painter().clone();
++    p.rect_filled(all, 8.0, plate[1]);
++    p.rect_filled(Rect::from_min_max(all.min, pos2(all.right(), all.center().y)), 8.0, plate[0]);
++    p.rect_stroke(all, 8.0, Stroke::new(1.0, Color32::from_black_alpha(170)), StrokeKind::Inside);
++    p.hline(all.shrink(8.0).x_range(), all.top() + 1.5, Stroke::new(1.0, Color32::from_white_alpha(50)));
++    for c in [
++        all.left_top() + vec2(11.0, 11.0),
++        all.right_top() + vec2(-11.0, 11.0),
++        all.left_bottom() + vec2(11.0, -11.0),
++        all.right_bottom() + vec2(-11.0, -11.0),
++    ] {
++        p.circle_filled(c, 4.5, Color32::from_gray(150));
++        p.circle_stroke(c, 4.5, Stroke::new(1.0, Color32::from_black_alpha(140)));
++        p.line_segment([c - vec2(3.0, 1.0), c + vec2(3.0, 1.0)], Stroke::new(1.2, Color32::from_gray(80)));
++    }
++    p.text(pos2(all.center().x, all.top() + 20.0), Align2::CENTER_CENTER, text(name).to_uppercase(), bold(15.0), ink);
++    let line = egui::text::LayoutJob::simple(text(what).to_owned(), regular(11.0), ink.gamma_multiply(0.85), width - 70.0);
++    let g = p.layout_job(line);
++    p.galley(pos2(all.center().x - g.size().x / 2.0, all.top() + 34.0), g, ink);
++    // the works window: before in grey, after in amber, or the curve for a tone shaper
++    let works = Rect::from_min_max(pos2(all.left() + 16.0, all.top() + 70.0), pos2(all.right() - 16.0, all.top() + 220.0));
++    p.rect_filled(works.expand(3.0), 6.0, Color32::from_gray(10));
++    p.rect_filled(works, 5.0, Color32::from_rgb(0x0d, 0x11, 0x13));
++    let w = p.with_clip_rect(works.shrink(2.0));
++    let amber = Color32::from_rgb(0xff, 0xb0, 0x60);
++    {
++        let value = |id: &str, d: f32| values.get(id).copied().unwrap_or(d);
++        let share = |id: &str| params.iter().find(|q| q.id == id).map_or(0.5, |q| q.to_normalized(q.clamp(value(id, q.default))));
++        if is_eq(process) {
++            let mid = works.center().y;
++            w.hline(works.x_range(), mid, Stroke::new(0.8, Color32::from_white_alpha(50)));
++            for (f, label) in [(100.0, "100"), (1000.0, "1k"), (10_000.0, "10k")] {
++                let x = works.left() + ((f as f32 / 20.0).log10() / 3.0) * works.width();
++                w.vline(x, works.y_range(), Stroke::new(0.5, Color32::from_white_alpha(25)));
++                w.text(pos2(x + 3.0, works.bottom() - 4.0), Align2::LEFT_BOTTOM, label, regular(9.0), Color32::from_gray(150));
++            }
++            let pts: Vec<Pos2> = (0..=200)
++                .map(|i| {
++                    let u = i as f32 / 200.0;
++                    let f = 20.0 * 10f32.powf(u * 3.0);
++                    pos2(works.left() + u * works.width(), mid - curve_at(params, &value, f).clamp(-18.0, 18.0) / 18.0 * works.height() * 0.42)
++                })
++                .collect();
++            w.add(Shape::line(pts, Stroke::new(2.2, amber)));
++            w.text(
++                pos2(works.left() + 6.0, works.top() + 4.0),
++                Align2::LEFT_TOP,
++                text("boost above the line, cut below, low notes left, high right"),
++                regular(9.5),
++                Color32::from_gray(190),
++            );
++        } else {
++            let mid = works.center().y;
++            w.hline(works.x_range(), mid, Stroke::new(0.6, Color32::from_white_alpha(35)));
++            let n = 360;
++            let path = |pick: usize| -> Vec<Pos2> {
++                (0..=n)
++                    .map(|i| {
++                        let t = i as f32 / n as f32 * 1.25 - 0.05;
++                        let (b, a) = before_after(process, &value, &share, t);
++                        pos2(works.left() + i as f32 / n as f32 * works.width(), mid - if pick == 0 { b } else { a } * works.height() * 0.45)
++                    })
++                    .collect()
++            };
++            w.add(Shape::line(path(0), Stroke::new(1.2, Color32::from_white_alpha(80))));
++            w.add(Shape::line(path(1), Stroke::new(2.0, amber)));
++            w.text(
++                pos2(works.left() + 6.0, works.top() + 4.0),
++                Align2::LEFT_TOP,
++                text("grey: the sound before · amber: after, as the knobs are set now"),
++                regular(9.5),
++                Color32::from_gray(190),
++            );
++        }
++    }
++    let value = |values: &BTreeMap<String, f32>, id: &str, d: f32| values.get(id).copied().unwrap_or(d);
++    // the knobs
++    let top = works.bottom() + 46.0;
++    let step = (width - 40.0) / per_row.min(knobs.len().max(1)) as f32;
++    for (i, pi) in knobs.iter().enumerate() {
++        let row = i / per_row;
++        let col = i % per_row;
++        let c = pos2(all.left() + 20.0 + step * (col as f32 + 0.5), top + row as f32 * 100.0);
++        let mut v = pi.clamp(value(values, pi.id, pi.default));
++        let label = text(pi.name);
++        let resp = crate::knob::Knob::new(pi, label, cap.lerp_to_gamma(amber, 0.4), 22.0).cap().show(ui, c, &mut v);
++        if resp.double_clicked() {
++            v = pi.default;
++        }
++        values.insert(pi.id.to_string(), v);
++        p.text(c + vec2(0.0, 36.0), Align2::CENTER_CENTER, label.to_uppercase(), bold(10.0), ink);
++        p.text(c + vec2(0.0, 50.0), Align2::CENTER_CENTER, pi.format(v), regular(10.5), ink.gamma_multiply(0.85));
++    }
++    // the switches, as rows of lit keys
++    let mut y = top + knob_rows as f32 * 100.0 - 30.0;
++    for pi in switches {
++        let current = value(values, pi.id, pi.default).round();
++        let names: Vec<&str> = if pi.choices.is_empty() { vec!["Off", "On"] } else { pi.choices.to_vec() };
++        p.text(pos2(all.left() + 22.0, y + 10.0), Align2::LEFT_CENTER, text(pi.name).to_uppercase(), bold(10.0), ink);
++        let mut x = all.left() + 130.0;
++        for (k, n) in names.iter().enumerate() {
++            let label = text(n);
++            let wdt = 14.0 + label.len() as f32 * 6.5;
++            let r = Rect::from_min_size(pos2(x, y), vec2(wdt, 20.0));
++            let lit = (current as usize) == k;
++            let resp = ui.interact(r, ui.scope_id().with((pi.id, k)), Sense::click());
++            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, lit, format!("{}: {label}", text(pi.name))));
++            p.rect_filled(r, 4.0, if lit { amber } else { Color32::from_black_alpha(90) });
++            p.rect_stroke(r, 4.0, Stroke::new(1.0, Color32::from_black_alpha(160)), StrokeKind::Inside);
++            p.text(r.center(), Align2::CENTER_CENTER, label, bold(10.5), if lit { Color32::from_gray(20) } else { ink });
++            if resp.clicked() {
++                values.insert(pi.id.to_string(), k as f32);
++            }
++            x += wdt + 6.0;
++        }
++        y += 26.0;
 +    }
 +}
 diff --git a/crates/ui-egui/src/edit_window/drag.rs b/crates/ui-egui/src/edit_window/drag.rs
@@ -2950,10 +3402,10 @@ index 4f6036b..c898b63 100644
      )
 diff --git a/crates/ui-egui/src/guide.rs b/crates/ui-egui/src/guide.rs
 new file mode 100644
-index 0000000..fd8dffb
+index 0000000..d9c07ce
 --- /dev/null
 +++ b/crates/ui-egui/src/guide.rs
-@@ -0,0 +1,899 @@
+@@ -0,0 +1,1110 @@
 +//! The guide: what every built-in plug-in and AudioSuite process is for, in plain words, what each common knob does, and
 +//! "How do I…" goals that lead to a mix. Window > Guide (Cmd+Shift+H) opens it; Tips in it switches the longer hover tips on
 +//! the knobs and parameter names on or off. The words are our own.
@@ -3563,11 +4015,154 @@ index 0000000..fd8dffb
 +#[derive(Clone, Copy, PartialEq, Eq, Default)]
 +enum Page {
 +    #[default]
++    Easy,
 +    Goals,
 +    Units,
 +    Processes,
 +    Tones,
 +}
++
++/// What a row of the Easy page does when pressed.
++#[derive(Clone, Copy)]
++enum Easy {
++    /// A command, with its parameters as JSON.
++    Run(&'static str, &'static str),
++    /// A plug-in on the first selected track.
++    Insert(&'static str),
++    /// A plug-in on the master.
++    Master(&'static str),
++    /// An offline process's window, for the selection.
++    Process(&'static str),
++    /// Another page of the guide.
++    Page(Page),
++}
++
++/// The Easy page: the everyday jobs of recording and mixing, one button each, with what it does and how.
++const EASY: &[(&str, &[(&str, &str, &str, Easy)])] = &[
++    (
++        "Recording",
++        &[
++            (
++                "New track",
++                "A fresh mono audio track to record on.",
++                "Then name it by double-clicking its name.",
++                Easy::Run("track.new", r#"{"kind": "audio", "format": "mono"}"#),
++            ),
++            (
++                "Arm the selected track",
++                "Gets the track ready to record: its record button lights.",
++                "Select the track first. Press again to disarm.",
++                Easy::Run("mix.record_arm", "{}"),
++            ),
++            (
++                "Hear the input",
++                "Plays what the microphone hears through the track, so you can check it before you record.",
++                "Wear headphones, or the speakers will feed back.",
++                Easy::Run("mix.input_monitor", "{}"),
++            ),
++            (
++                "Set good levels",
++                "Sets every track's input and fader to a safe, healthy level, the way an engineer stages gain.",
++                "Play the loudest part first, then press it.",
++                Easy::Run("mix.gain_stage", "{}"),
++            ),
++            (
++                "Record",
++                "Starts recording on every armed track. Press Stop when you are done.",
++                "The space bar stops; Cmd or Ctrl and the space bar records again.",
++                Easy::Run("transport.record", "{}"),
++            ),
++        ],
++    ),
++    (
++        "Cleaning up",
++        &[
++            (
++                "Make it louder, safely",
++                "Normalize: turns the selected audio up until its loudest peak is just under the top.",
++                "Select the clip, press it, then Render.",
++                Easy::Process("normalize"),
++            ),
++            (
++                "Fade the ends",
++                "Puts a short fade in and out on the selected clips, so they don't click.",
++                "Select the clips first.",
++                Easy::Run("edit.fades_create", "{}"),
++            ),
++            (
++                "Cut the silence out",
++                "Removes the quiet gaps between the parts you played or said.",
++                "Select the clip; you can preview before it cuts.",
++                Easy::Run("edit.strip_silence", "{}"),
++            ),
++            (
++                "Remove the hum and the noise between notes",
++                "A gate closes when nothing is playing, so the hiss and hum go quiet.",
++                "Raise its threshold until the gaps drop but every note still opens it.",
++                Easy::Insert("expander_gate"),
++            ),
++        ],
++    ),
++    (
++        "Mixing",
++        &[
++            (
++                "Even out a voice or an instrument",
++                "A compressor holds the loud parts back and brings the quiet ones up.",
++                "Lower the threshold until the loud parts dip, then raise makeup.",
++                Easy::Insert("compressor"),
++            ),
++            (
++                "Shape the tone",
++                "A channel strip: clean the lows, brighten or warm the tone, and even it out, all in one.",
++                "Work left to right.",
++                Easy::Insert("channel_strip"),
++            ),
++            (
++                "Soften harsh S sounds",
++                "A de-esser turns down the hiss in S and T sounds only.",
++                "Set it near the hiss, around 6 kHz.",
++                Easy::Insert("de_esser"),
++            ),
++            (
++                "Put it in a room",
++                "A reverb gives it a space around it.",
++                "Use less than you think: turn it up until you hear it, then back off.",
++                Easy::Insert("room_reverb"),
++            ),
++            (
++                "Add an echo",
++                "A delay repeats it, like a voice off a far wall.",
++                "Time sets the gap, feedback how many come back.",
++                Easy::Insert("mod_delay"),
++            ),
++            (
++                "Make it warmer and thicker",
++                "A tape saturator adds the warmth of a pushed tape machine.",
++                "Turn drive up until it thickens, then a little less.",
++                Easy::Insert("saturator"),
++            ),
++            ("Guitar and bass tones", "Ready-made amp and pedal chains.", "Choose one and press Insert.", Easy::Page(Page::Tones)),
++        ],
++    ),
++    (
++        "Finishing",
++        &[
++            (
++                "Loud and safe on the master",
++                "A limiter on the master makes the whole mix louder without going over the top.",
++                "Set its ceiling to -1 dB, then lower the threshold to taste.",
++                Easy::Master("maximizer"),
++            ),
++            ("Clear every mute", "Brings back every muted track.", "", Easy::Run("mix.clear_mutes", "{}")),
++            ("Clear every solo", "Lets every track be heard again.", "", Easy::Run("mix.clear_solos", "{}")),
++            ("Bounce the mix", "Writes the whole mix to one file to share.", "Choose where to save it.", Easy::Run("file.bounce_mix", "{}")),
++        ],
++    ),
++];
++
++/// The Easy page asked for, by the Easy Recording and Mixing command.
++pub static EASY_REQUESTED: AtomicBool = AtomicBool::new(false);
 +
 +/// The guide window, when it is open.
 +pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
@@ -3581,13 +4176,17 @@ index 0000000..fd8dffb
 +    let mut run: Option<&'static str> = None;
 +    let mut insert: Option<&'static str> = None;
 +    let mut chain: Option<&'static Tone> = None;
++    let mut easy: Option<Easy> = None;
++    if EASY_REQUESTED.swap(false, Ordering::Relaxed) {
++        page = Page::Easy;
++    }
 +    egui::Window::new(RichText::new(text("Guide: how do I…")).font(bold(13.0)))
 +        .id(egui::Id::unique("Guide"))
 +        .open(&mut open)
 +        .default_size(vec2(520.0, 560.0))
 +        .show(ctx, |ui| {
-+            ui.horizontal(|ui| {
-+                for (p, name) in [(Page::Goals, "How do I…"), (Page::Units, "Every plug-in"), (Page::Processes, "AudioSuite"), (Page::Tones, "Guitar and bass tones")] {
++            ui.horizontal_wrapped(|ui| {
++                for (p, name) in [(Page::Easy, "Easy"), (Page::Goals, "How do I…"), (Page::Units, "Every plug-in"), (Page::Processes, "AudioSuite"), (Page::Tones, "Guitar and bass tones")] {
 +                    if ui.selectable_label(page == p, text(name)).clicked() {
 +                        page = p;
 +                    }
@@ -3601,6 +4200,27 @@ index 0000000..fd8dffb
 +            });
 +            ui.separator();
 +            egui::ScrollArea::vertical().show(ui, |ui| match page {
++                Page::Easy => {
++                    ui.label(RichText::new(text("Just the everyday jobs. Select a track or a clip, then press the job.")).font(regular(11.5)).color(t.text_dim));
++                    let tips = crate::panels::hardware::SHOW_TIPS.load(Ordering::Relaxed);
++                    if ui.selectable_label(tips, text("Tips")).on_hover_text(text("How to do each job")).clicked() {
++                        crate::panels::hardware::SHOW_TIPS.store(!tips, Ordering::Relaxed);
++                    }
++                    for (group, rows) in EASY {
++                        ui.add_space(8.0);
++                        ui.label(RichText::new(text(group).to_uppercase()).font(bold(11.0)).color(t.text_dim));
++                        for (label, what, how, act) in *rows {
++                            ui.add_space(3.0);
++                            if ui.add(egui::Button::new(RichText::new(text(label)).font(bold(13.0))).min_size(vec2(260.0, 28.0))).on_hover_text(text(what)).clicked() {
++                                easy = Some(*act);
++                            }
++                            ui.label(RichText::new(text(what)).font(regular(12.0)));
++                            if tips && !how.is_empty() {
++                                ui.label(RichText::new(text(how)).font(regular(11.5)).color(t.text_dim));
++                            }
++                        }
++                    }
++                }
 +                Page::Goals => {
 +                    for g in GOALS {
 +                        egui::CollapsingHeader::new(RichText::new(text(g.goal)).font(bold(12.5))).show(ui, |ui| {
@@ -3655,7 +4275,12 @@ index 0000000..fd8dffb
 +                        let plain = unit(id).map(|u| (u.name, u.what)).or_else(|| PROCESSES.iter().find(|p| p.0 == *id).map(|p| (p.1, p.2)));
 +                        let Some((name, what)) = plain else { continue };
 +                        ui.add_space(4.0);
-+                        ui.label(RichText::new(text(name)).font(bold(12.5)));
++                        ui.horizontal_wrapped(|ui| {
++                            ui.label(RichText::new(text(name)).font(bold(12.5)));
++                            if ui.small_button(text("Open")).on_hover_text(text("Its own window, for the selected audio")).clicked() {
++                                easy = Some(Easy::Process(id));
++                            }
++                        });
 +                        ui.label(RichText::new(text(what)).font(regular(12.0)));
 +                        ui.label(RichText::new(format!("{} {}", text("In the menu:"), path.replace(" > ", " › "))).font(regular(11.0)).color(t.text_dim));
 +                    }
@@ -3669,6 +4294,44 @@ index 0000000..fd8dffb
 +    }
 +    if let Some(plugin) = insert {
 +        insert_on_selected(app, plugin);
++    }
++    match easy {
++        Some(Easy::Run(cmd, params)) => {
++            let mut p: serde_json::Value = serde_json::from_str(params).unwrap_or_else(|_| json!({}));
++            if matches!(cmd, "mix.record_arm" | "mix.input_monitor") {
++                let tracks: Vec<u64> = app.engine.target_tracks().iter().map(|t| t.0).collect();
++                if tracks.is_empty() {
++                    app.ui.say(text("Select a track first.").to_owned());
++                    return;
++                }
++                p["tracks"] = json!(tracks);
++            }
++            if let Err(e) = app.run(cmd, p) {
++                app.ui.say(e.to_string());
++            }
++        }
++        Some(Easy::Insert(plugin)) => insert_on_selected(app, plugin),
++        Some(Easy::Master(plugin)) => {
++            let master = app.engine.session().tracks.iter().find(|t| t.kind == soundcraft_model::TrackKind::Master).map(|t| t.id);
++            match master {
++                Some(m) => {
++                    let free = app.engine.session().track(m).and_then(|t| t.mixer.inserts.iter().take(7).position(Option::is_none));
++                    match free.map(|slot| (slot, app.engine.execute("mix.insert", &json!({"track": m.0, "slot": slot, "plugin": plugin})))) {
++                        Some((slot, Ok(_))) => {
++                            app.show_plugin_window((m, slot), true);
++                        }
++                        Some((_, Err(e))) => app.ui.say(e.to_string()),
++                        None => app.ui.say(text("The master has no free insert slot.").to_owned()),
++                    }
++                }
++                None => app.ui.say(text("This session has no master track.").to_owned()),
++            }
++        }
++        Some(Easy::Process(id)) => app.ui.audiosuite = Some(id.to_owned()),
++        Some(Easy::Page(p)) => {
++            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("guide_page"), p));
++        }
++        None => {}
 +    }
 +    if let Some(tone) = chain {
 +        insert_chain(app, tone);
@@ -3930,10 +4593,10 @@ index 67a028c..de504e0 100644
              track_tint: 0.5,
              plugin_windows: Vec::new(),
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
-index d6cb6d9..f130bbd 100644
+index d6cb6d9..e4dff55 100644
 --- a/crates/ui-egui/src/menus.rs
 +++ b/crates/ui-egui/src/menus.rs
-@@ -89,7 +89,14 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
+@@ -89,7 +89,15 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
      ("window.config_update", "Update Active Configuration", "Window > Configurations > Update Active Configuration", None),
      ("window.config_auto_update", "Auto-Update Active Configuration", "Window > Configurations > Auto-Update Active Configuration", None),
      ("window.renderer", "Renderer", "Window > Renderer", None),
@@ -3946,10 +4609,11 @@ index d6cb6d9..f130bbd 100644
 +    ("transport.shuttle", "Shuttle", "", None),
 +    ("mix.scrub_sound", "Scrub Sound", "", None),
 +    ("window.guide", "Guide", "Window > Guide: How Do I…", Some("Cmd+Shift+H")),
++    ("window.easy", "Easy Recording and Mixing", "Window > Easy Recording and Mixing", None),
      ("meters.loudness", "Read Loudness", "", None),
      ("meters.loudness_reset", "Reset Loudness", "", None),
      ("window.ui_customization", "UI Customization", "Window > UI Customization", None),
-@@ -166,8 +173,21 @@ const RULER_ITEMS: &[(&str, &str)] =
+@@ -166,8 +174,21 @@ const RULER_ITEMS: &[(&str, &str)] =
  /// The Mix Window Views leaves the Mix window implements. Object, Analog Saturation and Delay
  /// Compensation are left out: their menu items stay disabled until the behaviour exists.
  /// The insert sections come from [`INSERT_SECTIONS`]; [`mix_view_labels`] lists both.
@@ -3973,7 +4637,7 @@ index d6cb6d9..f130bbd 100644
  
  fn mix_view_labels() -> impl Iterator<Item = &'static str> {
      INSERT_SECTIONS.iter().map(|s| s.label).chain(MIX_VIEW_LABELS.iter().copied())
-@@ -333,6 +353,12 @@ pub fn tree() -> Vec<MenuNode> {
+@@ -333,6 +354,12 @@ pub fn tree() -> Vec<MenuNode> {
      insert_path(&mut roots, "Window > Plugin Manager");
      insert_path(&mut roots, "Window > Plugin Browser");
      insert_path(&mut roots, "Window > Tuner");
@@ -3986,7 +4650,7 @@ index d6cb6d9..f130bbd 100644
      // Not in the observed catalog either; Pro Tools lists it right under Identify Sync Point.
      if let Some(clip) = roots.iter_mut().find(|n| n.path == "Clip") {
          let at = clip.children.iter().position(|n| n.path == "Clip > Identify Sync Point").map_or(clip.children.len(), |i| i + 1);
-@@ -691,6 +717,8 @@ fn mix_section_id(label: &str) -> &'static str {
+@@ -691,6 +718,8 @@ fn mix_section_id(label: &str) -> &'static str {
          "Track Color" => "color",
          "Comments" => "comments",
          "EQ Curve" => "eq_curve",
@@ -4726,14 +5390,14 @@ index 80f1e8e..3b81c21 100644
      }
  }
 diff --git a/crates/ui-egui/src/panels.rs b/crates/ui-egui/src/panels.rs
-index b6a9dcf..3c71c64 100644
+index b6a9dcf..db96094 100644
 --- a/crates/ui-egui/src/panels.rs
 +++ b/crates/ui-egui/src/panels.rs
 @@ -13,6 +13,7 @@ mod color_palette;
  mod eq_graph;
  mod eq_panel;
  pub(crate) mod escape;
-+mod hardware;
++pub mod hardware;
  mod history;
  pub(crate) mod keyboard_shortcuts;
  pub(crate) mod list_focus;
@@ -4751,7 +5415,7 @@ index 57c377d..3bb3afb 100644
                  ui.hyperlink_to("The original: github.com/storytold/soundcraft", "https://github.com/storytold/soundcraft");
              }
 diff --git a/crates/ui-egui/src/panels/extra_windows.rs b/crates/ui-egui/src/panels/extra_windows.rs
-index 416156a..2f8ee12 100644
+index 416156a..90e0918 100644
 --- a/crates/ui-egui/src/panels/extra_windows.rs
 +++ b/crates/ui-egui/src/panels/extra_windows.rs
 @@ -53,6 +53,25 @@ impl ExtraState {
@@ -4780,7 +5444,7 @@ index 416156a..2f8ee12 100644
  pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
      let flag = |v: &mut bool| {
          *v = p.get("value").and_then(Value::as_bool).unwrap_or(!*v);
-@@ -61,6 +80,47 @@ pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
+@@ -61,6 +80,52 @@ pub fn run(app: &mut SoundApp, id: &str, p: &Value) -> Option<Value> {
      Some(match id {
          "window.renderer" => flag(&mut app.extra.show_renderer),
          "window.loudness" => flag(&mut app.extra.show_loudness),
@@ -4819,6 +5483,11 @@ index 416156a..2f8ee12 100644
 +            crate::guide::STAGING_OPEN.store(v, std::sync::atomic::Ordering::Relaxed);
 +            json!({"value": v})
 +        }
++        "window.easy" => {
++            crate::guide::OPEN.store(true, std::sync::atomic::Ordering::Relaxed);
++            crate::guide::EASY_REQUESTED.store(true, std::sync::atomic::Ordering::Relaxed);
++            json!({"value": true})
++        }
 +        "window.guide" => {
 +            let now = !crate::guide::OPEN.load(std::sync::atomic::Ordering::Relaxed);
 +            let v = p.get("value").and_then(Value::as_bool).unwrap_or(now);
@@ -4828,7 +5497,7 @@ index 416156a..2f8ee12 100644
          "meters.loudness" => loudness_json(app.player.as_ref().map(soundcraft_playback::Player::loudness)),
          "meters.loudness_reset" => {
              reset_loudness(app);
-@@ -75,6 +135,8 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -75,6 +140,8 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
      auto_update(app, ctx);
      renderer(app, ctx);
      loudness(app, ctx);
@@ -4837,7 +5506,7 @@ index 416156a..2f8ee12 100644
      if !super::look_window::show(app, ctx) {
          apply_customization(app, ctx);
      }
-@@ -190,6 +252,8 @@ fn loudness_json(l: Option<Loudness>) -> Value {
+@@ -190,6 +257,8 @@ fn loudness_json(l: Option<Loudness>) -> Value {
          "max_momentary_lufs": measured(v.max_momentary_lufs),
          "true_peak_db": measured(v.true_peak_db),
          "measured_secs": v.measured_secs,
@@ -4846,7 +5515,7 @@ index 416156a..2f8ee12 100644
      })
  }
  
-@@ -212,6 +276,69 @@ fn reset_loudness(app: &mut SoundApp) {
+@@ -212,6 +281,69 @@ fn reset_loudness(app: &mut SoundApp) {
      app.meter_snapshot.loudness = Loudness::default();
  }
  
@@ -4916,7 +5585,7 @@ index 416156a..2f8ee12 100644
  /// The quietest level the Loudness window's bars show; full scale is 0.
  const LOUDNESS_BAR_FLOOR_DB: f32 = -60.0;
  
-@@ -231,7 +358,7 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -231,7 +363,7 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
      let shown = egui::Window::new(egui::RichText::new(crate::localization::text("Loudness")).font(bold(13.0)))
          .id(egui::Id::unique("Loudness"))
          .open(&mut open)
@@ -4925,7 +5594,7 @@ index 416156a..2f8ee12 100644
          .resizable(false)
          .show(ctx, |ui| {
              let value = |db: f32, unit: &str| measured(db).map_or_else(|| format!("– {unit}"), |v| format!("{v:.1} {unit}"));
-@@ -261,6 +388,8 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -261,6 +393,8 @@ fn loudness(app: &mut SoundApp, ctx: &egui::Context) {
                      ui.end_row();
                  }
              });
@@ -4936,10 +5605,10 @@ index 416156a..2f8ee12 100644
          });
 diff --git a/crates/ui-egui/src/panels/hardware.rs b/crates/ui-egui/src/panels/hardware.rs
 new file mode 100644
-index 0000000..2e4a1cd
+index 0000000..ac6f7c8
 --- /dev/null
 +++ b/crates/ui-egui/src/panels/hardware.rs
-@@ -0,0 +1,1763 @@
+@@ -0,0 +1,1819 @@
 +//! Built-in plug-ins drawn as the hardware they stand for, with their workings in view: the leveller's lamp lighting its
 +//! photocell, the plate's steel sheet rippling, the tape loop running past its heads, the rotary cabinet's horn and drum.
 +//! Every unit is an original design of the kind of machine it is, not a copy of any maker's.
@@ -5019,6 +5688,62 @@ index 0000000..2e4a1cd
 +/// The window a unit opens in, when it has a drawing of its own.
 +pub(super) fn size(plugin: &str) -> Option<Vec2> {
 +    unit(plugin).map(|_| vec2(860.0, HEIGHT + 8.0))
++}
++
++/// Whether drawn units show as plain controls instead, for everyone who prefers sliders: one switch for every window.
++pub static STANDARD_VIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++/// Whether each unit's window shows its Tips: what it does and how to use it.
++pub static SHOW_TIPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// The row at the top of a unit's window: the hardware or the standard view, and the Tips. Returns whether the
++/// standard view is on.
++pub(crate) fn view_bar(ui: &mut Ui, has_face: bool) -> bool {
++    use std::sync::atomic::Ordering::Relaxed;
++    let mut standard = STANDARD_VIEW.load(Relaxed);
++    let mut tips = SHOW_TIPS.load(Relaxed);
++    ui.horizontal(|ui| {
++        if has_face {
++            if ui
++                .selectable_label(!standard, text("Hardware view"))
++                .on_hover_text(text("The unit as a piece of gear, with a drawing of what it does"))
++                .clicked()
++            {
++                standard = false;
++            }
++            if ui.selectable_label(standard, text("Standard view")).on_hover_text(text("Plain sliders, one per setting, in every window")).clicked() {
++                standard = true;
++            }
++            ui.separator();
++        }
++        if ui.selectable_label(tips, text("Tips")).on_hover_text(text("What this does and how to use it")).clicked() {
++            tips = !tips;
++        }
++    });
++    STANDARD_VIEW.store(standard, Relaxed);
++    SHOW_TIPS.store(tips, Relaxed);
++    standard && has_face
++}
++
++/// The Tips, when they are on: what the unit does, how to use it, and how its controls work.
++pub(crate) fn tips_box(ui: &mut Ui, what: &str, how: &str) {
++    if !SHOW_TIPS.load(std::sync::atomic::Ordering::Relaxed) {
++        return;
++    }
++    let t = crate::theme::Tokens::current();
++    egui::Frame::group(ui.style()).show(ui, |ui| {
++        ui.set_width(ui.available_width());
++        ui.label(egui::RichText::new(text("What it does")).font(bold(12.0)));
++        ui.label(egui::RichText::new(text(what)).font(regular(12.0)));
++        ui.add_space(4.0);
++        ui.label(egui::RichText::new(text("How to do it")).font(bold(12.0)));
++        ui.label(egui::RichText::new(text(how)).font(regular(12.0)));
++        ui.add_space(4.0);
++        ui.label(
++            egui::RichText::new(text("Drag a knob up or down (Ctrl or Cmd for fine moves), use the arrow keys when it has focus, and double-click it to put it back where it started."))
++                .font(regular(11.0))
++                .color(t.text_dim),
++        );
++    });
 +}
 +
 +/// Whether the window of the plugin at `at` is this drawing.
@@ -6704,7 +7429,7 @@ index 0000000..2e4a1cd
 +    say_lines(p, Rect::from_min_max(pos2(r.left(), a.bottom() + 8.0), r.max), &words);
 +}
 diff --git a/crates/ui-egui/src/panels/plugins.rs b/crates/ui-egui/src/panels/plugins.rs
-index 0434229..78a83b5 100644
+index 0434229..3d0fc87 100644
 --- a/crates/ui-egui/src/panels/plugins.rs
 +++ b/crates/ui-egui/src/panels/plugins.rs
 @@ -147,7 +147,9 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
@@ -6729,17 +7454,24 @@ index 0434229..78a83b5 100644
          // A window that just opened keeps clear of the Insert Plugin panel for its first passes, in which it grows to its
          // contents. Later it stays where the user puts it. The reusable window now showing another plugin starts out
          // where it stood.
-@@ -368,10 +374,23 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -368,10 +374,29 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                      // In the theme's text colour, which reads in every theme; the words say it is a refusal.
                      ui.label(egui::RichText::new(said).color(Tokens::current().text).strong());
                  }
+-                if super::eq_panel::shows(&at_param) {
 +                let on_master = app.engine.session().track(tid).is_some_and(|t| t.kind == soundcraft_model::TrackKind::Master);
 +                crate::guide::MASTERING.store(on_master, std::sync::atomic::Ordering::Relaxed);
-+                if super::hardware::shows(&at_param) {
++                // a drawn unit can always go back to plain sliders, and every plug-in has its Tips
++                let drawn_face = super::hardware::shows(&at_param) || super::eq_panel::shows(&at_param);
++                let standard = if instrument { false } else { super::hardware::view_bar(ui, drawn_face) };
++                if let Some(unit) = crate::guide::unit(&ins.plugin).filter(|_| !instrument) {
++                    super::hardware::tips_box(ui, unit.what, unit.start);
++                }
++                if !standard && super::hardware::shows(&at_param) {
 +                    super::hardware::show(app, ui, &at_param, info, &ins.params);
 +                    return;
 +                }
-                 if super::eq_panel::shows(&at_param) {
++                if !standard && super::eq_panel::shows(&at_param) {
                      super::eq_panel::eq_panel(app, ui, &at_param, info, &ins.params, skin.as_ref());
                      return;
                  }
@@ -6753,7 +7485,7 @@ index 0434229..78a83b5 100644
                  egui::ScrollArea::vertical().show(ui, |ui| {
                      egui::Grid::new(("pg", tid.0, slot)).num_columns(3).show(ui, |ui| {
                          // Built-in parameters are translated; a third-party plugin supplies its own names.
-@@ -379,7 +398,7 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -379,7 +404,7 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                          for p in info.params {
                              let v = ins.params.get(p.id).copied().unwrap_or(p.default);
                              let label_text = if localize_params { crate::localization::text(p.name) } else { p.name };
