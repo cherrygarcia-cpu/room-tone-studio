@@ -1,4 +1,5 @@
 // One description of every control. The page draws it as HTML, the headset draws it on the slate.
+import {standardRows} from "./stdfx.js"
 import {SHAPES, MATERIALS, TEXTURES, MOTIONS, PROPS, DRIFT_FORMS, LININGS, ROOMS, roomTail, SPACES, SEAT, clamp, yawTimes, ground, newObject, newProp, newScene} from "./field.js"
 import {SETUPS, SONGS, EVERY} from "./setups.js"
 import {effectRows} from "./advice.js"
@@ -196,10 +197,19 @@ const panelOf = (app, mode) => {
         return {title: item ? item.type : "Build", say: item ? PROPS[item.type].say : "Walls, rooms and tubes that decide where sound can go.", rows}
     }
     if (mode === "play") {return {title: "Play", say: "An instrument in the air, and the tone it plays with.", rows: playRows(app)}}
+    // Effects: the standard ones, done with things in the room, then each one by hand, for the chosen track
+    if (mode === "effects") {
+        // the copies an effect makes are part of their sound, so only the sounds themselves are listed
+        const list = scene.objects.filter(q => !q.twin); if (!list.length) {return {title: "Effects", say: "Add a sound first.", rows}}
+        const pick = list.find(q => q.id === app.selectedId) ?? list.find(q => q.id === app.lastSound) ?? list[0]
+        rows.push({t: "choice", label: "Track", get: () => pick.id, set: v => {app.select(v, true); app.paneStale = true}, opts: list.map(q => ({v: q.id, name: q.name}))}, {t: "text", label: "Name", get: () => pick.name, set: v => {pick.name = v || "Sound"; app.onRename?.(pick)}},
+            ...standardRows(app, pick), {t: "note", text: "By hand: each effect on its own, and what to reach for when something is wrong."}, ...effectRows(app, pick))
+        return {title: "Effects", say: `${pick.name}: doubling, echoes, rooms, movement, tone and dirt, each done with a real thing. Any number at once.`, rows}
+    }
     if (mode === "particles") {
-        const list = scene.objects
+        const list = scene.objects.filter(q => !q.twin)
         if (!list.length) {return {title: "Particles", say: "Add a sound first.", rows}}
-        const pick = app.selected ?? list.find(q => q.id === app.lastSound) ?? list[0]
+        const pick = list.find(q => q.id === app.selectedId) ?? list.find(q => q.id === app.lastSound) ?? list[0]
         rows.push({t: "toggle", label: "Every sound in particles", say: "off: every sound is whole again, where it stands", get: () => allSplit(scene), set: v => app.dust(v)},
             {t: "choice", label: "Track", get: () => pick.id, set: v => {app.select(v, true); app.paneStale = true}, opts: list.map(q => ({v: q.id, name: `${q.name}${q.swarm ? " ·" : ""}`}))},
             {t: "text", label: "Name", get: () => pick.name, set: v => {pick.name = v || "Sound"; app.onRename?.(pick)}},
@@ -210,19 +220,12 @@ const panelOf = (app, mode) => {
     if (mode === "lab") {return {title: "Lab", say: "See what sound does to real things.", rows: app.lab.rows()}}
     if (mode === "match") {return {title: "Match", say: "Bring your mix toward one you like, by moving things first.", rows: matchRows(app)}}
     if (mode === "setups") {
-        const part = app.setupTab ?? "Places"; rows.push({t: "tabs", get: () => part, set: v => {app.setupTab = v; if (v === "Packages") {app.listenAll()}}, opts: ["Places", "Spaces", "Effects", "Packages", "Arrangements"]})
+        const part = app.setupTab === "Effects" ? "Places" : app.setupTab ?? "Places"; rows.push({t: "tabs", get: () => part, set: v => {app.setupTab = v; if (v === "Packages") {app.listenAll()}}, opts: ["Places", "Spaces", "Packages", "Arrangements"]})
         // the place the whole mix is in: clean open ground unless you choose another
         if (part === "Spaces") {
             const keep = new Set(["Guide floor", "Hold the mix still in the circle", "Glass round the desk", "Far sounds stay in time", "Thickness of the air"])
             rows.push(...panelOf(app, "space").rows.filter(r => !keep.has(r.label)), {t: "buttons", opts: [{name: "Back to clean open ground", do: () => app.setSpace("Open ground")}]})
             return {title: "Setups", say: `${scene.space}: ${SPACES[scene.space].say}`, rows}
-        }
-        // each sound's effects live here, a track at a time
-        if (part === "Effects") {
-            const list = scene.objects; if (!list.length) {return {title: "Setups", say: "Add a sound first.", rows}}
-            const pick = app.selected ?? list.find(q => q.id === app.lastSound) ?? list[0]
-            rows.push({t: "choice", label: "Track", get: () => pick.id, set: v => {app.select(v, true); app.paneStale = true}, opts: list.map(q => ({v: q.id, name: q.name}))}, {t: "text", label: "Name", get: () => pick.name, set: v => {pick.name = v || "Sound"; app.onRename?.(pick)}}, ...effectRows(app, pick))
-            return {title: "Setups", say: `${pick.name}: low cut, top cut, EQ, de-ess, limit and echo.`, rows}
         }
         if (part === "Packages") {return {title: "Setups", say: "One press treats a whole group, or the whole mix.", rows: [...rows, ...packRows(app)]}}
         if (part === "Arrangements") {

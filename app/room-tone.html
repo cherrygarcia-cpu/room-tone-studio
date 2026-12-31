@@ -28,7 +28,7 @@ button:hover{background:#546b76}button[aria-pressed=true]{background:var(--ink);
 .snd img{width:32px;height:32px;margin:-3px -3px -3px -5px;flex:none}.snd i{width:7px;height:24px;border-radius:2px;background:var(--c);transform-origin:50% 100%;transform:scaleY(0);box-shadow:none;flex:none}.snd{border-bottom:3px solid var(--c)}
 </style>
 <nav id="bar" aria-label="Studio"><h1>Room Tone</h1>
-<button type="button" data-m="sound">Sound</button><button type="button" data-m="play">Play</button><button type="button" data-m="way">Build</button><button type="button" data-m="setups">Setups</button><button type="button" data-m="files">Session</button><button type="button" data-m="export">Print</button>
+<button type="button" data-m="sound">Sound</button><button type="button" data-m="play">Play</button><button type="button" data-m="way">Build</button><button type="button" data-m="setups">Setups</button><button type="button" data-m="effects">Effects</button><button type="button" data-m="files">Session</button><button type="button" data-m="export">Print</button>
 <button type="button" id="dust" aria-pressed="false" title="P. Particles: every sound at once, or each track's own. Shift P puts every sound into particles and back"></button><span class="gap"></span><button type="button" id="save" title="Ctrl or Cmd S. Add Shift to save as a new file"></button><button type="button" id="saveas" title="Ctrl or Cmd, Shift and S. Keeps this one and carries on in a new file"></button><button type="button" id="undo" aria-label="Undo"></button><button type="button" id="viewbtn"></button><button type="button" id="vr2" hidden>Headset</button><button type="button" id="ar2" hidden>My room</button></nav>
 <div id="list" aria-label="Sounds"></div>
 
@@ -6227,16 +6227,16 @@ CanvasRenderingContext2D.prototype.roundRect ??= function (x, y, w, h, r) {r = M
      *
      * @param {number} layer - The layer to set.
      */
-    set(layer) {
-      this.mask = (1 << layer | 0) >>> 0;
+    set(layer2) {
+      this.mask = (1 << layer2 | 0) >>> 0;
     }
     /**
      * Adds membership of the given layer.
      *
      * @param {number} layer - The layer to enable.
      */
-    enable(layer) {
-      this.mask |= 1 << layer | 0;
+    enable(layer2) {
+      this.mask |= 1 << layer2 | 0;
     }
     /**
      * Adds membership to all layers.
@@ -6249,16 +6249,16 @@ CanvasRenderingContext2D.prototype.roundRect ??= function (x, y, w, h, r) {r = M
      *
      * @param {number} layer - The layer to toggle.
      */
-    toggle(layer) {
-      this.mask ^= 1 << layer | 0;
+    toggle(layer2) {
+      this.mask ^= 1 << layer2 | 0;
     }
     /**
      * Removes membership of the given layer.
      *
      * @param {number} layer - The layer to enable.
      */
-    disable(layer) {
-      this.mask &= ~(1 << layer | 0);
+    disable(layer2) {
+      this.mask &= ~(1 << layer2 | 0);
     }
     /**
      * Removes the membership from all layers.
@@ -6282,8 +6282,8 @@ CanvasRenderingContext2D.prototype.roundRect ??= function (x, y, w, h, r) {r = M
      * @param {number} layer - The layer to test.
      * @return {boolean } Whether the given layer is enabled or not.
      */
-    isEnabled(layer) {
-      return (this.mask & (1 << layer | 0)) !== 0;
+    isEnabled(layer2) {
+      return (this.mask & (1 << layer2 | 0)) !== 0;
     }
   };
   var _object3DId = 0;
@@ -16962,14 +16962,14 @@ CanvasRenderingContext2D.prototype.roundRect ??= function (x, y, w, h, r) {r = M
         function buildLidFaces() {
           const start2 = verticesArray.length / 3;
           if (bevelEnabled) {
-            let layer = 0;
-            let offset = vlen * layer;
+            let layer2 = 0;
+            let offset = vlen * layer2;
             for (let i = 0; i < flen; i++) {
               const face = faces[i];
               f3(face[2] + offset, face[1] + offset, face[0] + offset);
             }
-            layer = steps + bevelSegments * 2;
-            offset = vlen * layer;
+            layer2 = steps + bevelSegments * 2;
+            offset = vlen * layer2;
             for (let i = 0; i < flen; i++) {
               const face = faces[i];
               f3(face[0] + offset, face[1] + offset, face[2] + offset);
@@ -32440,10 +32440,10 @@ void main() {
           const textureProperties = properties.get(renderTarget.texture);
           _gl.framebufferTexture2D(_gl.FRAMEBUFFER, _gl.COLOR_ATTACHMENT0, _gl.TEXTURE_CUBE_MAP_POSITIVE_X + activeCubeFace, textureProperties.__webglTexture, activeMipmapLevel);
         } else if (isRenderTarget3D) {
-          const layer = activeCubeFace;
+          const layer2 = activeCubeFace;
           for (let i = 0; i < renderTarget.textures.length; i++) {
             const textureProperties = properties.get(renderTarget.textures[i]);
-            _gl.framebufferTextureLayer(_gl.FRAMEBUFFER, _gl.COLOR_ATTACHMENT0 + i, textureProperties.__webglTexture, activeMipmapLevel, layer);
+            _gl.framebufferTextureLayer(_gl.FRAMEBUFFER, _gl.COLOR_ATTACHMENT0 + i, textureProperties.__webglTexture, activeMipmapLevel, layer2);
           }
         } else if (renderTarget !== null && activeMipmapLevel !== 0) {
           const textureProperties = properties.get(renderTarget.texture);
@@ -37747,7 +37747,7 @@ void main() {
       if (w > 1e-3 && h > 1e-3) {
         g.add(slab(w, h, d, m, x, y, z));
       }
-    }, put2 = (geometry) => g.add(new Mesh(geometry, m)), lines = (geometry) => g.add(new LineSegments(geometry, new LineBasicMaterial({ color, transparent: true, opacity: 0.8 })));
+    }, put3 = (geometry) => g.add(new Mesh(geometry, m)), lines = (geometry) => g.add(new LineSegments(geometry, new LineBasicMaterial({ color, transparent: true, opacity: 0.8 })));
     const hoop = (r, z, up = false, y = 0) => {
       const pts = Array.from({ length: 49 }, (_, i) => {
         const a = i / 48 * Math.PI * 2;
@@ -37761,13 +37761,13 @@ void main() {
       floor2 = false;
       round2 = new CylinderGeometry(0.5, tip, 1, 48, 1, true).rotateX(Math.PI / 2);
       if (solid2 > 0.02) {
-        put2(round2);
+        put3(round2);
         if (shape === "Cone") {
-          put2(new CircleGeometry(tip, 24).translate(0, 0, -0.5));
+          put3(new CircleGeometry(tip, 24).translate(0, 0, -0.5));
         }
         if (p.open < 0.97) {
           for (const z of shape === "Pipe" ? [-0.5, 0.5] : [0.5]) {
-            put2(new RingGeometry(half, 0.5, 48).translate(0, 0, z));
+            put3(new RingGeometry(half, 0.5, 48).translate(0, 0, z));
           }
         }
       }
@@ -37784,8 +37784,8 @@ void main() {
         const cap = Math.acos(0.5);
         round2 = new SphereGeometry(1, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.5, 1, 0.5).translate(0, -0.5, 0);
         if (solid2 > 0.02) {
-          put2(new SphereGeometry(1, 48, 10, 0, Math.PI * 2, 0, cap).scale(0.5, 1, 0.5).translate(0, -0.5, 0));
-          put2(new SphereGeometry(1, 48, 8, open ? Math.PI / 2 + s2 : 0, open ? Math.PI * 2 - 2 * s2 : Math.PI * 2, cap, Math.PI / 2 - cap).scale(0.5, 1, 0.5).translate(0, -0.5, 0));
+          put3(new SphereGeometry(1, 48, 10, 0, Math.PI * 2, 0, cap).scale(0.5, 1, 0.5).translate(0, -0.5, 0));
+          put3(new SphereGeometry(1, 48, 8, open ? Math.PI / 2 + s2 : 0, open ? Math.PI * 2 - 2 * s2 : Math.PI * 2, cap, Math.PI / 2 - cap).scale(0.5, 1, 0.5).translate(0, -0.5, 0));
         }
         hoop(0.5, 0, true, -0.495);
         hoop(0.5 * Math.sin(cap), 0, true, 0);
@@ -37793,8 +37793,8 @@ void main() {
       } else {
         round2 = new CylinderGeometry(0.5, 0.5, 1, 48, 1, true);
         if (solid2 > 0.02) {
-          put2(new CylinderGeometry(0.5, 0.5, 0.5, 48, 1, true).translate(0, 0.25, 0));
-          put2(new CylinderGeometry(0.5, 0.5, 0.5, 48, 1, true, open ? s2 : 0, open ? Math.PI * 2 - 2 * s2 : Math.PI * 2).translate(0, -0.25, 0));
+          put3(new CylinderGeometry(0.5, 0.5, 0.5, 48, 1, true).translate(0, 0.25, 0));
+          put3(new CylinderGeometry(0.5, 0.5, 0.5, 48, 1, true, open ? s2 : 0, open ? Math.PI * 2 - 2 * s2 : Math.PI * 2).translate(0, -0.25, 0));
           const lid = new Mesh(new CircleGeometry(0.5, 48).rotateX(-Math.PI / 2).translate(0, 0.5, 0), m.clone());
           lid.material.opacity *= 0.3;
           lid.material.depthWrite = false;
@@ -38319,7 +38319,7 @@ void main() {
         v.x *= k;
         v.z *= k;
       }), arch = new TorusGeometry(3.6, 0.42, 8, 24, Math.PI), cols = [], arcs = [], ribs = [], pane = [], o = new Object3D();
-      const put2 = (list, x, y, z, ry = 0, s2 = 1) => {
+      const put3 = (list, x, y, z, ry = 0, s2 = 1) => {
         o.position.set(x, y, z);
         o.rotation.set(0, ry, 0);
         o.scale.setScalar(s2);
@@ -38329,15 +38329,15 @@ void main() {
       for (let i = 0; i < 9; i++) {
         const z = 17 - i * 7.4;
         for (const x of [-7.5, 7.5]) {
-          put2(cols, x, 7.5, z);
+          put3(cols, x, 7.5, z);
           if (i < 8) {
-            put2(arcs, x, 15, z - 3.7, Math.PI / 2);
+            put3(arcs, x, 15, z - 3.7, Math.PI / 2);
           }
           if (i < 8) {
-            put2(pane, x * 1.86, 13, z - 3.7, x > 0 ? -Math.PI / 2 : Math.PI / 2);
+            put3(pane, x * 1.86, 13, z - 3.7, x > 0 ? -Math.PI / 2 : Math.PI / 2);
           }
         }
-        put2(ribs, 0, 15.2, z, 0, 2.08);
+        put3(ribs, 0, 15.2, z, 0, 2.08);
       }
       const many2 = (geo, mt, list) => {
         const q = new InstancedMesh(geo, mt, list.length);
@@ -38535,1073 +38535,6 @@ void main() {
     g.userData.look = look;
     return g;
   };
-
-  // src/songs.json
-  var songs_default = {
-    hydrogen: {
-      title: "Hydrogen",
-      by: "Software-Entwicklungskit",
-      say: "lead voice and harmonies over a synth groove",
-      bpm: 132,
-      frames: 3490910,
-      space: "Big studio",
-      tracks: [
-        {
-          name: "Lead vocal",
-          file: "hydrogen-lead-vocal",
-          look: "voice",
-          part: "Guitar",
-          loud: -23.1,
-          at: [
-            0,
-            2,
-            1.6,
-            0.35
-          ],
-          more: {},
-          from: [
-            "VOX LEAD"
-          ]
-        },
-        {
-          name: "Drums",
-          file: "hydrogen-drums",
-          look: "drums",
-          part: "Kick",
-          loud: -16.6,
-          at: [
-            0,
-            3.4,
-            1.1,
-            0.9
-          ],
-          more: {},
-          from: [
-            "MAIN DRUMS"
-          ]
-        },
-        {
-          name: "Break",
-          file: "hydrogen-break",
-          look: "drums",
-          part: "Snare",
-          loud: -21.3,
-          at: [
-            -34,
-            3.4,
-            1.2,
-            0.7
-          ],
-          more: {},
-          from: [
-            "DRUMS BREAK 2"
-          ]
-        },
-        {
-          name: "Hats",
-          file: "hydrogen-hats",
-          look: "hat",
-          part: "Hats",
-          loud: -31.4,
-          at: [
-            24,
-            2.8,
-            1.8,
-            0.3
-          ],
-          more: {},
-          from: [
-            "HH"
-          ]
-        },
-        {
-          name: "Synth",
-          file: "hydrogen-synth",
-          look: "synth",
-          part: "Bass",
-          loud: -26.3,
-          at: [
-            40,
-            3.2,
-            1.3,
-            1.1
-          ],
-          more: {},
-          from: [
-            "MINILOGUE SYNTH"
-          ]
-        },
-        {
-          name: "Harmonies",
-          file: "hydrogen-harmonies",
-          look: "choir",
-          part: "Choir pad",
-          loud: -29.4,
-          at: [
-            -70,
-            4,
-            2,
-            1.6
-          ],
-          more: {
-            shape: "Sheet"
-          },
-          from: [
-            "BGVOX HARMONY"
-          ]
-        },
-        {
-          name: "Aahs",
-          file: "hydrogen-aahs",
-          look: "choir",
-          part: "Horn",
-          loud: -36,
-          at: [
-            75,
-            4,
-            2.2,
-            1.6
-          ],
-          more: {
-            shape: "Sheet"
-          },
-          from: [
-            "BGVOX AAHH"
-          ]
-        },
-        {
-          name: "Grain clouds",
-          file: "hydrogen-grain-clouds",
-          look: "spark",
-          part: "Bowed glass",
-          loud: -28.3,
-          at: [
-            150,
-            3.4,
-            2.4,
-            1.2
-          ],
-          more: {
-            shape: "Cloud",
-            motion: "Orbit",
-            speed: 0.02
-          },
-          from: [
-            "MICROCOSM EFFECT"
-          ]
-        },
-        {
-          name: "Beeps",
-          file: "hydrogen-beeps",
-          look: "bells",
-          part: "Bells",
-          loud: -33.6,
-          at: [
-            -120,
-            2.6,
-            2.2,
-            0.25
-          ],
-          more: {
-            motion: "Wander",
-            speed: 0.1,
-            reach: 0.8
-          },
-          from: [
-            "BEEPS"
-          ]
-        }
-      ]
-    },
-    lithium: {
-      title: "Lithium",
-      by: "Software-Entwicklungskit",
-      say: "the big one: house drums, distorted arpeggio, five layers of voices",
-      bpm: 124,
-      frames: 3716129,
-      space: "Big studio",
-      tracks: [
-        {
-          name: "Lead vocal",
-          file: "lithium-lead-vocal",
-          look: "voice",
-          part: "Guitar",
-          loud: -23.4,
-          at: [
-            0,
-            2,
-            1.6,
-            0.35
-          ],
-          more: {},
-          from: [
-            "VOX LEAD"
-          ]
-        },
-        {
-          name: "Kick",
-          file: "lithium-kick",
-          look: "kick",
-          part: "Kick",
-          loud: -17.5,
-          at: [
-            0,
-            3.2,
-            1,
-            0.7
-          ],
-          more: {},
-          from: [
-            "KICK",
-            "OFF KICK"
-          ]
-        },
-        {
-          name: "House beat",
-          file: "lithium-house-beat",
-          look: "drums",
-          part: "Snare",
-          loud: -22.8,
-          at: [
-            -22,
-            3.4,
-            1.2,
-            0.9
-          ],
-          more: {},
-          from: [
-            "HOUSE BEAT"
-          ]
-        },
-        {
-          name: "Breaks",
-          file: "lithium-breaks",
-          look: "drums",
-          part: "Hand drums",
-          loud: -20.4,
-          at: [
-            28,
-            3.6,
-            1.2,
-            0.9
-          ],
-          more: {},
-          from: [
-            "BREAK BEAT",
-            "CRUSH BREAK",
-            "TOM BREAK"
-          ]
-        },
-        {
-          name: "Hats and cymbals",
-          file: "lithium-hats-and-cymbals",
-          look: "hat",
-          part: "Hats",
-          loud: -30.8,
-          at: [
-            18,
-            2.6,
-            1.9,
-            0.3
-          ],
-          more: {},
-          from: [
-            "ALT HH",
-            "HATS",
-            "HAT FILL",
-            "CRASH FADE"
-          ]
-        },
-        {
-          name: "Toms and snares",
-          file: "lithium-toms-and-snares",
-          look: "toms",
-          part: "Hand drums",
-          loud: -24.1,
-          at: [
-            -52,
-            3.2,
-            1.2,
-            0.8
-          ],
-          more: {},
-          from: [
-            "TOMS",
-            "SNARE BUILD"
-          ]
-        },
-        {
-          name: "Synth",
-          file: "lithium-synth",
-          look: "synth",
-          part: "Bass",
-          loud: -27.6,
-          at: [
-            46,
-            3,
-            1.3,
-            1
-          ],
-          more: {},
-          from: [
-            "MINILOGUE_SYNTH"
-          ]
-        },
-        {
-          name: "Distorted arpeggio",
-          file: "lithium-distorted-arpeggio",
-          look: "electric",
-          part: "Horn",
-          loud: -28.9,
-          at: [
-            -96,
-            3.4,
-            1.8,
-            0.8
-          ],
-          more: {
-            motion: "Swing",
-            speed: 0.05,
-            reach: 1
-          },
-          from: [
-            "ARP DIST"
-          ]
-        },
-        {
-          name: "Backing voices",
-          file: "lithium-backing-voices",
-          look: "choir",
-          part: "Choir pad",
-          loud: -27.3,
-          at: [
-            72,
-            3.4,
-            1.9,
-            1.4
-          ],
-          more: {
-            shape: "Sheet"
-          },
-          from: [
-            "BGVOX MAIN"
-          ]
-        },
-        {
-          name: "Backing voices left",
-          file: "lithium-backing-voices-left",
-          look: "choir",
-          part: "Choir pad",
-          loud: -31.6,
-          at: [
-            -74,
-            3.4,
-            1.9,
-            1.4
-          ],
-          more: {
-            shape: "Sheet"
-          },
-          from: [
-            "BGVOX 1",
-            "BGVOX 2"
-          ]
-        },
-        {
-          name: "Backing voices high",
-          file: "lithium-backing-voices-high",
-          look: "choir",
-          part: "Bells",
-          loud: -29.2,
-          at: [
-            118,
-            3.4,
-            2.4,
-            1
-          ],
-          more: {},
-          from: [
-            "BGVOX 3"
-          ]
-        },
-        {
-          name: "Glitched harmony",
-          file: "lithium-glitched-harmony",
-          look: "spark",
-          part: "Bowed glass",
-          loud: -26.9,
-          at: [
-            180,
-            3.6,
-            2.2,
-            1.4
-          ],
-          more: {
-            shape: "Cloud",
-            motion: "Orbit",
-            speed: 0.03
-          },
-          from: [
-            "BGVOX HARMONY GLITCH"
-          ]
-        },
-        {
-          name: "Piano and pads",
-          file: "lithium-piano-and-pads",
-          look: "piano",
-          part: "Horn",
-          loud: -31.6,
-          at: [
-            -140,
-            4,
-            1.4,
-            1.5
-          ],
-          more: {},
-          from: [
-            "FILL PIANO",
-            "ECHO PAD",
-            "MELODY PAD"
-          ]
-        }
-      ]
-    },
-    potassium: {
-      title: "Potassium",
-      by: "Software-Entwicklungskit",
-      say: "slow and wide: keys, mallets, deep pad, broken beats",
-      bpm: 90,
-      frames: 3072e3,
-      space: "Cathedral",
-      tracks: [
-        {
-          name: "Lead vocal",
-          file: "potassium-lead-vocal",
-          look: "voice",
-          part: "Guitar",
-          loud: -25.5,
-          at: [
-            0,
-            2,
-            1.6,
-            0.35
-          ],
-          more: {},
-          from: [
-            "VOX LEAD"
-          ]
-        },
-        {
-          name: "Pad and bass",
-          file: "potassium-pad-and-bass",
-          look: "synthbass",
-          part: "Bass",
-          loud: -11.5,
-          at: [
-            0,
-            5,
-            1.4,
-            2.6
-          ],
-          more: {
-            shape: "Sheet"
-          },
-          from: [
-            "PAD + BASS"
-          ]
-        },
-        {
-          name: "Synth",
-          file: "potassium-synth",
-          look: "synth",
-          part: "Horn",
-          loud: -19.6,
-          at: [
-            48,
-            3.2,
-            1.4,
-            1
-          ],
-          more: {},
-          from: [
-            "MINILOGUE_SYNTH"
-          ]
-        },
-        {
-          name: "Drums",
-          file: "potassium-drums",
-          look: "drums",
-          part: "Kick",
-          loud: -28.3,
-          at: [
-            -14,
-            3.2,
-            1.1,
-            0.9
-          ],
-          more: {},
-          from: [
-            "BREAKBEAT",
-            "END DRUMS",
-            "KICK HATS",
-            "TRAP BEAT"
-          ]
-        },
-        {
-          name: "Snare",
-          file: "potassium-snare",
-          look: "snare",
-          part: "Snare",
-          loud: -31.8,
-          at: [
-            12,
-            2.8,
-            1.3,
-            0.4
-          ],
-          more: {},
-          from: [
-            "SNARE"
-          ]
-        },
-        {
-          name: "Hats",
-          file: "potassium-hats",
-          look: "hat",
-          part: "Hats",
-          loud: -36.3,
-          at: [
-            30,
-            2.6,
-            1.8,
-            0.3
-          ],
-          more: {},
-          from: [
-            "HATS"
-          ]
-        },
-        {
-          name: "Keys",
-          file: "potassium-keys",
-          look: "epiano",
-          part: "Hand drums",
-          loud: -25,
-          at: [
-            -50,
-            2.8,
-            1.3,
-            0.9
-          ],
-          more: {},
-          from: [
-            "KEYS"
-          ]
-        },
-        {
-          name: "Mallets",
-          file: "potassium-mallets",
-          look: "mallets",
-          part: "Bells",
-          loud: -41,
-          at: [
-            86,
-            2.8,
-            1.6,
-            0.7
-          ],
-          more: {},
-          from: [
-            "MALLET"
-          ]
-        },
-        {
-          name: "Backing voices",
-          file: "potassium-backing-voices",
-          look: "choir",
-          part: "Choir pad",
-          loud: -29.1,
-          at: [
-            -92,
-            3.6,
-            2,
-            1.6
-          ],
-          more: {
-            shape: "Sheet"
-          },
-          from: [
-            "BGVOX ALT"
-          ]
-        },
-        {
-          name: "Grain clouds",
-          file: "potassium-grain-clouds",
-          look: "spark",
-          part: "Bowed glass",
-          loud: -31.2,
-          at: [
-            170,
-            4,
-            2.4,
-            1.6
-          ],
-          more: {
-            shape: "Cloud",
-            motion: "Orbit",
-            speed: 0.02
-          },
-          from: [
-            "MICROCOSM_EFFECT"
-          ]
-        },
-        {
-          name: "Riser",
-          file: "potassium-riser",
-          look: "spark",
-          part: "Hand drums",
-          loud: -28.6,
-          at: [
-            -150,
-            4,
-            1.6,
-            0.6
-          ],
-          more: {
-            motion: "Spiral",
-            speed: 0.05,
-            reach: 1.5
-          },
-          from: [
-            "BUILD"
-          ]
-        }
-      ]
-    },
-    caesium: {
-      title: "Caesium",
-      by: "Software-Entwicklungskit",
-      say: "six vocal parts: put a choir round yourself",
-      bpm: 130,
-      frames: 2835692,
-      space: "Cathedral",
-      tracks: [
-        {
-          name: "Lead vocal",
-          file: "caesium-lead-vocal",
-          look: "voice",
-          part: "Guitar",
-          loud: -24,
-          at: [
-            0,
-            1.9,
-            1.6,
-            0.35
-          ],
-          more: {},
-          from: [
-            "VOX LEAD"
-          ]
-        },
-        {
-          name: "Main voices",
-          file: "caesium-main-voices",
-          look: "choir",
-          part: "Choir pad",
-          loud: -26.4,
-          at: [
-            -38,
-            3,
-            1.8,
-            1.2
-          ],
-          more: {
-            shape: "Sheet"
-          },
-          from: [
-            "BGVOX MAIN"
-          ]
-        },
-        {
-          name: "Second voices",
-          file: "caesium-second-voices",
-          look: "choir",
-          part: "Horn",
-          loud: -22.1,
-          at: [
-            38,
-            3,
-            1.8,
-            1
-          ],
-          more: {},
-          from: [
-            "BGVOX ALT"
-          ]
-        },
-        {
-          name: "Harmony",
-          file: "caesium-harmony",
-          look: "choir",
-          part: "Choir pad",
-          loud: -22.8,
-          at: [
-            -84,
-            3.2,
-            2,
-            1.4
-          ],
-          more: {
-            shape: "Sheet"
-          },
-          from: [
-            "BGVOX HARMONY"
-          ]
-        },
-        {
-          name: "High voices",
-          file: "caesium-high-voices",
-          look: "choir",
-          part: "Bells",
-          loud: -27.8,
-          at: [
-            84,
-            3.2,
-            2.6,
-            1.2
-          ],
-          more: {},
-          from: [
-            "BGVOX HIGH"
-          ]
-        },
-        {
-          name: "Echoing voices",
-          file: "caesium-echoing-voices",
-          look: "choir",
-          part: "Bowed glass",
-          loud: -30.5,
-          at: [
-            180,
-            4.6,
-            2.6,
-            2
-          ],
-          more: {
-            shape: "Cloud"
-          },
-          from: [
-            "BGVOX ECHO"
-          ]
-        },
-        {
-          name: "Synth",
-          file: "caesium-synth",
-          look: "synth",
-          part: "Bass",
-          loud: -22,
-          at: [
-            0,
-            4.4,
-            1.3,
-            1.6
-          ],
-          more: {},
-          from: [
-            "MINILOGUE_SYNTH"
-          ]
-        },
-        {
-          name: "Kick",
-          file: "caesium-kick",
-          look: "kick",
-          part: "Kick",
-          loud: -18.9,
-          at: [
-            0,
-            3.2,
-            1,
-            0.7
-          ],
-          more: {},
-          from: [
-            "KICK"
-          ]
-        },
-        {
-          name: "Break",
-          file: "caesium-break",
-          look: "drums",
-          part: "Snare",
-          loud: -23.5,
-          at: [
-            18,
-            3.4,
-            1.2,
-            0.8
-          ],
-          more: {},
-          from: [
-            "BREAK"
-          ]
-        },
-        {
-          name: "Hats",
-          file: "caesium-hats",
-          look: "hat",
-          part: "Hats",
-          loud: -31.4,
-          at: [
-            -18,
-            2.6,
-            1.8,
-            0.3
-          ],
-          more: {},
-          from: [
-            "ALT HATS"
-          ]
-        },
-        {
-          name: "Scratches",
-          file: "caesium-scratches",
-          look: "talk",
-          part: "Hand drums",
-          loud: -28.5,
-          at: [
-            58,
-            2.8,
-            1.3,
-            0.5
-          ],
-          more: {},
-          from: [
-            "FILL SCRATCH"
-          ]
-        },
-        {
-          name: "Grain clouds",
-          file: "caesium-grain-clouds",
-          look: "spark",
-          part: "Hand drums",
-          loud: -39.9,
-          at: [
-            -135,
-            3.6,
-            2.2,
-            1.2
-          ],
-          more: {
-            shape: "Cloud",
-            motion: "Orbit",
-            speed: 0.03
-          },
-          from: [
-            "MICROCOSM_EFFECT"
-          ]
-        }
-      ]
-    }
-  };
-
-  // src/setups.js
-  var DEMO = [["Kick", "0-kick"], ["Snare", "1-snare"], ["Hats", "2-hats"], ["Hand drums", "3-hand-drums"], ["Bass", "4-bass"], ["Choir pad", "5-choir-pad"], ["Guitar", "6-guitar"], ["Horn", "7-horn"], ["Bells", "8-bells"], ["Bowed glass", "9-bowed-glass"]];
-  var yaw = (d) => [0, Math.sin(d * Math.PI / 360), 0, Math.cos(d * Math.PI / 360)];
-  var s = (v) => [v, v, v];
-  var on = (a, far2, y) => ({ pos: [Math.sin(a * Math.PI / 180) * far2, y, -Math.cos(a * Math.PI / 180) * far2], rot: yaw(-a) });
-  var SETUPS = {
-    "The band in the room": {
-      say: "everyone close, the choir and horn behind the glass",
-      space: "Control room",
-      softness: 0.5,
-      answer: 0.5,
-      o: {
-        "Kick": { pos: [-0.3, 1, -2.3], size: s(0.5), shape: "Column", material: "Skin", body: 0.35, spring: 0.3, weight: 0.2, level: 2 },
-        "Snare": { pos: [-1.1, 1.3, -2.05], size: [0.34, 0.16, 0.34], shape: "Column", material: "Steel", body: 0.12, level: 5 },
-        "Hats": { pos: [0.95, 1.75, -2.1], size: s(0.24), shape: "Cloud", level: 4 },
-        "Hand drums": { pos: [-2.35, 0.95, -1], size: [0.4, 0.75, 0.4], shape: "Column", material: "Wood", body: 0.3, rot: yaw(62), level: -2 },
-        "Bass": { pos: [0.75, 1.05, -2.35], size: [0.6, 0.6, 0.35], amp: true, drive: 0.35, shovedBy: "Kick", shove: 0.35, level: -2 },
-        "Choir pad": { pos: [0, 2.3, -6.6], size: [4.2, 1.1, 0.5], shape: "Sheet", level: 1 },
-        "Guitar": { pos: [2.3, 1.25, -1.15], size: [0.9, 0.6, 0.3], shape: "Sphere", material: "Wood", body: 0.3, rot: yaw(-62), level: 1 },
-        "Horn": { pos: [0.1, 1.65, -4.4], size: [0.5, 0.5, 0.9], shape: "Horn", focus: 0.6, level: -5 },
-        "Bells": { pos: [-1.6, 2.3, 1.2], size: s(0.3), shape: "Spiral", material: "Glass", body: 0.3, motion: "Wander", speed: 0.12, reach: 0.8, level: 4 },
-        "Bowed glass": { pos: [1.7, 2.1, 1.6], size: s(0.6), shape: "Ring", motion: "Orbit", speed: 0.02, level: 6 }
-      }
-    },
-    "Mountain and canyon": {
-      say: "a choir the size of a mountain, a horn answered by cliffs",
-      space: "Canyon",
-      softness: 0.4,
-      answer: 0.8,
-      o: {
-        "Kick": { pos: [0, 1.1, -3.2], size: s(1.1), material: "Skin", body: 0.5, level: 2 },
-        "Snare": { pos: [-3, 1.3, -4.5], size: s(0.5), shape: "Sheet", level: 6 },
-        "Hats": { pos: [2.4, 2.2, -3], size: s(0.4), shape: "Cloud", texture: "Frost", rough: 0.4, level: 6, motion: "Swing", speed: 0.11, reach: 1.6 },
-        "Hand drums": { pos: [-7, 1.8, 3], size: [2, 3.6, 2], shape: "Column", material: "Wood", body: 0.5, rot: yaw(110), level: 1 },
-        "Bass": { pos: [3, 1.6, -7], size: [3.4, 3.2, 1.6], amp: true, drive: 0.5, level: -2, shovedBy: "Kick", shove: 0.4 },
-        "Choir pad": { pos: [0, 26, -92], size: [120, 60, 60], shape: "Mountain", material: "Stone", body: 0.15, focus: 0, level: 6 },
-        "Guitar": { pos: [2.2, 1.2, 1.2], size: s(0.7), material: "Wood", body: 0.4, rot: yaw(200), level: 0 },
-        "Horn": { pos: [-11, 7, -30], size: [3, 3, 6], shape: "Horn", focus: 0.8, level: 4 },
-        "Bells": { pos: [0, 6, 0.5], size: s(1.2), shape: "Spiral", material: "Glass", motion: "Circle", speed: 0.05, reach: 6, level: 8 },
-        "Bowed glass": { pos: [14, 9, -8], size: s(7), shape: "Ring", rot: yaw(-60), motion: "Breathe", speed: 0.03, reach: 3, level: 9 }
-      },
-      p: [["Cliff face", { pos: [70, 22, -50], rot: yaw(-70) }]]
-    },
-    "Cathedral procession": {
-      say: "the drums walk the nave while the horn stands at the altar",
-      space: "Cathedral",
-      softness: 0.45,
-      answer: 0.55,
-      o: {
-        "Kick": { pos: [0, 0.9, -9], size: s(1.4), material: "Skin", motion: "Breathe", speed: 0.022, reach: 2.4, level: 1 },
-        "Snare": { pos: [-1.6, 1.5, -10], size: s(0.5), material: "Steel", body: 0.2, motion: "Breathe", speed: 0.022, reach: 2.4, level: 5 },
-        "Hats": { pos: [1.6, 1.8, -10], size: s(0.4), shape: "Cloud", motion: "Breathe", speed: 0.022, reach: 2.4, level: 4 },
-        "Hand drums": { pos: [-5.6, 1.3, -4], size: [0.8, 1.5, 0.8], shape: "Column", material: "Stone", body: 0.5, rot: yaw(40) },
-        "Bass": { pos: [2.4, 1, -4.5], size: s(1.3), amp: true, drive: 0.15, level: -3 },
-        "Choir pad": { pos: [0, 11, -20], size: [16, 9, 6], shape: "Cloud", focus: 0, level: 4 },
-        "Guitar": { pos: [1.9, 1.1, -1.5], size: s(0.6), material: "Wood", body: 0.5, rot: yaw(-50), level: 1 },
-        "Horn": { pos: [0, 3, -34], size: [1.6, 1.6, 3], shape: "Horn", focus: 0.85, level: 5 },
-        "Bells": { pos: [0, 17, 6], size: s(2.4), shape: "Horn", material: "Steel", body: 0.4, rot: [-0.7071, 0, 0, 0.7071], motion: "Swing", speed: 0.09, reach: 4, level: 9 },
-        "Bowed glass": { pos: [-6, 7, 8], size: s(3), shape: "Ring", spin: 0.05, level: 9 }
-      },
-      p: [["Pillar", { pos: [-3.4, 3, -5.5], size: [1.5, 9, 1.5] }]]
-    },
-    "Rooms within rooms": {
-      say: "a canyon with a chapel, a grotto and an iron chamber, each ringing its own way",
-      space: "Canyon",
-      softness: 0.45,
-      answer: 0.6,
-      o: {
-        "Kick": { pos: [0, 1.1, -4], size: s(0.8), material: "Skin", body: 0.3, level: 2 },
-        "Snare": { pos: [-1.6, 1.4, -4.4], size: s(0.45), level: 5 },
-        "Hats": { pos: [1.6, 1.9, -4.2], size: s(0.35), level: 5 },
-        "Bass": { pos: [3, 1, -5], size: s(1), amp: true, drive: 0.3, level: -1, shovedBy: "Kick", shove: 0.3 },
-        "Choir pad": { pos: [-14, 3.5, -10], size: [4, 2, 1.5], shape: "Sheet", rot: yaw(50), level: 9 },
-        "Hand drums": { pos: [13, 1.4, -8], size: s(1), material: "Wood", body: 0.3, rot: yaw(-58), level: 7 },
-        "Horn": { pos: [1.5, 1.8, -21], size: [1, 1, 1.8], shape: "Horn", focus: 0.5, level: 8 },
-        "Guitar": { pos: [2.2, 1.3, -0.8], size: s(0.6), material: "Wood", body: 0.3, rot: yaw(-70), level: 0 },
-        "Bells": { pos: [-14, 7, -11], size: s(1), motion: "Swing", speed: 0.08, reach: 1.2, level: 12 },
-        "Bowed glass": { pos: [-4, 3, 6], size: s(1), shape: "Ring", rot: yaw(150), level: 9 }
-      },
-      p: [["Side chapel", { pos: [-14, 5, -10.5], size: [9, 10, 11], rot: yaw(53), open: 0.6 }], ["Grotto", { pos: [13.5, 2.2, -8.5], size: [7, 4.4, 7], rot: yaw(-58), open: 0.55 }], ["Iron chamber", { pos: [1, 2.5, -21.5], size: [6, 5, 7], rot: yaw(-3), open: 0.45 }]]
-    },
-    "Echo works": {
-      say: "a steel horn, a stone dome, a long pipe and an iron silo, each with a sound inside",
-      space: "Open plain",
-      softness: 0.6,
-      answer: 0.3,
-      o: {
-        "Kick": { pos: [0, 1.1, -3.6], size: s(0.8), material: "Skin", body: 0.3, level: 2 },
-        "Snare": { pos: [-1.4, 1.3, -4], size: s(0.45), level: 4 },
-        "Hats": { pos: [1.4, 1.8, -3.8], size: s(0.35), level: 4 },
-        "Bass": { pos: [2.6, 1, -4.4], size: s(1), amp: true, drive: 0.3, level: -1, shovedBy: "Kick", shove: 0.3 },
-        "Guitar": { pos: [-2, 1.3, -1.2], size: s(0.6), material: "Wood", body: 0.3, rot: yaw(60), level: 0 },
-        "Horn": { pos: [-8, 3, -14.5], size: [0.9, 0.9, 1.4], shape: "Horn", focus: 0.4, rot: yaw(26), level: 4 },
-        "Choir pad": { pos: [10, 1.8, -9.5], size: s(1.6), rot: yaw(-46), level: 1 },
-        "Hand drums": { pos: [-11, 1.4, -1], size: s(0.8), material: "Wood", body: 0.3, rot: yaw(84), level: 5 },
-        "Bells": { pos: [2, 6, -21], size: s(0.8), level: 9 },
-        "Bowed glass": { pos: [6, 2.4, 6], size: s(1), shape: "Ring", rot: yaw(-140), level: 6 }
-      },
-      p: [["Metal cone", { pos: [-6.6, 3, -11.7], size: [6, 6, 9], rot: yaw(27) }], ["Whisper dome", { pos: [10, 3.5, -9.5], size: [9, 7, 9], rot: yaw(-46), open: 0.5 }], ["Steel pipe", { pos: [-9.5, 1.4, -0.9], size: [2.8, 2.8, 13], rot: yaw(86) }], ["Silo", { pos: [2, 8, -21], size: [6, 16, 6], rot: yaw(-5), open: 0.5, baffles: 0.1 }]]
-    },
-    "Holds up in stereo": {
-      say: "every sound on a line of the placement guide, for a UHJ print",
-      space: "Big studio",
-      softness: 0.6,
-      answer: 0.4,
-      guide: true,
-      o: {
-        "Kick": { ...on(0, 2.6, 1), size: s(0.5), material: "Skin", body: 0.3, level: 2 },
-        "Bass": { ...on(0, 3.4, 1.9), size: s(0.4), amp: true, drive: 0.3, level: -1, shovedBy: "Kick", shove: 0.3 },
-        "Snare": { ...on(0, 2.2, 1.6), size: s(0.3), level: 3 },
-        "Hats": { ...on(27, 2.6, 1.7), size: s(0.2), level: 4 },
-        "Horn": { ...on(-27, 3.6, 1.6), size: s(0.4), shape: "Horn", focus: 0.4, level: 1 },
-        "Guitar": { ...on(61.684, 2.6, 1.48), size: s(0.35), material: "Wood", body: 0.3, level: 0 },
-        "Hand drums": { ...on(-61.684, 2.6, 1.48), size: s(0.35), material: "Wood", body: 0.3, level: 0 },
-        "Bells": { ...on(90, 2.8, 1.9), size: s(0.3), level: 4 },
-        "Bowed glass": { ...on(-90, 2.8, 1.8), size: s(0.4), shape: "Ring", level: 5 },
-        "Choir pad": { ...on(180, 5, 2.6), size: [5, 1.6, 1], shape: "Sheet", level: 3 }
-      }
-    },
-    "The machine": {
-      say: "an iron tank with a fan, a revolving door and a swinging rock",
-      space: "Iron tank",
-      softness: 0.8,
-      answer: 0.34,
-      o: {
-        "Kick": { pos: [0, 1.1, -2.8], size: s(0.8), material: "Steel", body: 0.5, spring: 0.6, weight: 0.1, level: 3 },
-        "Snare": { pos: [-1.6, 1.3, -2.2], size: [0.8, 0.8, 0.2], shape: "Zigzag", folds: 7, run: 0.8, material: "Paper", body: 0.4, level: 6 },
-        "Hats": { pos: [0, 2.6, -3.4], size: s(0.3), texture: "Gravel", rough: 0.5, level: 7 },
-        "Hand drums": { pos: [3, 1.2, 0.4], size: s(0.8), material: "Stone", body: 0.7, rot: yaw(-95), level: 1 },
-        "Bass": { pos: [1.5, 1.5, -2.7], size: s(0.26), amp: true, drive: 0.75, level: 5, texture: "Rust", rough: 0.4 },
-        "Choir pad": { pos: [-3.2, 1.8, -1.4], size: [1.6, 2, 0.4], shape: "Sheet", rot: yaw(65), texture: "Liquid", rough: 0.4, level: 3 },
-        "Guitar": { pos: [2.7, 1.5, -1.9], size: s(0.6), shape: "Zigzag", folds: 9, run: 0.7, material: "Steel", body: 0.4, rot: yaw(-55), door: 0.35, level: 3 },
-        "Horn": { pos: [0, 1.6, 3.2], size: [0.8, 0.8, 1.3], shape: "Horn", focus: 0.9, spin: 0.4, rot: yaw(180), level: 0 },
-        "Bells": { pos: [0, 3.4, 0], size: s(0.5), shape: "Spiral", material: "Steel", motion: "Orbit", speed: 0.1, level: 7 },
-        "Bowed glass": { pos: [-2.4, 2.4, 2.2], size: s(1.1), shape: "Ring", rot: yaw(130), level: 8 }
-      },
-      p: [["Great fan", { pos: [-1.9, 1.7, -0.95], rot: yaw(62), size: [2, 2, 0.3] }], ["Revolving door", { pos: [1.6, 1.3, -1.3], size: [1.4, 2.3, 1.4] }], ["Boulder", { pos: [0, 1.5, 1.7], size: s(1), slide: 1.5, spin: 0.175 }]]
-    }
-  };
-  var HOUSE = { "Kick": -22.7, "Snare": -35.4, "Hats": -37, "Hand drums": -18, "Bass": -16.3, "Choir pad": -16.6, "Guitar": -20.5, "Horn": -10.9, "Bells": -32.5, "Bowed glass": -32.6 };
-  var EVERY = { ...songs_default, house: { title: "House band", by: "", say: "the old demo: ten parts played by openDAW's own instruments", bpm: 84, frames: Math.round(16 * 4 * 60 / 84 * 48e3), tracks: DEMO.map(([name, file]) => ({ name, file })) } };
-  var SONGS = { hydrogen: songs_default.hydrogen };
-  var songFrames = (file) => Object.values(EVERY).find((s2) => s2.tracks.some((t) => t.file === file)).frames;
-  var LIFT = { hydrogen: 4, lithium: 3, caesium: 3, potassium: -2 };
-  var renew = (o) => {
-    const { id, name, color, track, clips, look, part, loud } = o;
-    return newObject(name, { id, color, track, clips, look, ...part ? { part, loud } : {} });
-  };
-  var placeSong = (scene, key) => {
-    const song = EVERY[key];
-    if (key === "house") {
-      applySetup(scene, "The band in the room");
-      scene.space = "Open ground";
-      return;
-    }
-    Object.assign(scene, { space: "Open ground", softness: 0.5, answer: 0.5, roomSize: 1, air: 0.15, props: [] });
-    for (const o of scene.objects) {
-      const t = song.tracks.find((t2) => t2.name === o.name), fresh = renew(o);
-      if (t) {
-        const [a, far2, up, size] = t.at;
-        Object.assign(fresh, on(a, far2, up), { size: t.more.shape === "Sheet" ? [size * 1.6, size * 0.7, size * 0.25] : s(size), level: Math.round((20 * Math.log10(Math.hypot(far2, up - 1.48) / 2) * 0.7 + (LIFT[key] ?? 0)) * 10) / 10 }, structuredClone(t.more));
-      } else {
-        fan(fresh, 0, 1);
-      }
-      Object.assign(o, fresh);
-    }
-  };
-  var applySetup = (scene, name) => {
-    const setup = SETUPS[name], role = (o) => o.part ?? o.name, ids = new Map(scene.objects.map((o) => [role(o), o.id])), unknown = scene.objects.filter((o) => !setup.o[role(o)]), taken = /* @__PURE__ */ new Map();
-    scene.space = setup.space;
-    scene.softness = setup.softness;
-    scene.answer = setup.answer;
-    scene.roomSize = 1;
-    scene.air = 0.25;
-    for (const o of scene.objects) {
-      const fresh = renew(o), put2 = setup.o[role(o)];
-      if (put2) {
-        Object.assign(fresh, structuredClone(put2));
-        fresh.shovedBy = put2.shovedBy ? ids.get(put2.shovedBy) ?? "" : "";
-        if (o.part) {
-          const again = taken.get(o.part) ?? 0, side3 = (again % 2 ? 1 : -1) * Math.ceil(again / 2) * (Math.max(fresh.size[0], 0.3) * 0.9 + 0.15), d = rotate(fresh.rot, side3, 0, 0, [0, 0, 0]);
-          taken.set(o.part, again + 1);
-          fresh.pos = fresh.pos.map((v, k) => v + d[k]);
-          fresh.level = Math.round(Math.max(-14, Math.min(14, (put2.level ?? 0) + (HOUSE[o.part] - o.loud) * 0.6)) * 10) / 10;
-        }
-      } else {
-        fan(fresh, unknown.indexOf(o), unknown.length);
-      }
-      Object.assign(o, fresh);
-    }
-    scene.props = (setup.p ?? []).map(([type, extra]) => newProp(type, structuredClone(extra)));
-  };
-  var fan = (o, i, n) => {
-    const a = n < 2 ? 0 : (i / (n - 1) - 0.5) * Math.min(4.6, 0.5 * n), r = 2.25;
-    o.pos = [Math.sin(a) * r, 1.25 + i % 3 * 0.3, -Math.cos(a) * r];
-    o.rot = yaw(-a * 180 / Math.PI);
-  };
-  var colorAt = (i) => PALETTE[i % PALETTE.length];
 
   // src/tricks.js
   var LOW = 20;
@@ -41057,13 +39990,33 @@ void main() {
     for (const j of ["flange", "chop", "cliff"]) {
       quit(app, o, j);
     }
-    Object.assign(o, { fx: { ...NONE }, spring: 0, door: 0, hot: 0, amp: false, material: "Air", texture: "Smooth", rough: 0, tricked: null, recipe: null, pack: null });
+    Object.assign(o, { fx: { ...NONE }, spring: 0, door: 0, hot: 0, amp: false, material: "Air", texture: "Smooth", rough: 0, tricked: null, recipe: null, pack: null, layers: [] });
   };
   var apply = (app, o, r) => {
     bare(app, o);
-    const { a } = r, size = [...o.size];
     o.recipe = r.name;
-    o.tricked = { size, shape: o.shape, focus: o.focus, swing: !!a.swing, move: !!a.move };
+    put2(app, o, r.a);
+  };
+  var layer = (app, o, name, a) => {
+    o.layers = [...(o.layers ?? []).filter((n) => n !== name), name];
+    put2(app, o, a);
+  };
+  var unlayer = (app, o, name, specOf2) => {
+    const rest = (o.layers ?? []).filter((n) => n !== name), keep = o.recipe;
+    bare(app, o);
+    for (const n of rest) {
+      const a = specOf2(n);
+      if (a) {
+        layer(app, o, n, a);
+      }
+    }
+    o.recipe = keep && !rest.length ? null : o.recipe;
+  };
+  var put2 = (app, o, a) => {
+    const size = [...o.size];
+    o.tricked ??= { size, shape: o.shape, focus: o.focus, swing: false, move: false };
+    o.tricked.swing ||= !!a.swing;
+    o.tricked.move ||= !!a.move;
     if (a.hole) {
       setHole(o, a.hole);
     }
@@ -41382,6 +40335,1139 @@ void main() {
     } }] : [], { name: "Back to plain", do: () => bare(app, o) }] });
     return rows;
   };
+
+  // src/stdfx.js
+  var STANDARD = {
+    Copies: {
+      Doubling: { is: "the same part twice, a few milliseconds apart, so it sounds thicker", how: "a second copy stands a hand's width beside it, a hair later and a little quieter", a: { double: [0.3, -1.5] } },
+      Chorus: { is: "copies that drift slightly in time and pitch, so it shimmers", how: "two copies drift round it, never quite still", a: { double: [0.3, -4], eq: { high: 2 } } },
+      "Choir of one": { is: "many voices from one, as an ensemble effect", how: "thirteen copies scattered round it, none alike", a: { troupe: { kind: "Golden scatter", loud: -5 } } },
+      "Backing pair": { is: "two softer copies tucked either side", how: "two copies stand back at the edges, the top taken off", a: { double: [0.35, -4], ess: 0.5, eq: { high: -2 } } }
+    },
+    Echoes: {
+      Slapback: { is: "one quick echo, as on fifties records", how: "a wall a few metres behind throws it back once", a: { echo: { echo: 0.32, beat: 0.25, again: 0.05 } } },
+      "Echo across a valley": { is: "a long echo a beat behind", how: "a cliff face one beat away answers it", a: { cliff: 1 } },
+      "Tape echo": { is: "repeats that grow darker each time", how: "a wall that answers again and again, each answer through a blanket", a: { echo: { echo: 0.45, beat: 0.5, again: 0.45 }, cover: 6e3 } }
+    },
+    Rooms: {
+      "Gated reverb": { is: "a big reverb cut off short after each hit, as on eighties drums", how: "a big room behind a door that slams shut after each hit, the hit squeezed first", a: { door: 0.55, press: [["all", 0.75, 0.2]], eq: { high: 3 }, wide: 2 } },
+      "Hall behind": { is: "a dry sound with a hall's tail", how: "the sound stays near; a concert hall stands behind it and answers", a: { troupe: { kind: "Concert hall", loud: -4 } } }
+    },
+    Movement: {
+      Flanger: { is: "a sweeping, jet-like comb", how: "a board slides slowly to and fro just behind the sound", a: { flange: [0.1, 0.26] } },
+      Phaser: { is: "a slower, softer sweep", how: "a board drifts behind it more slowly, a little pushed", a: { flange: [0.06, 0.16], hot: 0.2 } },
+      "Rotary speaker": { is: "a whirling organ cabinet", how: "the sound itself whirls round on the spot", a: { rotary: 6.4 } },
+      "Auto-pan": { is: "the sound swinging from side to side", how: "it swings on a pendulum over four bars", a: { swing: 16 } },
+      Stutter: { is: "the sound chopped in time", how: "a fan turns in front of it, its blades in time with the song", a: { chop: 0.5 } }
+    },
+    Tone: {
+      Telephone: { is: "a voice down a phone line", how: "a small hole lets only the middle out, squeezed and pushed", a: { hole: 450, cover: 3200, press: [["all", 0.7, 0.4]], hot: 0.35 } },
+      "Old radio": { is: "a thin, warm, old wireless", how: "a hole and a blanket, a little driven", a: { hole: 350, cover: 3500, hot: 0.3 } },
+      Megaphone: { is: "a voice through a loudhailer", how: "a small amp, turned up, the bottom and top taken off", a: { hole: 500, cover: 4500, amp: [0.14, 0.6] } },
+      "Under water": { is: "dull and wavering", how: "blankets over it and the air made liquid", a: { cover: 700, texture: ["Liquid", 0.45] } },
+      Distant: { is: "far away and soft", how: "blankets, and the rumble gone", a: { hole: 120, cover: 2500 } }
+    },
+    Dirt: {
+      Distortion: { is: "the sound broken up, gritty", how: "the air round it turned to gravel, held hard", a: { texture: ["Gravel", 0.5], press: [["all", 0.7, 0.4]] } },
+      Overdrive: { is: "warm, pushed hard", how: "a small amp beside it, turned up", a: { amp: [0.3, 0.45] } }
+    }
+  };
+  var ALL = Object.fromEntries(Object.values(STANDARD).flatMap((g) => Object.entries(g)));
+  var specOf = (name) => ALL[name]?.a;
+  var standardRows = (app, o) => {
+    const on2 = new Set(o.layers ?? []), rows = [{ t: "note", text: "Standard effects, each done with a real thing in the room. They stack: press as many as you like." }];
+    for (const [group, list] of Object.entries(STANDARD)) {
+      rows.push({ t: "choice", many: 1, label: group, get: () => [...on2].filter((n) => list[n]), set: (v) => {
+        app.mark();
+        if ((o.layers ?? []).includes(v)) {
+          unlayer(app, o, v, specOf);
+          app.say(`${v} off.`);
+        } else {
+          layer(app, o, v, list[v].a);
+          app.say(`${v}: ${list[v].how}.`);
+        }
+        app.touch(true);
+        app.paneStale = true;
+      }, opts: Object.entries(list).map(([v, x]) => ({ v, name: v, say: `In a mixer: ${x.is}. Here: ${x.how}.` })) });
+    }
+    if (on2.size) {
+      rows.push({ t: "read", label: "on", get: () => `On now: ${(o.layers ?? []).join(", ")}` }, { t: "buttons", opts: [{ name: "Take them all off", do: () => {
+        app.mark();
+        bare(app, o);
+        app.touch(true);
+        app.paneStale = true;
+        app.say(`${o.name}: every effect off. Undo brings them back.`);
+      } }] });
+    }
+    return rows;
+  };
+
+  // src/songs.json
+  var songs_default = {
+    hydrogen: {
+      title: "Hydrogen",
+      by: "Software-Entwicklungskit",
+      say: "lead voice and harmonies over a synth groove",
+      bpm: 132,
+      frames: 3490910,
+      space: "Big studio",
+      tracks: [
+        {
+          name: "Lead vocal",
+          file: "hydrogen-lead-vocal",
+          look: "voice",
+          part: "Guitar",
+          loud: -23.1,
+          at: [
+            0,
+            2,
+            1.6,
+            0.35
+          ],
+          more: {},
+          from: [
+            "VOX LEAD"
+          ]
+        },
+        {
+          name: "Drums",
+          file: "hydrogen-drums",
+          look: "drums",
+          part: "Kick",
+          loud: -16.6,
+          at: [
+            0,
+            3.4,
+            1.1,
+            0.9
+          ],
+          more: {},
+          from: [
+            "MAIN DRUMS"
+          ]
+        },
+        {
+          name: "Break",
+          file: "hydrogen-break",
+          look: "drums",
+          part: "Snare",
+          loud: -21.3,
+          at: [
+            -34,
+            3.4,
+            1.2,
+            0.7
+          ],
+          more: {},
+          from: [
+            "DRUMS BREAK 2"
+          ]
+        },
+        {
+          name: "Hats",
+          file: "hydrogen-hats",
+          look: "hat",
+          part: "Hats",
+          loud: -31.4,
+          at: [
+            24,
+            2.8,
+            1.8,
+            0.3
+          ],
+          more: {},
+          from: [
+            "HH"
+          ]
+        },
+        {
+          name: "Synth",
+          file: "hydrogen-synth",
+          look: "synth",
+          part: "Bass",
+          loud: -26.3,
+          at: [
+            40,
+            3.2,
+            1.3,
+            1.1
+          ],
+          more: {},
+          from: [
+            "MINILOGUE SYNTH"
+          ]
+        },
+        {
+          name: "Harmonies",
+          file: "hydrogen-harmonies",
+          look: "choir",
+          part: "Choir pad",
+          loud: -29.4,
+          at: [
+            -70,
+            4,
+            2,
+            1.6
+          ],
+          more: {
+            shape: "Sheet"
+          },
+          from: [
+            "BGVOX HARMONY"
+          ]
+        },
+        {
+          name: "Aahs",
+          file: "hydrogen-aahs",
+          look: "choir",
+          part: "Horn",
+          loud: -36,
+          at: [
+            75,
+            4,
+            2.2,
+            1.6
+          ],
+          more: {
+            shape: "Sheet"
+          },
+          from: [
+            "BGVOX AAHH"
+          ]
+        },
+        {
+          name: "Grain clouds",
+          file: "hydrogen-grain-clouds",
+          look: "spark",
+          part: "Bowed glass",
+          loud: -28.3,
+          at: [
+            150,
+            3.4,
+            2.4,
+            1.2
+          ],
+          more: {
+            shape: "Cloud",
+            motion: "Orbit",
+            speed: 0.02
+          },
+          from: [
+            "MICROCOSM EFFECT"
+          ]
+        },
+        {
+          name: "Beeps",
+          file: "hydrogen-beeps",
+          look: "bells",
+          part: "Bells",
+          loud: -33.6,
+          at: [
+            -120,
+            2.6,
+            2.2,
+            0.25
+          ],
+          more: {
+            motion: "Wander",
+            speed: 0.1,
+            reach: 0.8
+          },
+          from: [
+            "BEEPS"
+          ]
+        }
+      ]
+    },
+    lithium: {
+      title: "Lithium",
+      by: "Software-Entwicklungskit",
+      say: "the big one: house drums, distorted arpeggio, five layers of voices",
+      bpm: 124,
+      frames: 3716129,
+      space: "Big studio",
+      tracks: [
+        {
+          name: "Lead vocal",
+          file: "lithium-lead-vocal",
+          look: "voice",
+          part: "Guitar",
+          loud: -23.4,
+          at: [
+            0,
+            2,
+            1.6,
+            0.35
+          ],
+          more: {},
+          from: [
+            "VOX LEAD"
+          ]
+        },
+        {
+          name: "Kick",
+          file: "lithium-kick",
+          look: "kick",
+          part: "Kick",
+          loud: -17.5,
+          at: [
+            0,
+            3.2,
+            1,
+            0.7
+          ],
+          more: {},
+          from: [
+            "KICK",
+            "OFF KICK"
+          ]
+        },
+        {
+          name: "House beat",
+          file: "lithium-house-beat",
+          look: "drums",
+          part: "Snare",
+          loud: -22.8,
+          at: [
+            -22,
+            3.4,
+            1.2,
+            0.9
+          ],
+          more: {},
+          from: [
+            "HOUSE BEAT"
+          ]
+        },
+        {
+          name: "Breaks",
+          file: "lithium-breaks",
+          look: "drums",
+          part: "Hand drums",
+          loud: -20.4,
+          at: [
+            28,
+            3.6,
+            1.2,
+            0.9
+          ],
+          more: {},
+          from: [
+            "BREAK BEAT",
+            "CRUSH BREAK",
+            "TOM BREAK"
+          ]
+        },
+        {
+          name: "Hats and cymbals",
+          file: "lithium-hats-and-cymbals",
+          look: "hat",
+          part: "Hats",
+          loud: -30.8,
+          at: [
+            18,
+            2.6,
+            1.9,
+            0.3
+          ],
+          more: {},
+          from: [
+            "ALT HH",
+            "HATS",
+            "HAT FILL",
+            "CRASH FADE"
+          ]
+        },
+        {
+          name: "Toms and snares",
+          file: "lithium-toms-and-snares",
+          look: "toms",
+          part: "Hand drums",
+          loud: -24.1,
+          at: [
+            -52,
+            3.2,
+            1.2,
+            0.8
+          ],
+          more: {},
+          from: [
+            "TOMS",
+            "SNARE BUILD"
+          ]
+        },
+        {
+          name: "Synth",
+          file: "lithium-synth",
+          look: "synth",
+          part: "Bass",
+          loud: -27.6,
+          at: [
+            46,
+            3,
+            1.3,
+            1
+          ],
+          more: {},
+          from: [
+            "MINILOGUE_SYNTH"
+          ]
+        },
+        {
+          name: "Distorted arpeggio",
+          file: "lithium-distorted-arpeggio",
+          look: "electric",
+          part: "Horn",
+          loud: -28.9,
+          at: [
+            -96,
+            3.4,
+            1.8,
+            0.8
+          ],
+          more: {
+            motion: "Swing",
+            speed: 0.05,
+            reach: 1
+          },
+          from: [
+            "ARP DIST"
+          ]
+        },
+        {
+          name: "Backing voices",
+          file: "lithium-backing-voices",
+          look: "choir",
+          part: "Choir pad",
+          loud: -27.3,
+          at: [
+            72,
+            3.4,
+            1.9,
+            1.4
+          ],
+          more: {
+            shape: "Sheet"
+          },
+          from: [
+            "BGVOX MAIN"
+          ]
+        },
+        {
+          name: "Backing voices left",
+          file: "lithium-backing-voices-left",
+          look: "choir",
+          part: "Choir pad",
+          loud: -31.6,
+          at: [
+            -74,
+            3.4,
+            1.9,
+            1.4
+          ],
+          more: {
+            shape: "Sheet"
+          },
+          from: [
+            "BGVOX 1",
+            "BGVOX 2"
+          ]
+        },
+        {
+          name: "Backing voices high",
+          file: "lithium-backing-voices-high",
+          look: "choir",
+          part: "Bells",
+          loud: -29.2,
+          at: [
+            118,
+            3.4,
+            2.4,
+            1
+          ],
+          more: {},
+          from: [
+            "BGVOX 3"
+          ]
+        },
+        {
+          name: "Glitched harmony",
+          file: "lithium-glitched-harmony",
+          look: "spark",
+          part: "Bowed glass",
+          loud: -26.9,
+          at: [
+            180,
+            3.6,
+            2.2,
+            1.4
+          ],
+          more: {
+            shape: "Cloud",
+            motion: "Orbit",
+            speed: 0.03
+          },
+          from: [
+            "BGVOX HARMONY GLITCH"
+          ]
+        },
+        {
+          name: "Piano and pads",
+          file: "lithium-piano-and-pads",
+          look: "piano",
+          part: "Horn",
+          loud: -31.6,
+          at: [
+            -140,
+            4,
+            1.4,
+            1.5
+          ],
+          more: {},
+          from: [
+            "FILL PIANO",
+            "ECHO PAD",
+            "MELODY PAD"
+          ]
+        }
+      ]
+    },
+    potassium: {
+      title: "Potassium",
+      by: "Software-Entwicklungskit",
+      say: "slow and wide: keys, mallets, deep pad, broken beats",
+      bpm: 90,
+      frames: 3072e3,
+      space: "Cathedral",
+      tracks: [
+        {
+          name: "Lead vocal",
+          file: "potassium-lead-vocal",
+          look: "voice",
+          part: "Guitar",
+          loud: -25.5,
+          at: [
+            0,
+            2,
+            1.6,
+            0.35
+          ],
+          more: {},
+          from: [
+            "VOX LEAD"
+          ]
+        },
+        {
+          name: "Pad and bass",
+          file: "potassium-pad-and-bass",
+          look: "synthbass",
+          part: "Bass",
+          loud: -11.5,
+          at: [
+            0,
+            5,
+            1.4,
+            2.6
+          ],
+          more: {
+            shape: "Sheet"
+          },
+          from: [
+            "PAD + BASS"
+          ]
+        },
+        {
+          name: "Synth",
+          file: "potassium-synth",
+          look: "synth",
+          part: "Horn",
+          loud: -19.6,
+          at: [
+            48,
+            3.2,
+            1.4,
+            1
+          ],
+          more: {},
+          from: [
+            "MINILOGUE_SYNTH"
+          ]
+        },
+        {
+          name: "Drums",
+          file: "potassium-drums",
+          look: "drums",
+          part: "Kick",
+          loud: -28.3,
+          at: [
+            -14,
+            3.2,
+            1.1,
+            0.9
+          ],
+          more: {},
+          from: [
+            "BREAKBEAT",
+            "END DRUMS",
+            "KICK HATS",
+            "TRAP BEAT"
+          ]
+        },
+        {
+          name: "Snare",
+          file: "potassium-snare",
+          look: "snare",
+          part: "Snare",
+          loud: -31.8,
+          at: [
+            12,
+            2.8,
+            1.3,
+            0.4
+          ],
+          more: {},
+          from: [
+            "SNARE"
+          ]
+        },
+        {
+          name: "Hats",
+          file: "potassium-hats",
+          look: "hat",
+          part: "Hats",
+          loud: -36.3,
+          at: [
+            30,
+            2.6,
+            1.8,
+            0.3
+          ],
+          more: {},
+          from: [
+            "HATS"
+          ]
+        },
+        {
+          name: "Keys",
+          file: "potassium-keys",
+          look: "epiano",
+          part: "Hand drums",
+          loud: -25,
+          at: [
+            -50,
+            2.8,
+            1.3,
+            0.9
+          ],
+          more: {},
+          from: [
+            "KEYS"
+          ]
+        },
+        {
+          name: "Mallets",
+          file: "potassium-mallets",
+          look: "mallets",
+          part: "Bells",
+          loud: -41,
+          at: [
+            86,
+            2.8,
+            1.6,
+            0.7
+          ],
+          more: {},
+          from: [
+            "MALLET"
+          ]
+        },
+        {
+          name: "Backing voices",
+          file: "potassium-backing-voices",
+          look: "choir",
+          part: "Choir pad",
+          loud: -29.1,
+          at: [
+            -92,
+            3.6,
+            2,
+            1.6
+          ],
+          more: {
+            shape: "Sheet"
+          },
+          from: [
+            "BGVOX ALT"
+          ]
+        },
+        {
+          name: "Grain clouds",
+          file: "potassium-grain-clouds",
+          look: "spark",
+          part: "Bowed glass",
+          loud: -31.2,
+          at: [
+            170,
+            4,
+            2.4,
+            1.6
+          ],
+          more: {
+            shape: "Cloud",
+            motion: "Orbit",
+            speed: 0.02
+          },
+          from: [
+            "MICROCOSM_EFFECT"
+          ]
+        },
+        {
+          name: "Riser",
+          file: "potassium-riser",
+          look: "spark",
+          part: "Hand drums",
+          loud: -28.6,
+          at: [
+            -150,
+            4,
+            1.6,
+            0.6
+          ],
+          more: {
+            motion: "Spiral",
+            speed: 0.05,
+            reach: 1.5
+          },
+          from: [
+            "BUILD"
+          ]
+        }
+      ]
+    },
+    caesium: {
+      title: "Caesium",
+      by: "Software-Entwicklungskit",
+      say: "six vocal parts: put a choir round yourself",
+      bpm: 130,
+      frames: 2835692,
+      space: "Cathedral",
+      tracks: [
+        {
+          name: "Lead vocal",
+          file: "caesium-lead-vocal",
+          look: "voice",
+          part: "Guitar",
+          loud: -24,
+          at: [
+            0,
+            1.9,
+            1.6,
+            0.35
+          ],
+          more: {},
+          from: [
+            "VOX LEAD"
+          ]
+        },
+        {
+          name: "Main voices",
+          file: "caesium-main-voices",
+          look: "choir",
+          part: "Choir pad",
+          loud: -26.4,
+          at: [
+            -38,
+            3,
+            1.8,
+            1.2
+          ],
+          more: {
+            shape: "Sheet"
+          },
+          from: [
+            "BGVOX MAIN"
+          ]
+        },
+        {
+          name: "Second voices",
+          file: "caesium-second-voices",
+          look: "choir",
+          part: "Horn",
+          loud: -22.1,
+          at: [
+            38,
+            3,
+            1.8,
+            1
+          ],
+          more: {},
+          from: [
+            "BGVOX ALT"
+          ]
+        },
+        {
+          name: "Harmony",
+          file: "caesium-harmony",
+          look: "choir",
+          part: "Choir pad",
+          loud: -22.8,
+          at: [
+            -84,
+            3.2,
+            2,
+            1.4
+          ],
+          more: {
+            shape: "Sheet"
+          },
+          from: [
+            "BGVOX HARMONY"
+          ]
+        },
+        {
+          name: "High voices",
+          file: "caesium-high-voices",
+          look: "choir",
+          part: "Bells",
+          loud: -27.8,
+          at: [
+            84,
+            3.2,
+            2.6,
+            1.2
+          ],
+          more: {},
+          from: [
+            "BGVOX HIGH"
+          ]
+        },
+        {
+          name: "Echoing voices",
+          file: "caesium-echoing-voices",
+          look: "choir",
+          part: "Bowed glass",
+          loud: -30.5,
+          at: [
+            180,
+            4.6,
+            2.6,
+            2
+          ],
+          more: {
+            shape: "Cloud"
+          },
+          from: [
+            "BGVOX ECHO"
+          ]
+        },
+        {
+          name: "Synth",
+          file: "caesium-synth",
+          look: "synth",
+          part: "Bass",
+          loud: -22,
+          at: [
+            0,
+            4.4,
+            1.3,
+            1.6
+          ],
+          more: {},
+          from: [
+            "MINILOGUE_SYNTH"
+          ]
+        },
+        {
+          name: "Kick",
+          file: "caesium-kick",
+          look: "kick",
+          part: "Kick",
+          loud: -18.9,
+          at: [
+            0,
+            3.2,
+            1,
+            0.7
+          ],
+          more: {},
+          from: [
+            "KICK"
+          ]
+        },
+        {
+          name: "Break",
+          file: "caesium-break",
+          look: "drums",
+          part: "Snare",
+          loud: -23.5,
+          at: [
+            18,
+            3.4,
+            1.2,
+            0.8
+          ],
+          more: {},
+          from: [
+            "BREAK"
+          ]
+        },
+        {
+          name: "Hats",
+          file: "caesium-hats",
+          look: "hat",
+          part: "Hats",
+          loud: -31.4,
+          at: [
+            -18,
+            2.6,
+            1.8,
+            0.3
+          ],
+          more: {},
+          from: [
+            "ALT HATS"
+          ]
+        },
+        {
+          name: "Scratches",
+          file: "caesium-scratches",
+          look: "talk",
+          part: "Hand drums",
+          loud: -28.5,
+          at: [
+            58,
+            2.8,
+            1.3,
+            0.5
+          ],
+          more: {},
+          from: [
+            "FILL SCRATCH"
+          ]
+        },
+        {
+          name: "Grain clouds",
+          file: "caesium-grain-clouds",
+          look: "spark",
+          part: "Hand drums",
+          loud: -39.9,
+          at: [
+            -135,
+            3.6,
+            2.2,
+            1.2
+          ],
+          more: {
+            shape: "Cloud",
+            motion: "Orbit",
+            speed: 0.03
+          },
+          from: [
+            "MICROCOSM_EFFECT"
+          ]
+        }
+      ]
+    }
+  };
+
+  // src/setups.js
+  var DEMO = [["Kick", "0-kick"], ["Snare", "1-snare"], ["Hats", "2-hats"], ["Hand drums", "3-hand-drums"], ["Bass", "4-bass"], ["Choir pad", "5-choir-pad"], ["Guitar", "6-guitar"], ["Horn", "7-horn"], ["Bells", "8-bells"], ["Bowed glass", "9-bowed-glass"]];
+  var yaw = (d) => [0, Math.sin(d * Math.PI / 360), 0, Math.cos(d * Math.PI / 360)];
+  var s = (v) => [v, v, v];
+  var on = (a, far2, y) => ({ pos: [Math.sin(a * Math.PI / 180) * far2, y, -Math.cos(a * Math.PI / 180) * far2], rot: yaw(-a) });
+  var SETUPS = {
+    "The band in the room": {
+      say: "everyone close, the choir and horn behind the glass",
+      space: "Control room",
+      softness: 0.5,
+      answer: 0.5,
+      o: {
+        "Kick": { pos: [-0.3, 1, -2.3], size: s(0.5), shape: "Column", material: "Skin", body: 0.35, spring: 0.3, weight: 0.2, level: 2 },
+        "Snare": { pos: [-1.1, 1.3, -2.05], size: [0.34, 0.16, 0.34], shape: "Column", material: "Steel", body: 0.12, level: 5 },
+        "Hats": { pos: [0.95, 1.75, -2.1], size: s(0.24), shape: "Cloud", level: 4 },
+        "Hand drums": { pos: [-2.35, 0.95, -1], size: [0.4, 0.75, 0.4], shape: "Column", material: "Wood", body: 0.3, rot: yaw(62), level: -2 },
+        "Bass": { pos: [0.75, 1.05, -2.35], size: [0.6, 0.6, 0.35], amp: true, drive: 0.35, shovedBy: "Kick", shove: 0.35, level: -2 },
+        "Choir pad": { pos: [0, 2.3, -6.6], size: [4.2, 1.1, 0.5], shape: "Sheet", level: 1 },
+        "Guitar": { pos: [2.3, 1.25, -1.15], size: [0.9, 0.6, 0.3], shape: "Sphere", material: "Wood", body: 0.3, rot: yaw(-62), level: 1 },
+        "Horn": { pos: [0.1, 1.65, -4.4], size: [0.5, 0.5, 0.9], shape: "Horn", focus: 0.6, level: -5 },
+        "Bells": { pos: [-1.6, 2.3, 1.2], size: s(0.3), shape: "Spiral", material: "Glass", body: 0.3, motion: "Wander", speed: 0.12, reach: 0.8, level: 4 },
+        "Bowed glass": { pos: [1.7, 2.1, 1.6], size: s(0.6), shape: "Ring", motion: "Orbit", speed: 0.02, level: 6 }
+      }
+    },
+    "Mountain and canyon": {
+      say: "a choir the size of a mountain, a horn answered by cliffs",
+      space: "Canyon",
+      softness: 0.4,
+      answer: 0.8,
+      o: {
+        "Kick": { pos: [0, 1.1, -3.2], size: s(1.1), material: "Skin", body: 0.5, level: 2 },
+        "Snare": { pos: [-3, 1.3, -4.5], size: s(0.5), shape: "Sheet", level: 6 },
+        "Hats": { pos: [2.4, 2.2, -3], size: s(0.4), shape: "Cloud", texture: "Frost", rough: 0.4, level: 6, motion: "Swing", speed: 0.11, reach: 1.6 },
+        "Hand drums": { pos: [-7, 1.8, 3], size: [2, 3.6, 2], shape: "Column", material: "Wood", body: 0.5, rot: yaw(110), level: 1 },
+        "Bass": { pos: [3, 1.6, -7], size: [3.4, 3.2, 1.6], amp: true, drive: 0.5, level: -2, shovedBy: "Kick", shove: 0.4 },
+        "Choir pad": { pos: [0, 26, -92], size: [120, 60, 60], shape: "Mountain", material: "Stone", body: 0.15, focus: 0, level: 6 },
+        "Guitar": { pos: [2.2, 1.2, 1.2], size: s(0.7), material: "Wood", body: 0.4, rot: yaw(200), level: 0 },
+        "Horn": { pos: [-11, 7, -30], size: [3, 3, 6], shape: "Horn", focus: 0.8, level: 4 },
+        "Bells": { pos: [0, 6, 0.5], size: s(1.2), shape: "Spiral", material: "Glass", motion: "Circle", speed: 0.05, reach: 6, level: 8 },
+        "Bowed glass": { pos: [14, 9, -8], size: s(7), shape: "Ring", rot: yaw(-60), motion: "Breathe", speed: 0.03, reach: 3, level: 9 }
+      },
+      p: [["Cliff face", { pos: [70, 22, -50], rot: yaw(-70) }]]
+    },
+    "Cathedral procession": {
+      say: "the drums walk the nave while the horn stands at the altar",
+      space: "Cathedral",
+      softness: 0.45,
+      answer: 0.55,
+      o: {
+        "Kick": { pos: [0, 0.9, -9], size: s(1.4), material: "Skin", motion: "Breathe", speed: 0.022, reach: 2.4, level: 1 },
+        "Snare": { pos: [-1.6, 1.5, -10], size: s(0.5), material: "Steel", body: 0.2, motion: "Breathe", speed: 0.022, reach: 2.4, level: 5 },
+        "Hats": { pos: [1.6, 1.8, -10], size: s(0.4), shape: "Cloud", motion: "Breathe", speed: 0.022, reach: 2.4, level: 4 },
+        "Hand drums": { pos: [-5.6, 1.3, -4], size: [0.8, 1.5, 0.8], shape: "Column", material: "Stone", body: 0.5, rot: yaw(40) },
+        "Bass": { pos: [2.4, 1, -4.5], size: s(1.3), amp: true, drive: 0.15, level: -3 },
+        "Choir pad": { pos: [0, 11, -20], size: [16, 9, 6], shape: "Cloud", focus: 0, level: 4 },
+        "Guitar": { pos: [1.9, 1.1, -1.5], size: s(0.6), material: "Wood", body: 0.5, rot: yaw(-50), level: 1 },
+        "Horn": { pos: [0, 3, -34], size: [1.6, 1.6, 3], shape: "Horn", focus: 0.85, level: 5 },
+        "Bells": { pos: [0, 17, 6], size: s(2.4), shape: "Horn", material: "Steel", body: 0.4, rot: [-0.7071, 0, 0, 0.7071], motion: "Swing", speed: 0.09, reach: 4, level: 9 },
+        "Bowed glass": { pos: [-6, 7, 8], size: s(3), shape: "Ring", spin: 0.05, level: 9 }
+      },
+      p: [["Pillar", { pos: [-3.4, 3, -5.5], size: [1.5, 9, 1.5] }]]
+    },
+    "Rooms within rooms": {
+      say: "a canyon with a chapel, a grotto and an iron chamber, each ringing its own way",
+      space: "Canyon",
+      softness: 0.45,
+      answer: 0.6,
+      o: {
+        "Kick": { pos: [0, 1.1, -4], size: s(0.8), material: "Skin", body: 0.3, level: 2 },
+        "Snare": { pos: [-1.6, 1.4, -4.4], size: s(0.45), level: 5 },
+        "Hats": { pos: [1.6, 1.9, -4.2], size: s(0.35), level: 5 },
+        "Bass": { pos: [3, 1, -5], size: s(1), amp: true, drive: 0.3, level: -1, shovedBy: "Kick", shove: 0.3 },
+        "Choir pad": { pos: [-14, 3.5, -10], size: [4, 2, 1.5], shape: "Sheet", rot: yaw(50), level: 9 },
+        "Hand drums": { pos: [13, 1.4, -8], size: s(1), material: "Wood", body: 0.3, rot: yaw(-58), level: 7 },
+        "Horn": { pos: [1.5, 1.8, -21], size: [1, 1, 1.8], shape: "Horn", focus: 0.5, level: 8 },
+        "Guitar": { pos: [2.2, 1.3, -0.8], size: s(0.6), material: "Wood", body: 0.3, rot: yaw(-70), level: 0 },
+        "Bells": { pos: [-14, 7, -11], size: s(1), motion: "Swing", speed: 0.08, reach: 1.2, level: 12 },
+        "Bowed glass": { pos: [-4, 3, 6], size: s(1), shape: "Ring", rot: yaw(150), level: 9 }
+      },
+      p: [["Side chapel", { pos: [-14, 5, -10.5], size: [9, 10, 11], rot: yaw(53), open: 0.6 }], ["Grotto", { pos: [13.5, 2.2, -8.5], size: [7, 4.4, 7], rot: yaw(-58), open: 0.55 }], ["Iron chamber", { pos: [1, 2.5, -21.5], size: [6, 5, 7], rot: yaw(-3), open: 0.45 }]]
+    },
+    "Echo works": {
+      say: "a steel horn, a stone dome, a long pipe and an iron silo, each with a sound inside",
+      space: "Open plain",
+      softness: 0.6,
+      answer: 0.3,
+      o: {
+        "Kick": { pos: [0, 1.1, -3.6], size: s(0.8), material: "Skin", body: 0.3, level: 2 },
+        "Snare": { pos: [-1.4, 1.3, -4], size: s(0.45), level: 4 },
+        "Hats": { pos: [1.4, 1.8, -3.8], size: s(0.35), level: 4 },
+        "Bass": { pos: [2.6, 1, -4.4], size: s(1), amp: true, drive: 0.3, level: -1, shovedBy: "Kick", shove: 0.3 },
+        "Guitar": { pos: [-2, 1.3, -1.2], size: s(0.6), material: "Wood", body: 0.3, rot: yaw(60), level: 0 },
+        "Horn": { pos: [-8, 3, -14.5], size: [0.9, 0.9, 1.4], shape: "Horn", focus: 0.4, rot: yaw(26), level: 4 },
+        "Choir pad": { pos: [10, 1.8, -9.5], size: s(1.6), rot: yaw(-46), level: 1 },
+        "Hand drums": { pos: [-11, 1.4, -1], size: s(0.8), material: "Wood", body: 0.3, rot: yaw(84), level: 5 },
+        "Bells": { pos: [2, 6, -21], size: s(0.8), level: 9 },
+        "Bowed glass": { pos: [6, 2.4, 6], size: s(1), shape: "Ring", rot: yaw(-140), level: 6 }
+      },
+      p: [["Metal cone", { pos: [-6.6, 3, -11.7], size: [6, 6, 9], rot: yaw(27) }], ["Whisper dome", { pos: [10, 3.5, -9.5], size: [9, 7, 9], rot: yaw(-46), open: 0.5 }], ["Steel pipe", { pos: [-9.5, 1.4, -0.9], size: [2.8, 2.8, 13], rot: yaw(86) }], ["Silo", { pos: [2, 8, -21], size: [6, 16, 6], rot: yaw(-5), open: 0.5, baffles: 0.1 }]]
+    },
+    "Holds up in stereo": {
+      say: "every sound on a line of the placement guide, for a UHJ print",
+      space: "Big studio",
+      softness: 0.6,
+      answer: 0.4,
+      guide: true,
+      o: {
+        "Kick": { ...on(0, 2.6, 1), size: s(0.5), material: "Skin", body: 0.3, level: 2 },
+        "Bass": { ...on(0, 3.4, 1.9), size: s(0.4), amp: true, drive: 0.3, level: -1, shovedBy: "Kick", shove: 0.3 },
+        "Snare": { ...on(0, 2.2, 1.6), size: s(0.3), level: 3 },
+        "Hats": { ...on(27, 2.6, 1.7), size: s(0.2), level: 4 },
+        "Horn": { ...on(-27, 3.6, 1.6), size: s(0.4), shape: "Horn", focus: 0.4, level: 1 },
+        "Guitar": { ...on(61.684, 2.6, 1.48), size: s(0.35), material: "Wood", body: 0.3, level: 0 },
+        "Hand drums": { ...on(-61.684, 2.6, 1.48), size: s(0.35), material: "Wood", body: 0.3, level: 0 },
+        "Bells": { ...on(90, 2.8, 1.9), size: s(0.3), level: 4 },
+        "Bowed glass": { ...on(-90, 2.8, 1.8), size: s(0.4), shape: "Ring", level: 5 },
+        "Choir pad": { ...on(180, 5, 2.6), size: [5, 1.6, 1], shape: "Sheet", level: 3 }
+      }
+    },
+    "The machine": {
+      say: "an iron tank with a fan, a revolving door and a swinging rock",
+      space: "Iron tank",
+      softness: 0.8,
+      answer: 0.34,
+      o: {
+        "Kick": { pos: [0, 1.1, -2.8], size: s(0.8), material: "Steel", body: 0.5, spring: 0.6, weight: 0.1, level: 3 },
+        "Snare": { pos: [-1.6, 1.3, -2.2], size: [0.8, 0.8, 0.2], shape: "Zigzag", folds: 7, run: 0.8, material: "Paper", body: 0.4, level: 6 },
+        "Hats": { pos: [0, 2.6, -3.4], size: s(0.3), texture: "Gravel", rough: 0.5, level: 7 },
+        "Hand drums": { pos: [3, 1.2, 0.4], size: s(0.8), material: "Stone", body: 0.7, rot: yaw(-95), level: 1 },
+        "Bass": { pos: [1.5, 1.5, -2.7], size: s(0.26), amp: true, drive: 0.75, level: 5, texture: "Rust", rough: 0.4 },
+        "Choir pad": { pos: [-3.2, 1.8, -1.4], size: [1.6, 2, 0.4], shape: "Sheet", rot: yaw(65), texture: "Liquid", rough: 0.4, level: 3 },
+        "Guitar": { pos: [2.7, 1.5, -1.9], size: s(0.6), shape: "Zigzag", folds: 9, run: 0.7, material: "Steel", body: 0.4, rot: yaw(-55), door: 0.35, level: 3 },
+        "Horn": { pos: [0, 1.6, 3.2], size: [0.8, 0.8, 1.3], shape: "Horn", focus: 0.9, spin: 0.4, rot: yaw(180), level: 0 },
+        "Bells": { pos: [0, 3.4, 0], size: s(0.5), shape: "Spiral", material: "Steel", motion: "Orbit", speed: 0.1, level: 7 },
+        "Bowed glass": { pos: [-2.4, 2.4, 2.2], size: s(1.1), shape: "Ring", rot: yaw(130), level: 8 }
+      },
+      p: [["Great fan", { pos: [-1.9, 1.7, -0.95], rot: yaw(62), size: [2, 2, 0.3] }], ["Revolving door", { pos: [1.6, 1.3, -1.3], size: [1.4, 2.3, 1.4] }], ["Boulder", { pos: [0, 1.5, 1.7], size: s(1), slide: 1.5, spin: 0.175 }]]
+    }
+  };
+  var HOUSE = { "Kick": -22.7, "Snare": -35.4, "Hats": -37, "Hand drums": -18, "Bass": -16.3, "Choir pad": -16.6, "Guitar": -20.5, "Horn": -10.9, "Bells": -32.5, "Bowed glass": -32.6 };
+  var EVERY = { ...songs_default, house: { title: "House band", by: "", say: "the old demo: ten parts played by openDAW's own instruments", bpm: 84, frames: Math.round(16 * 4 * 60 / 84 * 48e3), tracks: DEMO.map(([name, file]) => ({ name, file })) } };
+  var SONGS = { hydrogen: songs_default.hydrogen };
+  var songFrames = (file) => Object.values(EVERY).find((s2) => s2.tracks.some((t) => t.file === file)).frames;
+  var LIFT = { hydrogen: 4, lithium: 3, caesium: 3, potassium: -2 };
+  var renew = (o) => {
+    const { id, name, color, track, clips, look, part, loud } = o;
+    return newObject(name, { id, color, track, clips, look, ...part ? { part, loud } : {} });
+  };
+  var placeSong = (scene, key) => {
+    const song = EVERY[key];
+    if (key === "house") {
+      applySetup(scene, "The band in the room");
+      scene.space = "Open ground";
+      return;
+    }
+    Object.assign(scene, { space: "Open ground", softness: 0.5, answer: 0.5, roomSize: 1, air: 0.15, props: [] });
+    for (const o of scene.objects) {
+      const t = song.tracks.find((t2) => t2.name === o.name), fresh = renew(o);
+      if (t) {
+        const [a, far2, up, size] = t.at;
+        Object.assign(fresh, on(a, far2, up), { size: t.more.shape === "Sheet" ? [size * 1.6, size * 0.7, size * 0.25] : s(size), level: Math.round((20 * Math.log10(Math.hypot(far2, up - 1.48) / 2) * 0.7 + (LIFT[key] ?? 0)) * 10) / 10 }, structuredClone(t.more));
+      } else {
+        fan(fresh, 0, 1);
+      }
+      Object.assign(o, fresh);
+    }
+  };
+  var applySetup = (scene, name) => {
+    const setup = SETUPS[name], role = (o) => o.part ?? o.name, ids = new Map(scene.objects.map((o) => [role(o), o.id])), unknown = scene.objects.filter((o) => !setup.o[role(o)]), taken = /* @__PURE__ */ new Map();
+    scene.space = setup.space;
+    scene.softness = setup.softness;
+    scene.answer = setup.answer;
+    scene.roomSize = 1;
+    scene.air = 0.25;
+    for (const o of scene.objects) {
+      const fresh = renew(o), put3 = setup.o[role(o)];
+      if (put3) {
+        Object.assign(fresh, structuredClone(put3));
+        fresh.shovedBy = put3.shovedBy ? ids.get(put3.shovedBy) ?? "" : "";
+        if (o.part) {
+          const again = taken.get(o.part) ?? 0, side3 = (again % 2 ? 1 : -1) * Math.ceil(again / 2) * (Math.max(fresh.size[0], 0.3) * 0.9 + 0.15), d = rotate(fresh.rot, side3, 0, 0, [0, 0, 0]);
+          taken.set(o.part, again + 1);
+          fresh.pos = fresh.pos.map((v, k) => v + d[k]);
+          fresh.level = Math.round(Math.max(-14, Math.min(14, (put3.level ?? 0) + (HOUSE[o.part] - o.loud) * 0.6)) * 10) / 10;
+        }
+      } else {
+        fan(fresh, unknown.indexOf(o), unknown.length);
+      }
+      Object.assign(o, fresh);
+    }
+    scene.props = (setup.p ?? []).map(([type, extra]) => newProp(type, structuredClone(extra)));
+  };
+  var fan = (o, i, n) => {
+    const a = n < 2 ? 0 : (i / (n - 1) - 0.5) * Math.min(4.6, 0.5 * n), r = 2.25;
+    o.pos = [Math.sin(a) * r, 1.25 + i % 3 * 0.3, -Math.cos(a) * r];
+    o.rot = yaw(-a * 180 / Math.PI);
+  };
+  var colorAt = (i) => PALETTE[i % PALETTE.length];
 
   // src/advice.js
   var NEED = { often: "Still needed", some: "Sometimes", less: "Much less than in stereo", never: "Not here: use the room", taste: "Only for taste" };
@@ -41850,7 +41936,17 @@ void main() {
         }
       }
     };
-    rows.push({ t: "note", text: "Or take one from the shelf. Each is done with a thing in the room." });
+    const others = on2.filter((n) => n !== kit.effect && !EFFECTS[n].act);
+    if (others.length) {
+      rows.push({ t: "note", text: `On now, all working together: ${on2.join(", ")}.` });
+      for (const n of others) {
+        const X = EFFECTS[n];
+        rows.push({ t: "toggle", label: `${n} on`, get: () => X.on(o, app), set: (v) => {
+          v ? X.start(o, app) : X.stop(o, app);
+        } }, ...X.rows(o, app));
+      }
+    }
+    rows.push({ t: "note", text: "Or take one from the shelf. Each is done with a thing in the room. Several can be on at once." });
     for (const g of ["Tone", "Loudness", "Space and time", "Movement", "Dirt"]) {
       rows.push({ t: "choice", label: g, get: () => kit.effect, set: (v) => {
         kit.effect = kit.effect === v ? null : v;
@@ -43794,12 +43890,33 @@ void main() {
     if (mode === "play") {
       return { title: "Play", say: "An instrument in the air, and the tone it plays with.", rows: playRows(app) };
     }
+    if (mode === "effects") {
+      const list = scene.objects.filter((q) => !q.twin);
+      if (!list.length) {
+        return { title: "Effects", say: "Add a sound first.", rows };
+      }
+      const pick = list.find((q) => q.id === app.selectedId) ?? list.find((q) => q.id === app.lastSound) ?? list[0];
+      rows.push(
+        { t: "choice", label: "Track", get: () => pick.id, set: (v) => {
+          app.select(v, true);
+          app.paneStale = true;
+        }, opts: list.map((q) => ({ v: q.id, name: q.name })) },
+        { t: "text", label: "Name", get: () => pick.name, set: (v) => {
+          pick.name = v || "Sound";
+          app.onRename?.(pick);
+        } },
+        ...standardRows(app, pick),
+        { t: "note", text: "By hand: each effect on its own, and what to reach for when something is wrong." },
+        ...effectRows(app, pick)
+      );
+      return { title: "Effects", say: `${pick.name}: doubling, echoes, rooms, movement, tone and dirt, each done with a real thing. Any number at once.`, rows };
+    }
     if (mode === "particles") {
-      const list = scene.objects;
+      const list = scene.objects.filter((q) => !q.twin);
       if (!list.length) {
         return { title: "Particles", say: "Add a sound first.", rows };
       }
-      const pick = app.selected ?? list.find((q) => q.id === app.lastSound) ?? list[0];
+      const pick = list.find((q) => q.id === app.selectedId) ?? list.find((q) => q.id === app.lastSound) ?? list[0];
       rows.push(
         { t: "toggle", label: "Every sound in particles", say: "off: every sound is whole again, where it stands", get: () => allSplit(scene), set: (v) => app.dust(v) },
         { t: "choice", label: "Track", get: () => pick.id, set: (v) => {
@@ -43826,32 +43943,17 @@ void main() {
       return { title: "Match", say: "Bring your mix toward one you like, by moving things first.", rows: matchRows(app) };
     }
     if (mode === "setups") {
-      const part = app.setupTab ?? "Places";
+      const part = app.setupTab === "Effects" ? "Places" : app.setupTab ?? "Places";
       rows.push({ t: "tabs", get: () => part, set: (v) => {
         app.setupTab = v;
         if (v === "Packages") {
           app.listenAll();
         }
-      }, opts: ["Places", "Spaces", "Effects", "Packages", "Arrangements"] });
+      }, opts: ["Places", "Spaces", "Packages", "Arrangements"] });
       if (part === "Spaces") {
         const keep = /* @__PURE__ */ new Set(["Guide floor", "Hold the mix still in the circle", "Glass round the desk", "Far sounds stay in time", "Thickness of the air"]);
         rows.push(...panelOf(app, "space").rows.filter((r) => !keep.has(r.label)), { t: "buttons", opts: [{ name: "Back to clean open ground", do: () => app.setSpace("Open ground") }] });
         return { title: "Setups", say: `${scene.space}: ${SPACES[scene.space].say}`, rows };
-      }
-      if (part === "Effects") {
-        const list = scene.objects;
-        if (!list.length) {
-          return { title: "Setups", say: "Add a sound first.", rows };
-        }
-        const pick = app.selected ?? list.find((q) => q.id === app.lastSound) ?? list[0];
-        rows.push({ t: "choice", label: "Track", get: () => pick.id, set: (v) => {
-          app.select(v, true);
-          app.paneStale = true;
-        }, opts: list.map((q) => ({ v: q.id, name: q.name })) }, { t: "text", label: "Name", get: () => pick.name, set: (v) => {
-          pick.name = v || "Sound";
-          app.onRename?.(pick);
-        } }, ...effectRows(app, pick));
-        return { title: "Setups", say: `${pick.name}: low cut, top cut, EQ, de-ess, limit and echo.`, rows };
       }
       if (part === "Packages") {
         return { title: "Setups", say: "One press treats a whole group, or the whole mix.", rows: [...rows, ...packRows(app)] };
@@ -44015,16 +44117,16 @@ void main() {
       }) }, ...judged(app));
       return rows;
     }
-    const at2 = () => G3.lineOf(app.seen(o)), put2 = (i, side3) => {
+    const at2 = () => G3.lineOf(app.seen(o)), put3 = (i, side3) => {
       const was = azimuthOf(o);
       G3.put(o, i, side3);
       o.rot = yawTimes((was - azimuthOf(o)) * Math.PI / 180, o.rot);
     };
     rows.push(
-      { t: "choice", label: "Set it on a line", get: () => at2()?.i ?? null, set: (i) => put2(i), opts: LINES.map((l, i) => ({ v: i, name: l.name, say: l.say })) },
+      { t: "choice", label: "Set it on a line", get: () => at2()?.i ?? null, set: (i) => put3(i), opts: LINES.map((l, i) => ({ v: i, name: l.name, say: l.say })) },
       { t: "buttons", opts: [{ name: "Other side", do: () => {
         const g = at2();
-        g ? put2(g.i, -g.s) : setAzimuth(o, -azimuthOf(o));
+        g ? put3(g.i, -g.s) : setAzimuth(o, -azimuthOf(o));
       } }, { name: "Catch the lines", on: G3.catch, do: () => {
         G3.catch = !G3.catch;
       } }, { name: "Keep its distance", on: G3.keep, do: () => {
@@ -46632,13 +46734,13 @@ void main() {
   };
   var ANGLES = [0, 14, 27, 45, 61.7, 71.6, 90];
   var ways = (q, eq2) => {
-    const { s: s2, o } = q, out = [], put2 = (kind, f) => out.push({ kind, s: { ...s2, ...f } });
+    const { s: s2, o } = q, out = [], put3 = (kind, f) => out.push({ kind, s: { ...s2, ...f } });
     if (eq2) {
       for (const v of [-3, -1.5, 1.5, 3]) {
-        put2("eq", { fx: { ...s2.fx, low: clamp3(s2.fx.low + v, -6, 6) } });
-        put2("eq", { fx: { ...s2.fx, high: clamp3(s2.fx.high + v, -6, 6) } });
+        put3("eq", { fx: { ...s2.fx, low: clamp3(s2.fx.low + v, -6, 6) } });
+        put3("eq", { fx: { ...s2.fx, high: clamp3(s2.fx.high + v, -6, 6) } });
         for (const hz2 of s2.fx.mid ? [s2.fx.midHz] : [250, 800, 2800]) {
-          put2("eq", { fx: { ...s2.fx, mid: clamp3(s2.fx.mid + v, -6, 6), midHz: hz2 } });
+          put3("eq", { fx: { ...s2.fx, mid: clamp3(s2.fx.mid + v, -6, 6), midHz: hz2 } });
         }
       }
       return out;
@@ -46647,35 +46749,35 @@ void main() {
       for (const k of [0.6, 0.8, 0.92, 1.09, 1.25, 1.6]) {
         const d = clamp3(s2.d * k, 1.1, 40);
         if (Math.abs(d - s2.d) > 0.02) {
-          put2("move", { d });
+          put3("move", { d });
         }
       }
       if (o.motion === "Still") {
         for (const a of ANGLES) {
           for (const v of a ? [a, -a] : [0]) {
             if (Math.abs(wrap2(v - s2.a)) > 4) {
-              put2("round", { a: v });
+              put3("round", { a: v });
             }
           }
         }
         if (Math.abs(s2.a) > 8 && Math.abs(s2.a) < 172) {
-          put2("round", { a: -s2.a });
+          put3("round", { a: -s2.a });
         }
       }
     }
     if (o.shape !== "Ring") {
       for (const t of [0, 60, 120, 180]) {
         if (Math.abs(t - s2.turn) > 25) {
-          put2("turn", { turn: t });
+          put3("turn", { turn: t });
           if (t && s2.focus < 0.55) {
-            put2("turn", { turn: t, focus: 0.6 });
+            put3("turn", { turn: t, focus: 0.6 });
           }
         }
       }
     }
     for (const [m, b] of [["Air", 0], ["Paper", 0.6], ["Paper", 0.3], ["Felt", 0.6], ["Felt", 0.3], ["Skin", 0.35], ["Steel", 0.3], ["Glass", 0.3], ["Wood", 0.3]]) {
       if (m !== s2.material || Math.abs(b - s2.body) > 0.05 && m !== "Air") {
-        put2("body", { material: m, body: m === "Air" ? s2.body : b });
+        put3("body", { material: m, body: m === "Air" ? s2.body : b });
       }
     }
     return out;
@@ -50414,6 +50516,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     "#apart": { t: "Particles apart", does: "Holds the particles of a split sound apart, or lets them drift together." },
     "#grip": { t: "Grip", does: "What moves when you drag a particle: one, or a handful. Shift swaps for one drag.", words: ["Granular"] },
     "#consolebar": { t: "Console tools", does: "Only what a mix on faders needs: record moves, mutes and solos off, gang, the chosen strip, buses and master, gain staging, buses, the room switch and the tape.", how: "Fader moves are a ride unless Record moves is on." },
+    "m:effects": { t: "Effects", does: "Standard effects — doubling, chorus, slapback, gated reverb, flanger, telephone and more — each done with a real thing in the room, any number at once. Below them, each effect by hand.", how: "Choose the track, then press as many as you like. Take them all off, or Undo." },
     "#walkonly": { t: "Walk only", does: "Nothing in the room can be chosen or lit up: the keys and the mouse only move you. The desk still works.", how: "N, or this button. W A S D walk, the arrows look round. Press it again to choose things.", daw: "Like locking the edit so a stray click changes nothing." },
     "#drawdone": { t: "Done drawing", does: "Stops drawing and takes you back to the view you were in.", how: "Esc does the same." },
     "#steer": { t: "Steer", does: "On: the keys move the sound you have chosen. Off: they walk you round the room.", how: "W and S near and far, A and D round you, arrow up and down for height, left and right to turn it, E and Q bigger and smaller. Off, or with Shift held: W A S D walk and strafe, the arrows turn you and look up and down. In the headset: circle an open hand in front of you to walk (clockwise forward, the other way back), or hold both triggers and push a stick." },
@@ -50566,10 +50669,10 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     { g: "Move something left or right", steps: [{ s: "Click the sound, then press A or D. Or use Around you.", open: "sound", tab: "Place" }] },
     { g: "Put something behind me, or overhead", steps: [{ s: "Around you to 180 for behind; Height for overhead.", open: "sound", tab: "Place" }, { s: "Behind is for accents: pads, echoes and rooms. Keep the lead voice, kick, bass and snare in front." }] },
     { g: "Make something wider", steps: [{ s: "Click it and press E, or use Whole size.", open: "sound", tab: "Shape" }, { s: "Keep kick and bass small (Q): a point keeps the low end solid in mono." }] },
-    { g: "Get rid of rumble, or dull a harsh sound", steps: [{ s: "First try moving it: further away or turned from you softens it; something in its way shadows the highs." }, { s: "Then Setups › Effects: the porthole (high pass) for rumble, the blanket (low pass) for harshness.", open: "setups" }] },
+    { g: "Get rid of rumble, or dull a harsh sound", steps: [{ s: "First try moving it: further away or turned from you softens it; something in its way shadows the highs." }, { s: "Then Effects: the porthole (high pass) for rumble, the blanket (low pass) for harshness.", open: "effects" }] },
     { g: "Keep a vocal at an even level", steps: [{ s: "Forces › Spring: loud moments push it back, quiet ones let it lean in.", open: "sound", tab: "Forces" }, { s: "Waves (F) shows how much it is being squeezed.", show: "#wavesbtn" }] },
     { g: "Stop two sounds fighting over the same notes", steps: [{ s: "Press F for Waves: overlapping waves clash.", show: "#wavesbtn" }, { s: "Move one: higher, further, or round to the side. Only then reach for EQ, or pull a thread out with Weave (B).", show: "#weavebtn" }] },
-    { g: "Add reverb, or make it sound like a real place", steps: [{ s: "Build › a small room, a hall or a pocket, and stand the sound inside it. The open ground itself stays clean.", open: "way" }, { s: "Or Setups › Effects › Echo for a simple repeat.", open: "setups" }] },
+    { g: "Add reverb, or make it sound like a real place", steps: [{ s: "Build › a small room, a hall or a pocket, and stand the sound inside it. The open ground itself stays clean.", open: "way" }, { s: "Or Effects › Echoes: slapback, a valley echo or tape echo, each done with a real wall.", open: "effects" }] },
     { g: "Make a sound move during the song", steps: [{ s: "Press on the sound and keep still until a red dot shows by its name, then move it: the move is recorded in time with the song." }, { s: "Or Flight: give it a way of moving, or Record a flight.", open: "sound", tab: "Flight" }, { s: "Undo takes back a recorded move." }] },
     { g: "Cut, move or remove part of a track", steps: [{ s: "Tape (C) shows one track as a strip: S cuts, drag moves, Delete removes.", show: "#tapebtn" }, { s: "Tracks (T) shows them all: X splits, Ctrl or Cmd and D copies.", show: "#tracksbtn" }] },
     { g: "Mute or solo a sound", steps: [{ s: "Click it, then M to mute, O to solo." }] },
@@ -51529,7 +51632,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
       s2.setAttribute("aria-valuenow", v.toFixed(2));
       s2.setAttribute("aria-valuetext", fmt(v));
     };
-    const put2 = (u) => {
+    const put3 = (u) => {
       set(fromU(u));
       show();
     };
@@ -51543,7 +51646,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     });
     s2.addEventListener("pointermove", (e) => {
       if (drag) {
-        put2(drag.u + (drag.y - e.clientY) / (e.shiftKey ? 600 : 150));
+        put3(drag.u + (drag.y - e.clientY) / (e.shiftKey ? 600 : 150));
       }
     });
     const up = () => {
@@ -51554,7 +51657,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
     s2.addEventListener("wheel", (e) => {
       e.preventDefault();
       onStart?.();
-      put2(toU(get()) - Math.sign(e.deltaY) * (e.shiftKey ? 5e-3 : 0.025));
+      put3(toU(get()) - Math.sign(e.deltaY) * (e.shiftKey ? 5e-3 : 0.025));
     }, { passive: false });
     s2.addEventListener("dblclick", () => {
       if (rest != null) {
@@ -51569,7 +51672,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
         e.preventDefault();
         e.stopPropagation();
         onStart?.();
-        put2(toU(get()) + d * (e.shiftKey ? 5e-3 : 0.025));
+        put3(toU(get()) + d * (e.shiftKey ? 5e-3 : 0.025));
       }
     });
     box2.show = show;
@@ -52967,9 +53070,8 @@ body.console.tapehidden #tapeback{display:inline-flex}
       app.consoleRack = null;
       rackShown();
       app.select(o.id, true);
-      app.setupTab = "Effects";
       document.body.classList.add("paneopen");
-      app.open?.("setups", false);
+      app.open?.("effects", false);
       app.paneStale = true;
       const pane = $4("pane");
       if (pane) {
@@ -53564,8 +53666,8 @@ body.console.tapehidden #tapeback{display:inline-flex}
       this.say(`${name}: every sound is in its place.${moves ? " Recorded moves were cleared; Undo brings them back." : ""}`);
     }
     // a treatment goes on at once; then each part is measured with and without it, and brought back to the loudness it had
-    treat(put2, name) {
-      const who = put2() ?? [];
+    treat(put3, name) {
+      const who = put3() ?? [];
       if (name) {
         this.say(who.length ? `${name}: ${who.length} ${who.length === 1 ? "sound" : "sounds"}.` : "No sound here is of that kind.");
       }
@@ -53606,7 +53708,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
         }
         const t0 = c.at + from - c.from;
         const at2 = async (q, twins2) => {
-          const tracks = [], put2 = (q2) => ({ ...structuredClone(q2), auto: null, mute: false, solo: false, shovedBy: "", clips: [] }), objects = [q, ...twins2 ?? []].map(put2);
+          const tracks = [], put3 = (q2) => ({ ...structuredClone(q2), auto: null, mute: false, solo: false, shovedBy: "", clips: [] }), objects = [q, ...twins2 ?? []].map(put3);
           for (const [k, r] of [q, ...twins2 ?? []].entries()) {
             for (const c2 of r.clips) {
               const s0 = Math.max(c2.at, t0 - 0.1), s1 = Math.min(c2.at + c2.len, t0 + span + 3);
@@ -57579,10 +57681,10 @@ body.console.tapehidden #tapeback{display:inline-flex}
       return el2;
     }
     bindPage() {
-      const put2 = (id, name, label2 = "") => {
+      const put3 = (id, name, label2 = "") => {
         $3(id).innerHTML = icon(name) + (label2 ? `<span>${label2}</span>` : "");
       };
-      put2("save", "Save", "Save");
+      put3("save", "Save", "Save");
       $3("save").onclick = () => this.saveSession();
       $3("saveas").innerHTML = "<span>Save as</span>";
       $3("saveas").onclick = () => this.saveSession(true);
@@ -57597,11 +57699,11 @@ body.console.tapehidden #tapeback{display:inline-flex}
           e.preventDefault();
         }
       });
-      put2("home", "Start");
-      put2("play", "Play");
-      put2("loop", "Loop");
-      put2("undo", "Undo");
-      put2("viewbtn", "Above", "From above");
+      put3("home", "Start");
+      put3("play", "Play");
+      put3("loop", "Loop");
+      put3("undo", "Undo");
+      put3("viewbtn", "Above", "From above");
       $3("home").onclick = () => this.seek(0);
       $3("play").onclick = () => this.play();
       $3("loop").onclick = () => this.toggleLoop();
@@ -57650,13 +57752,13 @@ body.console.tapehidden #tapeback{display:inline-flex}
         $3("tools").append(b);
       }
       this.setTool("Move");
-      put2("rec", "Record", "Record");
-      put2("tracksbtn", "Tracks", "Tracks");
-      put2("steer", "Steer", "Steer");
-      put2("walkonly", "Walk", "Walk only");
+      put3("rec", "Record", "Record");
+      put3("tracksbtn", "Tracks", "Tracks");
+      put3("steer", "Steer", "Steer");
+      put3("walkonly", "Walk", "Walk only");
       $3("walkonly").onclick = () => this.setWalkOnly();
-      put2("guidebtn", "Guide", "Guide");
-      put2("wavesbtn", "Waves", "Waves");
+      put3("guidebtn", "Guide", "Guide");
+      put3("wavesbtn", "Waves", "Waves");
       $3("wavesbtn").onclick = () => this.showWaves();
       $3("wavepic").append(this.waves.canvas);
       this.bindSqueeze();
@@ -58125,6 +58227,8 @@ body.console.tapehidden #tapeback{display:inline-flex}
         if (p) {
           app.settle(p);
           this.buzz(h, 0.6);
+        } else {
+          h.hold = { air: true };
         }
       }
     }
@@ -58160,6 +58264,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
       }
       const other = this.hands[1 - h.i], id = hit?.item ?? (other.hold?.item ? other.hold.item.id : null);
       if (!id) {
+        h.hold = { air: true };
         return;
       }
       if (id !== app.selectedId) {
@@ -58375,6 +58480,40 @@ body.console.tapehidden #tapeback{display:inline-flex}
     }
     buzz(h, k) {
       h.source?.gamepad?.hapticActuators?.[0]?.pulse?.(k, 28);
+    }
+    // Both hands pinched (or both grips squeezed) in the air, with a sound chosen: the gap between them sizes its filter.
+    // Apart opens it wider, together closes it: the porthole lets more of the low end through, the blanket more of the top.
+    // It works on the filter you are working on (High pass or Low pass on the Effects shelf), else on whichever is on.
+    filterHands() {
+      const app = this.app, [a, b] = this.hands, o = app.selected;
+      if (!o || !a.hold?.air || !b.hold?.air) {
+        if (this.sizing) {
+          this.sizing = null;
+          app.letGo?.();
+          app.touch(true);
+        }
+        return;
+      }
+      const gap = this.gap().length(), f = o.fx ?? {};
+      if (!this.sizing) {
+        const which = app.kit?.effect === "Low pass" ? "top" : app.kit?.effect === "High pass" ? "cut" : f.cut > 0 ? "cut" : f.top > 0 ? "top" : "cut";
+        app.mark();
+        this.sizing = { gap: Math.max(0.05, gap), which, from: which === "cut" ? f.cut || 120 : f.top || 8e3 };
+        this.buzz(a, 0.5);
+        this.buzz(b, 0.5);
+      }
+      const S3 = this.sizing, k = (gap / S3.gap) ** 2;
+      if (S3.which === "cut") {
+        setHole(o, clamp3(S3.from / k, 20, 2e3));
+      } else {
+        setCover(o, clamp3(S3.from * k, 400, 2e4));
+      }
+      const now = performance.now();
+      if (now - (this.sizeSaid ?? 0) > 500) {
+        this.sizeSaid = now;
+        app.say(S3.which === "cut" ? `Porthole: lows cut below ${Math.round(o.fx.cut || 20)} Hz` : `Blanket: highs soaked above ${o.fx.top ? Math.round(o.fx.top) + " Hz" : "nothing"}`);
+      }
+      app.touch();
     }
     // move yourself where you are looking: forward and back, side to side
     travel(ax, ay, dt) {
@@ -58600,6 +58739,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
           h.snapped = false;
         }
       }
+      this.filterHands();
       if (this.pair) {
         const { it, gap, size, dir } = this.pair, k = this.gap().length() / Math.max(0.03, gap), pull = Math.pow(k, 1.8), w = [Math.abs(dir.x), Math.abs(dir.y), Math.abs(dir.z)], top = Math.max(...w);
         it.size = size.map((v, i) => clamp3(v * (top < 0.82 || i === w.indexOf(top) ? pull : 1), 0.03, 250));

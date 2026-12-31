@@ -19,7 +19,7 @@ import {Loom} from "./loom.js"
 import {Glass} from "./glass.js"
 import {Tape} from "./tape.js"
 import {Match} from "./match.js"
-import {Tricks, ride} from "./tricks.js"
+import {Tricks, ride, setHole, setCover} from "./tricks.js"
 import {Clouds} from "./cloud.js"
 import {Lab} from "./lab.js"
 import {Crowds} from "./crowd.js"
@@ -1171,14 +1171,14 @@ class Headset {
         else if (hit?.light) {const o = app.scene.objects.find(q => q.id === hit.light); app.mark(); if (o.id !== app.selectedId) {app.select(o.id)} app.hold(o); h.hold = {light: o, rear: hit.rear, held: true}; this.buzz(h, .5)}
         else if (hit?.control) {const c = hit.control; if ("w" in c) {app.pressControl(c); this.buzz(h, .5)} else {const o = app.scene.objects[c.strip]; if (!o && c.strip >= 0) {return} app.mark(); if (o && o.id !== app.selectedId) {app.select(o.id)} if (o) {app.hold(o)} h.hold = {control: c, held: !!o, y: h.ray.position.y, start: null}; this.buzz(h, .3)}}
         else if (hit?.item) {this.grab(h, false, hit)}
-        else {const p = app.picture.aim(h.caster.ray, 3); if (p) {app.settle(p); this.buzz(h, .6)}}
+        else {const p = app.picture.aim(h.caster.ray, 3); if (p) {app.settle(p); this.buzz(h, .6)} else {h.hold = {air: true}}}
     }
     grab(h, squeeze, hit = this.app.pick(this.aim(h), true)) {
         const app = this.app; if (h.hold || h.airy && app.playing_.on) {return}
         if (app.tape.on) {const p = app.tape.group.worldToLocal(this.tip(h)); if (hit?.tape || Math.abs(p.z) < .16 && Math.abs(p.y) < .14 && Math.abs(p.x) < .8) {this.takeTape(h, hit?.tape ?? [p.x, p.y]); return}}
         if (hit?.slate || hit?.board) {const m = hit.board ? app.board : app.slate.mesh; h.hold = {carry: m}; h.ray.attach(m); return}
         if (hit?.deck) {const other = this.hands[1 - h.i]; if (other.hold?.carry === app.deck.group) {h.hold = {deckSize: true}; app.deck.sizeStart(this.gap().length())} else {h.hold = {carry: app.deck.group}; h.ray.attach(app.deck.group)} this.buzz(h, .6); return}
-        const other = this.hands[1 - h.i], id = hit?.item ?? (other.hold?.item ? other.hold.item.id : null); if (!id) {return}
+        const other = this.hands[1 - h.i], id = hit?.item ?? (other.hold?.item ? other.hold.item.id : null); if (!id) {h.hold = {air: true}; return}
         if (id !== app.selectedId) {app.mark(); app.select(id)} else {app.mark()}
         const it = app.item; app.hold(it); if (hit?.speck !== undefined && (it.swarm.grip ?? "whole") !== "whole") {h.hold = {held: true, specks: app.takeSpecks(it, hit, it.swarm.grip), arm: this.reach(h)}; this.buzz(h, .7); return} const m = new T.Matrix4().compose(V(...it.pos), new T.Quaternion(...it.rot), V(1, 1, 1)); h.ray.updateWorldMatrix(true, false)
         h.hold = {item: it, local: h.ray.matrixWorld.clone().invert().multiply(m), reel: 1, arm: this.reach(h), far: distanceOf(it)}
@@ -1237,6 +1237,19 @@ class Headset {
         if (was.item) {if (this.pair) {this.pair = null; const other = this.hands[1 - h.i]; if (other.hold?.item) {other.hold = null; this.grab(other, true, {item: was.item.id})}} else if (app.flight?.live) {app.endFlight()}}
     }
     buzz(h, k) {h.source?.gamepad?.hapticActuators?.[0]?.pulse?.(k, 28)}
+    // Both hands pinched (or both grips squeezed) in the air, with a sound chosen: the gap between them sizes its filter.
+    // Apart opens it wider, together closes it: the porthole lets more of the low end through, the blanket more of the top.
+    // It works on the filter you are working on (High pass or Low pass on the Effects shelf), else on whichever is on.
+    filterHands() {
+        const app = this.app, [a, b] = this.hands, o = app.selected
+        if (!o || !a.hold?.air || !b.hold?.air) {if (this.sizing) {this.sizing = null; app.letGo?.(); app.touch(true)} return}
+        const gap = this.gap().length(), f = o.fx ?? {}
+        if (!this.sizing) {const which = app.kit?.effect === "Low pass" ? "top" : app.kit?.effect === "High pass" ? "cut" : f.cut > 0 ? "cut" : f.top > 0 ? "top" : "cut"; app.mark(); this.sizing = {gap: Math.max(.05, gap), which, from: which === "cut" ? (f.cut || 120) : (f.top || 8000)}; this.buzz(a, .5); this.buzz(b, .5)}
+        const S = this.sizing, k = (gap / S.gap) ** 2
+        if (S.which === "cut") {setHole(o, clamp(S.from / k, 20, 2000))} else {setCover(o, clamp(S.from * k, 400, 20000))}
+        const now = performance.now(); if (now - (this.sizeSaid ?? 0) > 500) {this.sizeSaid = now; app.say(S.which === "cut" ? `Porthole: lows cut below ${Math.round(o.fx.cut || 20)} Hz` : `Blanket: highs soaked above ${o.fx.top ? Math.round(o.fx.top) + " Hz" : "nothing"}`)}
+        app.touch()
+    }
     // move yourself where you are looking: forward and back, side to side
     travel(ax, ay, dt) {const app = this.app, q = new T.Quaternion(); app.camera.getWorldQuaternion(q); const f = V(0, 0, -1).applyQuaternion(q); f.y = 0; f.normalize(); const r = V(-f.z, 0, f.x); app.rig.position.addScaledVector(f, -ay * dt * 2.4).addScaledVector(r, ax * dt * 2.4)}
     // An open hand circled in front of you walks you: clockwise forward, the other way back, faster as it circles faster.
@@ -1302,6 +1315,7 @@ class Headset {
             }
             if (Math.abs(ax) < .4) {h.snapped = false}
         }
+        this.filterHands()
         if (this.pair) {
             const {it, gap, size, dir} = this.pair, k = this.gap().length() / Math.max(.03, gap), pull = Math.pow(k, 1.8), w = [Math.abs(dir.x), Math.abs(dir.y), Math.abs(dir.z)], top = Math.max(...w)
             // hands along one side stretch that side; hands across a corner grow the whole thing

@@ -91,7 +91,10 @@ export const effectRows = (app, o) => {
         if (E.act) {rows.push({t: "buttons", opts: [{name: E.act.name, do: () => E.act.do(o, app)}]})}
         else {const live = E.on(o, app); rows.push({t: "toggle", label: `${kit.effect} on`, get: () => E.on(o, app), set: v => {v ? E.start(o, app) : E.stop(o, app)}}); if (live) {rows.push(...E.rows(o, app))}}
     }
-    rows.push({t: "note", text: "Or take one from the shelf. Each is done with a thing in the room."})
+    // everything on now, together: effects stack, so each one that is on keeps its controls here
+    const others = on.filter(n => n !== kit.effect && !EFFECTS[n].act)
+    if (others.length) {rows.push({t: "note", text: `On now, all working together: ${on.join(", ")}.`}); for (const n of others) {const X = EFFECTS[n]; rows.push({t: "toggle", label: `${n} on`, get: () => X.on(o, app), set: v => {v ? X.start(o, app) : X.stop(o, app)}}, ...X.rows(o, app))}}
+    rows.push({t: "note", text: "Or take one from the shelf. Each is done with a thing in the room. Several can be on at once."})
     for (const g of ["Tone", "Loudness", "Space and time", "Movement", "Dirt"]) {rows.push({t: "choice", label: g, get: () => kit.effect, set: v => {kit.effect = kit.effect === v ? null : v}, opts: Object.entries(EFFECTS).filter(([, e]) => e.g === g).map(([v, e]) => ({v, name: v, say: `Here it is ${e.is}. ${NEED[e.need]}.`}))}); if (E?.g === g) {card()}}
     return rows
 }
