@@ -1653,9 +1653,20 @@ index ad52593..b85b472 100644
  pub type Run = fn(&mut Engine, &Value) -> Result<Value>;
  /// `Err(reason)` = disabled.
 diff --git a/crates/engine/src/cmd/file.rs b/crates/engine/src/cmd/file.rs
-index 094c0a4..aa55404 100644
+index 094c0a4..84dff55 100644
 --- a/crates/engine/src/cmd/file.rs
 +++ b/crates/engine/src/cmd/file.rs
+@@ -180,8 +180,8 @@ pub fn specs() -> Vec<CommandSpec> {
+                 }
+             }
+         ),
+-        cmd!(noundo "file.bounce_mix", "Bounce Mix...", ["File"], Some("Cmd+Alt+B"), "{path, format?: wav|aiff|flac, bit_depth?: 16|24|32f, sample_rate?: integer Hz (8000..768000; default session rate), start?, end?, source?: main|bus name, normalize?: false (peak to -0.1 dBFS), target_lufs?: integrated loudness to normalize to (-70..0), true_peak_ceiling_db?: -1 (with target_lufs, -30..0; the gain is lowered to keep the true peak under it), dither?: true, fold_down?: stereo, replace?: false} → lufs and true_peak_db as written; with target_lufs also gain_db and a warning when the ceiling or silence kept it from the target; a warning and failed_plugins: [{plugin, track}] when plugins put out invalid audio and the rest was rendered without them; a warning and missing_audio: [{audio, track}] when audio files are missing and the mix was rendered without them; a warning and missing_plugins: [{plugin, track, reason}] when plugins could not be loaded", always, bounce),
+-        cmd!(noundo "file.bounce_stems", "Bounce Stems...", [], None, "{dir, format?: wav|aiff|flac, bit_depth?: 16|24|32f, start?, end?, dither?: true, fold_down?: stereo} → files; a warning, failed_plugins (each with the files it is missing from), missing_audio and missing_plugins as file.bounce_mix gives them", has_tracks, |e, p| {
++        cmd!(noundo "file.bounce_mix", "Bounce Mix...", ["File"], Some("Cmd+Alt+B"), "{path, format?: wav|aiff|flac, bit_depth?: 16|24|32f, sample_rate?: integer Hz (8000..768000; default session rate), start?, end?, source?: main|bus name, normalize?: false (peak to -0.1 dBFS), target_lufs?: integrated loudness to normalize to (-70..0), true_peak_ceiling_db?: -1 (with target_lufs, -30..0; the gain is lowered to keep the true peak under it), dither?: true, fold_down?: stereo|uhj (stereo folds surround by ITU and Ambisonics to UHJ; uhj says the same), replace?: false} → lufs and true_peak_db as written; with target_lufs also gain_db and a warning when the ceiling or silence kept it from the target; a warning and failed_plugins: [{plugin, track}] when plugins put out invalid audio and the rest was rendered without them; a warning and missing_audio: [{audio, track}] when audio files are missing and the mix was rendered without them; a warning and missing_plugins: [{plugin, track, reason}] when plugins could not be loaded", always, bounce),
++        cmd!(noundo "file.bounce_stems", "Bounce Stems...", [], None, "{dir, format?: wav|aiff|flac, bit_depth?: 16|24|32f, start?, end?, dither?: true, fold_down?: stereo|uhj (stereo folds surround by ITU and Ambisonics to UHJ; uhj says the same)} → files; a warning, failed_plugins (each with the files it is missing from), missing_audio and missing_plugins as file.bounce_mix gives them", has_tracks, |e, p| {
+             let mut stems = stems_job(e, p)?;
+             while let Some(job) = stems.next_stem()? {
+                 let path = job.path().to_path_buf();
 @@ -766,6 +766,9 @@ fn import_audio(e: &mut Engine, p: &Value) -> Result<Value> {
      if paths.is_empty() {
          return Err(bad("file.import_audio", "`path` or `paths` required"));
@@ -1666,7 +1677,24 @@ index 094c0a4..aa55404 100644
      let at = position_param(e, "file.import_audio", p, "at")?.unwrap_or(0).max(0);
      let target = import_audio_target(e, p)?;
      let to = import_to(p)?;
-@@ -994,7 +997,13 @@ pub fn stems_job(e: &Engine, p: &Value) -> Result<crate::io::StemBounce> {
+@@ -842,12 +845,13 @@ fn bounce_bus(e: &Engine, p: &Value) -> Result<Option<soundcraft_model::BusId>>
+     e.session().bus_by_name(name).map(|b| Some(b.id)).ok_or_else(|| bad("file.bounce_mix", format!("unknown bus `{name}`")))
+ }
+ 
+-/// `fold_down: "stereo"` bounces an ITU stereo fold-down of a surround mix.
++/// `fold_down: "stereo"` bounces an ITU stereo fold-down of a surround mix, and UHJ stereo of an Ambisonics mix
++/// (`"uhj"` says the same).
+ fn fold_down_param(p: &Value, id: &str) -> Result<bool> {
+     match str_param(p, "fold_down").map(str::trim) {
+         None | Some("") | Some("none") => Ok(false),
+-        Some(f) if f.eq_ignore_ascii_case("stereo") => Ok(true),
+-        Some(f) => Err(bad(id, format!("unknown fold_down `{f}` (use \"stereo\")"))),
++        Some(f) if f.eq_ignore_ascii_case("stereo") || f.eq_ignore_ascii_case("uhj") => Ok(true),
++        Some(f) => Err(bad(id, format!("unknown fold_down `{f}` (use \"stereo\" or \"uhj\")"))),
+     }
+ }
+ 
+@@ -994,7 +998,13 @@ pub fn stems_job(e: &Engine, p: &Value) -> Result<crate::io::StemBounce> {
      let r = bounce_range(e, id, p)?;
      let opts = encode_options(id, p, p.get("format"))?.with_dither(bool_or(p, "dither", true));
      let fold = fold_down_param(p, id)?;
@@ -1771,6 +1799,44 @@ index e242e40..928026f 100644
 +    }
 +    Ok(json!({"target_db": target, "tracks": report}))
 +}
+diff --git a/crates/engine/src/cmd/surround.rs b/crates/engine/src/cmd/surround.rs
+index 2055a95..d6cdd2a 100644
+--- a/crates/engine/src/cmd/surround.rs
++++ b/crates/engine/src/cmd/surround.rs
+@@ -258,6 +258,33 @@ mod tests {
+         assert!(e.execute("mix.send_surround_pan", &json!({"track": t.0, "slot": 12})).is_err());
+     }
+ 
++    #[test]
++    fn an_ambisonics_mix_bounces_to_uhj_with_the_left_on_the_left() {
++        let mut e = Engine::default();
++        e.execute("setup.main_format", &json!({"format": "1st Order Ambisonics"})).unwrap();
++        e.execute("track.new", &json!({"count": 1, "format": "mono"})).unwrap();
++        let t = e.session().tracks[0].id;
++        {
++            let s = e.session_mut();
++            let tone: Vec<f32> = (0..9600).map(|i| (i as f32 * std::f32::consts::TAU * 500.0 / 48_000.0).sin() * 0.25).collect();
++            s.pool.insert(SourceId(78), Arc::new(SourceAudio::new(AudioBuffer { sample_rate: 48_000, channels: vec![tone] })));
++            let cid = s.new_clip_id();
++            s.track_mut(t).unwrap().playlist_mut().unwrap().clips.push(Clip::audio(cid, "tone", SourceId(78), 0, 0, 9600));
++        }
++        e.execute("mix.room_place", &json!({"tracks": [t.0], "x": -3.0, "z": 0.0})).unwrap();
++        let dir = std::env::temp_dir().join(format!("sc-uhj-{}", std::process::id()));
++        std::fs::create_dir_all(&dir).unwrap();
++        let path = dir.join("uhj.wav");
++        e.execute("file.bounce_mix", &json!({"path": path.to_string_lossy(), "start": 0, "end": 9600, "bit_depth": "32f", "fold_down": "uhj"}))
++            .unwrap();
++        let (_, buf) = craft_audio::decode(&std::fs::read(&path).unwrap(), Some("wav")).unwrap();
++        assert_eq!(buf.channels.len(), 2);
++        let power = |c: &[f32]| c[2400..].iter().map(|v| v * v).sum::<f32>();
++        let (l, r) = (power(&buf.channels[0]), power(&buf.channels[1]));
++        assert!(l > r * 2.0, "a sound on the left is louder on the left: {l} {r}");
++        let _ = std::fs::remove_dir_all(&dir);
++    }
++
+     #[test]
+     fn surround_bounce_writes_every_channel_with_its_mask() {
+         let mut e = Engine::default();
 diff --git a/crates/engine/src/cmd/track.rs b/crates/engine/src/cmd/track.rs
 index 96d740f..e044ea3 100644
 --- a/crates/engine/src/cmd/track.rs
@@ -1815,10 +1881,59 @@ index 96d740f..e044ea3 100644
 +    name.chars().rev().take_while(|c| *c == '★' || *c == ' ').filter(|c| *c == '★').count()
 +}
 diff --git a/crates/engine/src/io.rs b/crates/engine/src/io.rs
-index f7b6972..927fb0b 100644
+index f7b6972..d2cbc3c 100644
 --- a/crates/engine/src/io.rs
 +++ b/crates/engine/src/io.rs
-@@ -2173,6 +2173,26 @@ fn file_id(path: &Path) -> Option<PathBuf> {
+@@ -948,6 +948,8 @@ pub struct Bounce {
+     delivered_at: usize,
+     bus: Option<BusId>,
+     fold: Option<ChannelFormat>,
++    /// The UHJ encoder an Ambisonics mix folds to stereo through, remembering between blocks.
++    uhj: soundcraft_mix::UhjEncoder,
+     normalize: bool,
+     /// Loudness normalization instead (see [`Bounce::with_loudness`]).
+     loudness: Option<LoudnessTarget>,
+@@ -1129,6 +1131,7 @@ impl Bounce {
+             delivered_at: 0,
+             bus,
+             fold,
++            uhj: soundcraft_mix::UhjEncoder::default(),
+             normalize,
+             loudness: None,
+             measuring: normalize,
+@@ -1244,7 +1247,7 @@ impl Bounce {
+         loop {
+             match self.render.next_block_prepared(&self.session) {
+                 Some((chunk, n)) => {
+-                    fill(&mut self.block, chunk, n, self.fold, if self.conversion.is_some() { 1.0 } else { self.gain });
++                    fill(&mut self.block, chunk, n, self.fold, &mut self.uhj, if self.conversion.is_some() { 1.0 } else { self.gain });
+                     if soundcraft_mix::read_failures_since(self.session.source(), self.render.rendered(), &self.reads) > 0 {
+                         return Err(EngineError::Io(format!("{}: a streamed source could not be read", self.destination.display())));
+                     }
+@@ -1288,6 +1291,7 @@ impl Bounce {
+                     self.delivered_at = 0;
+                     self.measuring = false;
+                     self.render = soundcraft_mix::RangeRender::new(self.session.source(), self.bus, self.range, 1024);
++                    self.uhj.reset();
+                     self.render.set_alignment(self.alignment.clone());
+                     if self.conversion.is_some() {
+                         self.conversion = Some(soundcraft_dsp::offline::StreamResampler::new(
+@@ -2098,9 +2102,11 @@ pub(crate) fn caught<T>(id: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
+     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|p| Err(EngineError::Internal(id.into(), crate::panic_message(&*p))))
+ }
+ 
+-/// The first `n` frames of `chunk`, folded down from `fold` when set and scaled by `gain`.
+-fn fill(block: &mut Vec<Vec<f32>>, chunk: &[Vec<f32>], n: usize, fold: Option<ChannelFormat>, gain: f32) {
+-    let folded = fold.map(|from| soundcraft_mix::fold_down_stereo(from, chunk));
++/// The first `n` frames of `chunk`, folded down from `fold` when set (an Ambisonics mix through `uhj`, which keeps its
++/// memory from block to block) and scaled by `gain`.
++fn fill(block: &mut Vec<Vec<f32>>, chunk: &[Vec<f32>], n: usize, fold: Option<ChannelFormat>, uhj: &mut soundcraft_mix::UhjEncoder, gain: f32) {
++    let folded =
++        fold.map(|from| if from.is_ambisonic() && chunk.len() >= 4 { uhj.block(chunk) } else { soundcraft_mix::fold_down_stereo(from, chunk) });
+     let src = folded.as_deref().unwrap_or(chunk);
+     block.resize_with(src.len(), Vec::new);
+     for (d, c) in block.iter_mut().zip(src) {
+@@ -2173,6 +2179,26 @@ fn file_id(path: &Path) -> Option<PathBuf> {
  }
  
  /// The session a stem of track `id` over `r` is rendered from: `id` soloed, with the auxes and folders it goes through.
@@ -1845,7 +1960,7 @@ index f7b6972..927fb0b 100644
  fn stem_session(s: &Session, id: TrackId, r: Range) -> Session {
      let mut solo = s.clone();
      let behind = soundcraft_mix::returns_behind(s, id, r);
-@@ -2268,9 +2288,29 @@ pub struct StemBounce {
+@@ -2268,9 +2294,29 @@ pub struct StemBounce {
      alignment: Option<soundcraft_mix::Alignment>,
      written: Vec<PathBuf>,
      out: Stems,
@@ -1875,7 +1990,7 @@ index f7b6972..927fb0b 100644
      /// One stem per audio, instrument and MIDI track that isn't inactive, into `dir`. A muted one gets a stem only when
      /// the mix still plays its pre-fader sends.
      pub fn new(e: &Engine, dir: &str, r: Range, opts: &EncodeOptions, fold_stereo: bool) -> Result<Self> {
-@@ -2299,6 +2339,9 @@ impl StemBounce {
+@@ -2299,6 +2345,9 @@ impl StemBounce {
              alignment: None,
              written: Vec::new(),
              out: Stems::default(),
@@ -1885,7 +2000,7 @@ index f7b6972..927fb0b 100644
          })
      }
  
-@@ -2312,7 +2355,11 @@ impl StemBounce {
+@@ -2312,7 +2361,11 @@ impl StemBounce {
          let (solo, name) = loop {
              let Some((id, name, muted)) = self.stems.get(self.started) else { return Ok(None) };
              self.started += 1;
@@ -1898,7 +2013,7 @@ index f7b6972..927fb0b 100644
              if *muted {
                  let alignment = self.alignment.get_or_insert_with(|| soundcraft_mix::Alignment::of(&self.session, self.range)).clone();
                  if !plays_sound(&solo, self.range, alignment, name, &mut self.out)? {
-@@ -2365,6 +2412,9 @@ impl StemBounce {
+@@ -2365,6 +2418,9 @@ impl StemBounce {
  
      /// The stem at `path` is written.
      pub fn finish_stem(&mut self, path: PathBuf, done: Bounced) {
@@ -1908,7 +2023,7 @@ index f7b6972..927fb0b 100644
          let file = path.file_name().unwrap_or_default().to_string_lossy();
          for mut f in done.failed_plugins {
              // An aux is in every stem that feeds it.
-@@ -2394,6 +2444,9 @@ impl StemBounce {
+@@ -2394,6 +2450,9 @@ impl StemBounce {
      /// What `file.bounce_stems` answers: the files, and the audio and plugins missing from some of them.
      pub fn reply(&self) -> serde_json::Value {
          let mut reply = serde_json::json!({"files": self.out.files});
@@ -2154,10 +2269,26 @@ index 0000000..827363b
 +    }
 +}
 diff --git a/crates/mix/src/lib.rs b/crates/mix/src/lib.rs
-index 00cfc1b..3dfdd15 100644
+index 00cfc1b..90f39a5 100644
 --- a/crates/mix/src/lib.rs
 +++ b/crates/mix/src/lib.rs
-@@ -324,6 +324,8 @@ pub struct MixEngine {
+@@ -100,6 +100,7 @@ mod stream;
+ mod stream;
+ mod strip;
+ mod threads;
++mod uhj;
+ 
+ use automation::{
+     Level, apply_gain_span, copy_with_gain, fader_ramp, pan_pair, pan_segment, send_fader, send_gain, send_ramp, transport_at, volume_level,
+@@ -150,6 +151,7 @@ pub use stream::{
+     set_stream_cache_limit, source_frames, source_span, stream_cache_default, stream_cache_limit, stream_cache_used, streamed, track_read_failures,
+     whole,
+ };
++pub use uhj::UhjEncoder;
+ 
+ /// What went wrong in playing and reading files from disk in the whole run ([`disk_trouble`]).
+ /// Neither count ever goes down, so what two readings differ by happened between them, whichever
+@@ -324,6 +326,8 @@ pub struct MixEngine {
      /// What [`MixEngine::measure_loudness`] has measured since the last
      /// [`MixEngine::reset_loudness`]. It builds up across stops and locates.
      pub main_loudness: Loudness,
@@ -2166,7 +2297,7 @@ index 00cfc1b..3dfdd15 100644
      pub pan_law: PanLaw,
      /// Last rendered position end (to detect seeks).
      last_end: Samples,
-@@ -530,6 +532,7 @@ impl MixEngine {
+@@ -530,6 +534,7 @@ impl MixEngine {
              lfe_lowpass_hz: 0.0,
              loudness: None,
              main_loudness: Loudness::default(),
@@ -2174,13 +2305,19 @@ index 00cfc1b..3dfdd15 100644
              pan_law: PanLaw::Minus3,
              last_end: 0,
              moved_to: 0,
-@@ -1843,7 +1846,9 @@ impl MixEngine {
+@@ -1843,7 +1848,15 @@ impl MixEngine {
              && let Some(m) = &mut self.loudness
          {
              m.process(&self.main, frames);
 -            self.main_loudness = Loudness::read(m);
 +            let fmt = s.main_format();
-+            self.image.process(&self.main, frames, fmt.channels(), matches!(fmt, soundcraft_model::ChannelFormat::Ambisonics(_)), self.sample_rate as f32);
++            self.image.process(
++                &self.main,
++                frames,
++                fmt.channels(),
++                matches!(fmt, soundcraft_model::ChannelFormat::Ambisonics(_)),
++                self.sample_rate as f32,
++            );
 +            self.main_loudness = Loudness { k14_db: self.image.k14_db(), correlation: self.image.correlation(), ..Loudness::read(m) };
          }
          // Metronome: summed after the master fader, so it reaches the speakers without passing
@@ -2297,6 +2434,240 @@ index 99eae3e..02c036a 100644
      }
  }
  
+diff --git a/crates/mix/src/offline.rs b/crates/mix/src/offline.rs
+index b664ae1..c9fbbb3 100644
+--- a/crates/mix/src/offline.rs
++++ b/crates/mix/src/offline.rs
+@@ -363,11 +363,15 @@ impl RangeRender {
+ }
+ 
+ /// ITU-R BS.775 stereo fold-down of planar audio in `fmt` (C and surrounds at -3 dB, LFE dropped;
+-/// Ambisonics play their W channel). Mono/stereo input is returned unchanged.
++/// Ambisonics become first-order UHJ, from a fresh encoder: for audio in blocks, keep a [`crate::UhjEncoder`]).
++/// Mono/stereo input is returned unchanged.
+ pub fn fold_down_stereo(fmt: ChannelFormat, ch: &[Vec<f32>]) -> Vec<Vec<f32>> {
+     if ch.len() <= 2 {
+         return ch.to_vec();
+     }
++    if fmt.is_ambisonic() && ch.len() >= 4 {
++        return crate::UhjEncoder::default().block(ch);
++    }
+     let len = ch.iter().map(Vec::len).max().unwrap_or(0);
+     let mut out = vec![vec![0.0f32; len]; 2];
+     let sp = fmt.speakers();
+diff --git a/crates/mix/src/uhj.rs b/crates/mix/src/uhj.rs
+new file mode 100644
+index 0000000..10f49c1
+--- /dev/null
++++ b/crates/mix/src/uhj.rs
+@@ -0,0 +1,115 @@
++//! First-order UHJ: an Ambisonics mix (ACN order, SN3D) turned into the two channels of stereo that keep where sounds
++//! are, the front sharp between the speakers and what is behind carried as a difference a quarter turn out of step.
++//! From FuMa-scaled W (SN3D W over the square root of two), X and Y:
++//!
++//! S = 0.9396926 W + 0.1855740 X;  D = j(-0.3420201 W + 0.5098604 X) + 0.6554516 Y;  L, R = (S ± D) / 2
++//!
++//! `j` is a 90° shift, made by two chains of four second-order all-pass sections whose outputs stay a quarter turn
++//! apart over the audible band (one of them a sample later). Everything that is not shifted goes through the other
++//! chain, so the two parts stay in step. The same encoder as the browser room's print, so a UHJ file from either
++//! sounds the same. No allocation: it can run in the audio callback.
++
++/// The all-pass coefficients, squared: the chain that leads by a quarter turn, and the reference.
++const QUAD: [f64; 4] = [0.479_400_865_588_84, 0.876_218_493_539_31, 0.976_597_589_508_19, 0.997_499_255_935_55];
++const REF: [f64; 4] = [0.161_758_498_367_70, 0.733_028_932_341_49, 0.945_349_700_329_11, 0.990_599_156_684_53];
++
++/// Four sections of `(a² - z⁻²) / (1 - a² z⁻²)`, each remembering two inputs and two outputs.
++#[derive(Debug, Clone, Copy, Default)]
++struct Chain {
++    x: [[f64; 2]; 4],
++    y: [[f64; 2]; 4],
++}
++
++impl Chain {
++    fn run(&mut self, coeffs: &[f64; 4], mut v: f64) -> f64 {
++        for (k, a) in coeffs.iter().enumerate() {
++            let [x1, x2] = self.x[k];
++            let [y1, y2] = self.y[k];
++            let out = a * (v + y2) - x2;
++            let out = if out.is_finite() && out.abs() > 1e-30 { out } else { 0.0 };
++            self.x[k] = [v, x1];
++            self.y[k] = [out, y1];
++            v = out;
++        }
++        v
++    }
++}
++
++/// The encoder's memory: the shifted part, the two parts that are not, and the extra sample on the shifted side.
++#[derive(Debug, Clone, Copy, Default)]
++pub struct UhjEncoder {
++    quad: Chain,
++    sum: Chain,
++    side: Chain,
++    late: f64,
++}
++
++impl UhjEncoder {
++    /// One frame of SN3D first-order Ambisonics, in ACN order `w, y, z, x` (z is not used), to `(left, right)`.
++    pub fn frame(&mut self, w: f32, y: f32, x: f32) -> (f32, f32) {
++        let w = f64::from(w) * std::f64::consts::FRAC_1_SQRT_2;
++        let (x, y) = (f64::from(x), f64::from(y));
++        let s = 0.939_692_6 * w + 0.185_574 * x;
++        let shifted = -0.342_020_1 * w + 0.509_860_4 * x;
++        let q = self.quad.run(&QUAD, self.late);
++        self.late = shifted;
++        let s = self.sum.run(&REF, s);
++        let side = self.side.run(&REF, 0.655_451_6 * y);
++        (((s + q + side) * 0.5) as f32, ((s - q - side) * 0.5) as f32)
++    }
++
++    /// A whole block of planar Ambisonics (at least four channels) to two channels, keeping the memory for the next.
++    pub fn block(&mut self, ch: &[Vec<f32>]) -> Vec<Vec<f32>> {
++        let len = ch.iter().map(Vec::len).max().unwrap_or(0);
++        let mut out = vec![vec![0.0f32; len]; 2];
++        let at = |c: usize, i: usize| ch.get(c).and_then(|v| v.get(i)).copied().unwrap_or(0.0);
++        for i in 0..len {
++            let (l, r) = self.frame(at(0, i), at(1, i), at(3, i));
++            out[0][i] = l;
++            out[1][i] = r;
++        }
++        out
++    }
++
++    /// Forgets the past, for a render that starts again.
++    pub fn reset(&mut self) {
++        *self = Self::default();
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::UhjEncoder;
++
++    /// The level of each side and how alike they are, for a 1 kHz tone at `azimuth` (radians, positive to the left).
++    fn heard(azimuth: f32) -> (f32, f32, f32) {
++        let mut e = UhjEncoder::default();
++        let (mut ll, mut rr, mut lr) = (0.0f32, 0.0f32, 0.0f32);
++        for i in 0..48_000 {
++            let s = (i as f32 * 1000.0 / 48_000.0 * std::f32::consts::TAU).sin();
++            let (l, r) = e.frame(s, s * azimuth.sin(), s * azimuth.cos());
++            if i > 4_800 {
++                ll += l * l;
++                rr += r * r;
++                lr += l * r;
++            }
++        }
++        (ll.sqrt(), rr.sqrt(), lr / (ll * rr).sqrt())
++    }
++
++    #[test]
++    fn left_is_louder_on_the_left_and_right_on_the_right() {
++        let (l, r, _) = heard(std::f32::consts::FRAC_PI_2);
++        assert!(l > r * 2.0, "left {l} right {r}");
++        let (l, r, _) = heard(-std::f32::consts::FRAC_PI_2);
++        assert!(r > l * 2.0, "left {l} right {r}");
++    }
++
++    #[test]
++    fn ahead_is_in_step_and_behind_is_out_of_step() {
++        let (l, r, ahead) = heard(0.0);
++        assert!((l - r).abs() < l * 0.05, "ahead lands in the middle: {l} {r}");
++        let (_, _, behind) = heard(std::f32::consts::PI);
++        assert!(ahead > 0.5 && behind < ahead - 0.4, "ahead {ahead} behind {behind}");
++    }
++}
+diff --git a/crates/playback/src/callback.rs b/crates/playback/src/callback.rs
+index 5e470ab..c45ee71 100644
+--- a/crates/playback/src/callback.rs
++++ b/crates/playback/src/callback.rs
+@@ -401,6 +401,9 @@ pub(crate) struct AudioState {
+     pending: Vec<Vec<f32>>,
+     /// Stereo fold-down gains per main channel (used when the device has fewer channels).
+     fold: [(f32, f32); MAX_MAIN_CHANNELS],
++    /// Whether the main mix is Ambisonics: a stereo device then hears it through `uhj`, as a UHJ print would sound.
++    ambisonic: bool,
++    uhj: soundcraft_mix::UhjEncoder,
+     /// The rendered frames that wait to be played: how many, the position in them (fractional) of
+     /// the next frame out, and the frames. The last one is the frame before `next`.
+     pub(crate) pending_len: usize,
+@@ -641,6 +644,8 @@ impl AudioState {
+             before_publication_sync: None,
+             taken: None,
+             fold: fold_gains(&session),
++            ambisonic: session.main_format().is_ambisonic(),
++            uhj: soundcraft_mix::UhjEncoder::default(),
+             rx,
+             shared,
+             mix: new_engine(sr),
+@@ -852,6 +857,7 @@ impl AudioState {
+                         self.drop_waiting();
+                     }
+                     self.fold = fold_gains(&s);
++                    self.ambisonic = s.main_format().is_ambisonic();
+                     let old = std::mem::replace(&mut self.session, PreparedSendSession::owned_with_budget(s, 0)).into_source();
+                     if let Some(tx) = &self.old_sessions {
+                         let _ = tx.try_send(old);
+@@ -1059,6 +1065,7 @@ impl AudioState {
+             self.drop_waiting();
+         }
+         self.fold = fold_gains(&self.session);
++        self.ambisonic = self.session.main_format().is_ambisonic();
+         if let Some(a) = publication.auditions.take() {
+             self.mix.set_auditions(a);
+         }
+@@ -2015,7 +2022,8 @@ impl AudioState {
+             }
+             // The output paths' channels wait behind the main mix's in the same line.
+             let nch = self.pending.len();
+-            write_frame(frame, first..main, nch, sounding, &self.fold, |c| self.line.sample(c), |c| self.line.sample(nch + c));
++            let uhj = if self.ambisonic { Some(&mut self.uhj) } else { None };
++            write_frame(frame, first..main, nch, sounding, &self.fold, uhj, |c| self.line.sample(c), |c| self.line.sample(nch + c));
+         }
+         if self.playing {
+             self.move_playhead();
+@@ -2494,6 +2502,7 @@ fn write_frame(
+     nch: usize,
+     sounding: bool,
+     fold: &[(f32, f32)],
++    uhj: Option<&mut soundcraft_mix::UhjEncoder>,
+     sample: impl Fn(usize) -> f32,
+     physical: impl Fn(usize) -> f32,
+ ) {
+@@ -2508,6 +2517,8 @@ fn write_frame(
+         let (mut l, mut r) = (0.0f32, 0.0f32);
+         if nch == 2 {
+             (l, r) = (sample(0), sample(1));
++        } else if let Some(e) = uhj.filter(|_| nch >= 4) {
++            (l, r) = e.frame(sample(0), sample(1), sample(3));
+         } else {
+             for (c, (gl, gr)) in fold.iter().enumerate().take(nch) {
+                 let v = sample(c);
+@@ -3815,3 +3826,25 @@ fn fold_gains(s: &Session) -> [(f32, f32); MAX_MAIN_CHANNELS] {
+     }
+     g
+ }
++
++#[cfg(test)]
++mod uhj_out_tests {
++    /// An Ambisonics mix played to a stereo device comes out as UHJ: a sound on the left is louder on the left.
++    #[test]
++    fn a_stereo_device_hears_ambisonics_as_uhj() {
++        let mut uhj = soundcraft_mix::UhjEncoder::default();
++        let fold = [(0.0f32, 0.0f32); super::MAX_MAIN_CHANNELS];
++        let (mut l, mut r) = (0.0f32, 0.0f32);
++        for i in 0..9_600 {
++            let s = (i as f32 * 0.13).sin();
++            let mix = [s, s, 0.0, 0.0];
++            let mut frame = [0.0f32; 2];
++            super::write_frame(&mut frame, 0..2, 4, true, &fold, Some(&mut uhj), |c| mix[c], |_| 0.0);
++            if i > 960 {
++                l += frame[0] * frame[0];
++                r += frame[1] * frame[1];
++            }
++        }
++        assert!(l > r * 4.0, "left {l} right {r}");
++    }
++}
 diff --git a/crates/ui-egui/examples/hardware_shots.rs b/crates/ui-egui/examples/hardware_shots.rs
 new file mode 100644
 index 0000000..ea3aff1
@@ -2530,7 +2901,7 @@ index 0000000..ea3aff1
 +    }
 +}
 diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
-index 8cd75c9..3f1616f 100644
+index 8cd75c9..ff68be3 100644
 --- a/crates/ui-egui/src/dialogs.rs
 +++ b/crates/ui-egui/src/dialogs.rs
 @@ -13,6 +13,7 @@ use soundcraft_time::Samples;
@@ -2541,6 +2912,62 @@ index 8cd75c9..3f1616f 100644
  pub mod delete_playlists;
  mod files;
  pub mod memory_location;
+@@ -68,6 +69,8 @@ pub enum Dialog {
+         sample_rate: u32,
+         normalize: bool,
+         dither: bool,
++        /// A mix of more than two channels bounced as stereo: UHJ from Ambisonics, the ITU fold from surround.
++        fold: bool,
+     },
+     ClipGain {
+         id: ClipId,
+@@ -835,6 +838,8 @@ impl Dialogs {
+                     sample_rate: e.session().sample_rate.hz(),
+                     normalize: false,
+                     dither: false,
++                    // an Ambisonics mix is most often wanted as UHJ stereo; surround stays as it is unless asked
++                    fold: e.session().main_format().is_ambisonic(),
+                 }
+             }
+             "file.import_audio" => {
+@@ -1617,7 +1622,7 @@ pub fn show(app: &mut SoundApp, ui: &mut egui::Ui) {
+             form @ Dialog::RelinkAudio { .. } => action = relink_form(form, ui, &app.services, enter),
+             Dialog::NewTracks(tracks) => action = new_tracks_form(app, ui, tracks, enter),
+             Dialog::SendToNewTrack(d) => action = d.show(ui, enter).map(|params| ("mix.send_new_track".into(), params)),
+-            Dialog::Bounce { path, format, bit_depth, sample_rate, normalize, dither } => {
++            Dialog::Bounce { path, format, bit_depth, sample_rate, normalize, dither, fold } => {
+                 bounce_file_row(app, ui, path, format);
+                 ui.horizontal(|ui| {
+                     egui::ComboBox::from_label(crate::localization::text("Format")).selected_text(format.container().name()).show_ui(ui, |ui| {
+@@ -1639,6 +1644,18 @@ pub fn show(app: &mut SoundApp, ui: &mut egui::Ui) {
+                     ui.add(egui::DragValue::new(sample_rate).range(8_000..=768_000).suffix(" Hz")).labelled_by(custom.id);
+                 });
+                 crate::widgets::checkbox(ui, normalize, crate::localization::text("Normalize to -0.1 dBFS"));
++                let main = app.engine.session().main_format();
++                if main.channels() > 2 {
++                    let (label, tip) = if main.is_ambisonic() {
++                        (
++                            "UHJ stereo",
++                            "Encodes the Ambisonics mix as first-order UHJ: stereo that plays on any speakers, keeps the front sharp and carries what is behind; a UHJ decoder opens it back into surround. Off writes every Ambisonics channel.",
++                        )
++                    } else {
++                        ("Fold down to stereo", "The ITU fold-down: centre and surrounds at -3 dB, LFE left out. Off writes every channel.")
++                    };
++                    crate::widgets::checkbox(ui, fold, crate::localization::text(label)).on_hover_text(crate::localization::text(tip));
++                }
+                 // 32-bit float keeps every sample as it is: there is nothing to dither. Disabled in place, not in a
+                 // scope of its own, so a drag from Normalize still reaches it.
+                 crate::widgets::checkbox_enabled(ui, bit_depth.as_str() != "32f", dither, crate::localization::text("Dither (TPDF)")).on_hover_text(
+@@ -1675,6 +1692,9 @@ pub fn show(app: &mut SoundApp, ui: &mut egui::Ui) {
+                     if *sample_rate != app.engine.session().sample_rate.hz() {
+                         params["sample_rate"] = json!(sample_rate);
+                     }
++                    if *fold && main.channels() > 2 {
++                        params["fold_down"] = json!(if main.is_ambisonic() { "uhj" } else { "stereo" });
++                    }
+                     bounce_params = Some(params);
+                 }
+             }
 diff --git a/crates/ui-egui/src/dialogs/audiosuite.rs b/crates/ui-egui/src/dialogs/audiosuite.rs
 index b2c7995..2fef92e 100644
 --- a/crates/ui-egui/src/dialogs/audiosuite.rs
@@ -4790,10 +5217,10 @@ index 5498279..5902363 100644
      let slot = fader_slot(fr);
 diff --git a/crates/ui-egui/src/mix_window/console.rs b/crates/ui-egui/src/mix_window/console.rs
 new file mode 100644
-index 0000000..adc13a7
+index 0000000..1486074
 --- /dev/null
 +++ b/crates/ui-egui/src/mix_window/console.rs
-@@ -0,0 +1,705 @@
+@@ -0,0 +1,709 @@
 +//! The console in the Mix window, as the room has it: a channel strip on every track (EQ and filters on insert H,
 +//! dynamics on I, tape on J, the same slots the room's strip uses, so the two stay one strip), the desk bar (strip on
 +//! every track, tape on the buses and master, every track set to 0 VU), ganged faders, the master's K-14 and
@@ -5193,7 +5620,11 @@ index 0000000..adc13a7
 +            if tip(ui.button(crate::localization::text("Tape on buses and master")), "Puts tape on insert J of every aux (bus) and the master, pushed 3 dB: the glue of a mix run to tape. Drag TAPE on a strip to push it more.").clicked() {
 +                let ids: Vec<TrackId> = app.engine.session().tracks.iter().filter(|t| matches!(t.kind, TrackKind::Aux | TrackKind::Master) && insert(t, TAPE_SLOT).is_none()).map(|t| t.id).collect();
 +                let n = ids.iter().filter(|id| ensure(app, **id, TAPE_SLOT)).count();
-+                app.ui.say(format!("Tape is on {n} more buses."));
++                if app.engine.session().main_format().is_ambisonic() {
++                    app.ui.say(format!("Tape is on {n} more buses. The mix is Ambisonics: tape on the buses and the master works on each channel by itself and smears where sounds sit. Put it on the tracks for an Ambisonics or UHJ mix."));
++                } else {
++                    app.ui.say(format!("Tape is on {n} more buses."));
++                }
 +            }
 +            if tip(ui.button(crate::localization::text("Set every track to 0 VU")), "Trims every audio track so it averages -18 dBFS (0 VU) with peaks under -6: the level a console is built for. The Gain Staging window opens to show what moved and why.").clicked() {
 +                let said = match app.run("mix.gain_stage", json!({})) {
@@ -5728,10 +6159,10 @@ index 416156a..90e0918 100644
          });
 diff --git a/crates/ui-egui/src/panels/hardware.rs b/crates/ui-egui/src/panels/hardware.rs
 new file mode 100644
-index 0000000..ac6f7c8
+index 0000000..6878e7c
 --- /dev/null
 +++ b/crates/ui-egui/src/panels/hardware.rs
-@@ -0,0 +1,1819 @@
+@@ -0,0 +1,1841 @@
 +//! Built-in plug-ins drawn as the hardware they stand for, with their workings in view: the leveller's lamp lighting its
 +//! photocell, the plate's steel sheet rippling, the tape loop running past its heads, the rotary cabinet's horn and drum.
 +//! Every unit is an original design of the kind of machine it is, not a copy of any maker's.
@@ -5845,6 +6276,28 @@ index 0000000..ac6f7c8
 +    STANDARD_VIEW.store(standard, Relaxed);
 +    SHOW_TIPS.store(tips, Relaxed);
 +    standard && has_face
++}
++
++/// Units that bend the wave (saturation, drive, amps, crushing): on an Ambisonics bus or the master they would work on
++/// each Ambisonics channel by itself, and the image smears. Linear units (EQ, delay) and linked dynamics are safe.
++pub(crate) const BENDS: &[&str] =
++    &["saturator", "lofi", "rectifier", "ring_mod", "boost", "overdrive", "distortion", "fuzz", "guitar_amp", "bass_amp", "captured_amp", "amp_sim"];
++
++/// Whether a unit that bends the wave sits where an Ambisonics mix runs: the master, or a bus going into it.
++pub(crate) fn smears_space(app: &SoundApp, track: soundcraft_model::TrackId, plugin: &str) -> bool {
++    let s = app.engine.session();
++    if !BENDS.contains(&plugin) || !s.main_format().is_ambisonic() {
++        return false;
++    }
++    s.track(track).is_some_and(|t| match t.kind {
++        soundcraft_model::TrackKind::Master => true,
++        soundcraft_model::TrackKind::Aux => match &t.mixer.output {
++            soundcraft_model::Route::Main => true,
++            soundcraft_model::Route::Bus(b) => s.bus(*b).is_some_and(|b| b.format.is_ambisonic()),
++            _ => false,
++        },
++        _ => false,
++    })
 +}
 +
 +/// The Tips, when they are on: what the unit does, how to use it, and how its controls work.
@@ -7552,7 +8005,7 @@ index 0000000..ac6f7c8
 +    say_lines(p, Rect::from_min_max(pos2(r.left(), a.bottom() + 8.0), r.max), &words);
 +}
 diff --git a/crates/ui-egui/src/panels/plugins.rs b/crates/ui-egui/src/panels/plugins.rs
-index 0434229..3d0fc87 100644
+index 0434229..33cb6d3 100644
 --- a/crates/ui-egui/src/panels/plugins.rs
 +++ b/crates/ui-egui/src/panels/plugins.rs
 @@ -147,7 +147,9 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
@@ -7577,7 +8030,7 @@ index 0434229..3d0fc87 100644
          // A window that just opened keeps clear of the Insert Plugin panel for its first passes, in which it grows to its
          // contents. Later it stays where the user puts it. The reusable window now showing another plugin starts out
          // where it stood.
-@@ -368,10 +374,29 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -368,10 +374,35 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                      // In the theme's text colour, which reads in every theme; the words say it is a refusal.
                      ui.label(egui::RichText::new(said).color(Tokens::current().text).strong());
                  }
@@ -7587,6 +8040,12 @@ index 0434229..3d0fc87 100644
 +                // a drawn unit can always go back to plain sliders, and every plug-in has its Tips
 +                let drawn_face = super::hardware::shows(&at_param) || super::eq_panel::shows(&at_param);
 +                let standard = if instrument { false } else { super::hardware::view_bar(ui, drawn_face) };
++                if !instrument && super::hardware::smears_space(app, tid, &ins.plugin) {
++                    ui.colored_label(
++                        ui.visuals().warn_fg_color,
++                        crate::localization::text("This bends the wave on an Ambisonics mix: it works on each Ambisonics channel by itself, so where the sounds sit smears. Put it on the tracks instead, before they are panned."),
++                    );
++                }
 +                if let Some(unit) = crate::guide::unit(&ins.plugin).filter(|_| !instrument) {
 +                    super::hardware::tips_box(ui, unit.what, unit.start);
 +                }
@@ -7608,7 +8067,7 @@ index 0434229..3d0fc87 100644
                  egui::ScrollArea::vertical().show(ui, |ui| {
                      egui::Grid::new(("pg", tid.0, slot)).num_columns(3).show(ui, |ui| {
                          // Built-in parameters are translated; a third-party plugin supplies its own names.
-@@ -379,7 +404,7 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
+@@ -379,7 +410,7 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                          for p in info.params {
                              let v = ins.params.get(p.id).copied().unwrap_or(p.default);
                              let label_text = if localize_params { crate::localization::text(p.name) } else { p.name };
