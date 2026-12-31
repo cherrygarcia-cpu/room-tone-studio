@@ -456,10 +456,22 @@ class App {
     }
     // a new, empty session: no sounds, nothing built, the clean open ground. What was open and unsaved goes one step back
     // first, so Session › Bring back the last session fetches it again.
+    // the Open menu in the bar: a file, or one of the recent sessions
+    recentMenu(on) {
+        let m = $("recentmenu"); if (!m) {m = document.createElement("div"); m.id = "recentmenu"; m.setAttribute("role", "dialog"); m.ariaLabel = "Open"; m.hidden = true; document.body.append(m); addEventListener("keydown", e => {if (e.key === "Escape" && !m.hidden) {m.hidden = true}})}
+        on ??= m.hidden; m.hidden = !on; $("openrecent").ariaPressed = String(on); if (!on) {return}
+        const ago = at => {const x = (Date.now() - at) / 60000; return x < 2 ? "just now" : x < 60 ? `${Math.round(x)} min ago` : x < 1440 ? `${Math.round(x / 60)} h ago` : `${Math.round(x / 1440)} days ago`}
+        const b = (label, small, fn) => {const e = document.createElement("button"); e.type = "button"; const n = document.createElement("b"); n.textContent = label; e.append(n); if (small) {const s = document.createElement("small"); s.textContent = small; e.append(s)} e.onclick = () => {m.hidden = true; $("openrecent").ariaPressed = "false"; fn()}; return e}
+        const head = document.createElement("div"); head.className = "rmhead"; const h = document.createElement("strong"); h.textContent = "Open"; const x = document.createElement("button"); x.type = "button"; x.className = "shutx"; x.textContent = "×"; x.ariaLabel = "Close"; x.onclick = () => this.recentMenu(false); head.append(h, x)
+        m.replaceChildren(head, b("Open a file…", "a saved session, sounds, a project", () => this.openPicker()), b("New session", "an empty room", () => this.newSession()))
+        if (this.hasLast) {m.append(b("Bring back the last session", "what was open before this one", () => this.bringBack()))}
+        const list = this.recentList, t = document.createElement("div"); t.className = "rmtitle"; t.textContent = list.length ? "Open recent" : "Nothing recent yet: sessions you save, open or leave show here"; m.append(t)
+        for (const r of list) {m.append(b(r.name, `${ago(r.at)} · ${r.from === "file" ? "from its file" : "kept in this browser"}${r.n ? ` · ${r.n} sounds` : ""}`, r.open))}
+    }
     async newSession() {
         // the session that is open, saved or not, is kept a step back, so it can always be fetched again
         if (this.ready && this.scene.objects.length) {
-            try {await this.keepNow(); await this.shelf.turn(); this.hasLast = true} catch (_) {if (!(await this.setAside())) {return}}
+            try {await this.keepNow(); await this.shelf.turn(); this.hasLast = true; await this.rememberNow()} catch (_) {if (!(await this.setAside())) {return}}
         }
         const was = this.isPlaying; this.play(false); this.dropAll(); this.scene = newScene(); this.isDemo = false; this.seconds = .1; this.title = "Untitled"; this.file = null
         this.selectedId = null; this.also?.clear(); this.past = []; this.seek(0); this.settled(); this.changeSpace?.(); this.touch(true); this.paneStale = true
@@ -487,7 +499,7 @@ class App {
     async setAside() {
         if (!this.ready) {return true} this.unsaved = bare(this.scene) !== this.savedAs
         if (!this.unsaved || !this.scene.objects.length) {return true}
-        try {await this.keepNow(); await this.shelf.turn(); this.hasLast = true; return true} catch (_) {
+        try {await this.keepNow(); await this.shelf.turn(); this.hasLast = true; await this.rememberNow(); return true} catch (_) {
             if (performance.now() - (this.warned ?? -1e9) < 8000) {return true} this.warned = performance.now(); this.say("What is open is not saved. Do that again to replace it."); return false
         }
     }
@@ -506,6 +518,16 @@ class App {
             const base = newScene(); this.scene = {...base, clear: !slot.scene.objects.some(o => o.swarm), ...slot.scene, desk: {...base.desk, ...slot.scene.desk}}; this.isDemo = slot.isDemo; this.title = slot.title; this.file = slot.file ?? null
         } finally {this.replacing = false}
         this.progress(null); this.edited(); this.selectedId = this.scene.objects[0]?.id ?? null; this.settled(slot.unsaved); this.changeSpace(); this.touch(true)
+    }
+    // recent sessions: files this browser may open again, and copies it keeps itself (which work in every browser)
+    async rememberNow() {if (!this.scene.objects.length || (this.isDemo && !this.unsaved)) {return} try {this.copies = await this.shelf.remember(this.title || "Untitled"); this.paneStale = true} catch (_) {}}
+    get recentList() {
+        const files = (this.recents ?? []).map(r => ({name: r.name, at: r.at, from: "file", open: () => this.openRecent(r.handle)}))
+        const kept = (this.copies ?? []).map(c => ({name: c.name, at: c.at, from: "browser", n: c.n, open: () => this.openCopy(c.key)}))
+        return [...files, ...kept.filter(k => !files.some(f => f.name === k.name && Math.abs(f.at - k.at) < 120000))].sort((a, b) => b.at - a.at).slice(0, 10)
+    }
+    async openCopy(key) {
+        try {const slot = await this.shelf.get(key); if (!slot) {this.say("That copy is not here any more."); return} if (!(await this.setAside())) {return} await this.putBack(slot); this.say(`${this.title} is open again.`)} catch (error) {this.progress(null); this.say(`It could not be opened: ${error.message}`)}
     }
     async bringBack() {
         try {const last = await this.shelf.get("last"); if (!last) {this.say("There is nothing to bring back."); return} if (!(await this.setAside())) {return} await this.putBack(last); this.say("Back where it was.")} catch (error) {this.progress(null); this.say(`It could not be brought back: ${error.message}`)}
@@ -620,7 +642,7 @@ class App {
                 const w = await handle.createWritable(); try {await w.write(blob); await w.close()} catch (error) {await w.abort?.().catch(() => {}); throw error}
                 this.file = handle; this.title = handle.name.replace(/\.room$/i, ""); this.shelf.recent(handle).then(list => {this.recents = list; this.paneStale = true}).catch(() => {})
             } else {await this.saveFile(`${this.title.replace(/[^\p{L}\p{N} ._-]+/gu, " ").trim() || "Untitled"}.room`, blob)}
-            this.savedAs = text; this.keepNow().catch(() => {}); this.say(handle ? `Saved to ${handle.name}.` : `${this.title}.room is saved.`)
+            this.savedAs = text; this.keepNow().then(() => this.rememberNow()).catch(() => {}); this.say(handle ? `Saved to ${handle.name}.` : `${this.title}.room is saved.`)
         } catch (error) {this.say(`Not saved: ${error.message}`)} finally {this.saving = false; this.progress(null); this.touch()}
     }
     async saveFile(filename, blob) {
@@ -1148,7 +1170,7 @@ class App {
     }
     bindPage() {
         const put = (id, name, label = "") => {$(id).innerHTML = icon(name) + (label ? `<span>${label}</span>` : "")}
-        put("save", "Save", "Save"); $("save").onclick = () => this.saveSession(); if ($("newsession")) {$("newsession").innerHTML = "<span>New</span>"; $("newsession").onclick = () => this.newSession()} $("saveas").innerHTML = "<span>Save as</span>"; $("saveas").onclick = () => this.saveSession(true); document.addEventListener("visibilitychange", () => {if (document.hidden) {this.keepNow().catch(() => {})}}); addEventListener("beforeunload", e => {if (this.unsaved && !this.isDemo && this.kept === null) {e.preventDefault()}}); put("home", "Start"); put("centrebtn", "Chair", "Centre me"); $("centrebtn").onclick = () => this.centreView(); put("play", "Play"); put("loop", "Loop"); put("undo", "Undo"); put("viewbtn", "Above", "From above")
+        put("save", "Save", "Save"); $("save").onclick = () => this.saveSession(); if ($("newsession")) {$("newsession").innerHTML = "<span>New</span>"; $("newsession").onclick = () => this.newSession()} if ($("openrecent")) {$("openrecent").innerHTML = "<span>Open</span>"; $("openrecent").onclick = () => this.recentMenu()} $("saveas").innerHTML = "<span>Save as</span>"; $("saveas").onclick = () => this.saveSession(true); document.addEventListener("visibilitychange", () => {if (document.hidden) {this.keepNow().catch(() => {})}}); addEventListener("beforeunload", e => {if (this.unsaved && !this.isDemo && this.kept === null) {e.preventDefault()}}); put("home", "Start"); put("centrebtn", "Chair", "Centre me"); $("centrebtn").onclick = () => this.centreView(); put("play", "Play"); put("loop", "Loop"); put("undo", "Undo"); put("viewbtn", "Above", "From above")
         $("home").onclick = () => this.seek(0); $("play").onclick = () => this.play(); $("loop").onclick = () => this.toggleLoop(); $("undo").onclick = () => this.undo(); $("viewbtn").onclick = () => this.setView(this.view === "seat" ? "above" : "seat")
         $("scrub").oninput = e => {this.scrubbing = true; this.seek(e.target.value / 1000 * this.seconds)}; $("scrub").onchange = () => {this.scrubbing = false}
         $("vol").oninput = e => {if (this.sound.volume) {this.sound.volume.gain.value = Math.pow(e.target.value / 100, 2) * 2}}
@@ -1191,7 +1213,7 @@ class App {
                 this.sound.onRebuilt = at => {this.dirty = true; this.earKey = null; this.watched = undefined; this.span(); this.sound.send({type: "scene", scene: this.scene}); this.sound.glue.port.postMessage(this.scene.desk); this.sound.send({type: "seek", t: at.t || 0}); this.sound.send({type: "play", on: !!this.isPlaying}); if (this.waves.on) {this.sound.send({type: "watch", on: true, focus: this.selectedId})} this.lab.listen(); this.anchor = null; this.say("The sound dropped out, so it was started again where it was.")}
                 this.sound.onHeld = () => this.say("Your browser paused the sound. Click anywhere to let it through."); this.sound.onEased = () => this.say("This is a lot for your computer to play live, so fine detail is eased to keep the sound unbroken. Prints keep all of it.")
                 this.sound.onScope = x => this.lab.take(x); this.sound.onState = state => this.waves.take(state)
-                this.ready = true; this.keep(); this.shelf.get("last").then(l => {this.hasLast ||= !!l; this.paneStale = true}).catch(() => {}); if (this.picker) {this.shelf.recent().then(l => {this.recents = l; this.paneStale = true}).catch(() => {})}
+                this.ready = true; this.keep(); this.shelf.get("last").then(l => {this.hasLast ||= !!l; this.paneStale = true}).catch(() => {}); this.shelf.copies().then(l => {this.copies = l; this.paneStale = true}).catch(() => {}); if (this.picker) {this.shelf.recent().then(l => {this.recents = l; this.paneStale = true}).catch(() => {})}
                 if ($("pane").hidden && innerWidth >= 760) {this.open("sound", false)}
                 this.play(true); this.wake()
             } catch (error) {console.error(error); this.progress(null); $("troubletext").textContent = `The sound did not start: ${error.message}.`; $("trouble").hidden = false; throw error}

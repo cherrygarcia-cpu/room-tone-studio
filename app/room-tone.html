@@ -17,6 +17,7 @@ button:hover{background:#546b76}button[aria-pressed=true]{background:var(--ink);
 #view{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
 .busy{user-select:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#recentmenu{position:fixed;top:56px;right:max(10px,env(safe-area-inset-right));width:min(340px,calc(100vw - 20px));max-height:calc(100vh - 80px);overflow:auto;z-index:60;background:rgba(18,24,28,.97);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px;box-shadow:0 10px 30px rgba(0,0,0,.45)}#recentmenu[hidden]{display:none}#recentmenu .rmhead{display:flex;justify-content:space-between;align-items:center}#recentmenu .rmhead strong{font-size:17px}#recentmenu>button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:7px 10px;min-height:44px}#recentmenu>button small{color:#b9c4c4;font-weight:400;font-size:13px}#recentmenu .rmtitle{margin:8px 2px 2px;color:#ffd23c;font-weight:700;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
 </style></head><body>
 <canvas id="view" aria-label="The studio. Drag a sound to move it, scroll to pull it closer or push it away."></canvas>
 
@@ -32,7 +33,7 @@ button:hover{background:#546b76}button[aria-pressed=true]{background:var(--ink);
 </style>
 <nav id="bar" aria-label="Studio"><h1>EARLIFTER</h1>
 <button type="button" data-m="sound">Sound</button><button type="button" data-m="play">Play</button><button type="button" data-m="way">Build</button><button type="button" data-m="setups">Setups</button><button type="button" data-m="effects">Effects</button><button type="button" data-m="files">Session</button><button type="button" data-m="export">Print</button>
-<button type="button" id="dust" aria-pressed="false" title="P. Particles: every sound at once, or each track's own. Shift P puts every sound into particles and back"></button><span class="gap"></span><button type="button" id="newsession" title="A new, empty session. What is open and unsaved is kept a step back: Session › Bring back the last session"></button><button type="button" id="save" title="Ctrl or Cmd S. Add Shift to save as a new file"></button><button type="button" id="saveas" title="Ctrl or Cmd, Shift and S. Keeps this one and carries on in a new file"></button><button type="button" id="undo" aria-label="Undo"></button><button type="button" id="viewbtn"></button><button type="button" id="centrebtn" title="Home. Back to the chair, looking straight ahead at the middle of the mix"></button><button type="button" id="vr2" hidden>Headset</button><button type="button" id="ar2" hidden>My room</button></nav>
+<button type="button" id="dust" aria-pressed="false" title="P. Particles: every sound at once, or each track's own. Shift P puts every sound into particles and back"></button><span class="gap"></span><button type="button" id="openrecent" title="Open a file, or one of the recent sessions"></button><button type="button" id="newsession" title="A new, empty session. What is open and unsaved is kept a step back: Session › Bring back the last session"></button><button type="button" id="save" title="Ctrl or Cmd S. Add Shift to save as a new file"></button><button type="button" id="saveas" title="Ctrl or Cmd, Shift and S. Keeps this one and carries on in a new file"></button><button type="button" id="undo" aria-label="Undo"></button><button type="button" id="viewbtn"></button><button type="button" id="centrebtn" title="Home. Back to the chair, looking straight ahead at the middle of the mix"></button><button type="button" id="vr2" hidden>Headset</button><button type="button" id="ar2" hidden>My room</button></nav>
 <div id="list" aria-label="Sounds"></div>
 
 <style>
@@ -44479,8 +44480,12 @@ void main() {
       if (app.hasLast) {
         rows.push({ t: "card", name: "Bring back the last session", say: "what was open and unsaved before this one", do: () => app.bringBack() });
       }
-      for (const r of app.recents) {
-        rows.push({ t: "card", name: r.name, say: `opened or saved ${ago(r.at)}`, do: () => app.openRecent(r.handle) });
+      const recent = app.recentList;
+      if (recent.length) {
+        rows.push({ t: "note", text: "Open recent" });
+      }
+      for (const r of recent) {
+        rows.push({ t: "card", name: r.name, say: `${r.from === "file" ? "opened or saved" : "kept in this browser"} ${ago(r.at)}${r.n ? `, ${r.n} sounds` : ""}`, do: r.open });
       }
       rows.push({ t: "note", text: "The picture: a video to mix to, on a screen in the room, in step with the song." }, ...app.video?.rows() ?? []);
       rows.push({ t: "slider", k: "pace", label: "Speed of moving and steering", min: 0.2, max: 5, get: () => app.stride, set: (v) => {
@@ -49793,12 +49798,25 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
             }
           }
           if (stale.length) {
-            slots.get(key === "now" ? "last" : "now").onsuccess = ({ target: other }) => {
-              const also = new Set(other.result?.sounds ?? []);
-              for (const id of stale) {
-                if (!also.has(id)) {
-                  sounds.delete(id);
-                }
+            const also = /* @__PURE__ */ new Set(), keys2 = [key === "now" ? "last" : "now"];
+            slots.get("copies").onsuccess = ({ target: list }) => {
+              for (const c of list.result ?? []) {
+                keys2.push(c.key);
+              }
+              let left = keys2.length;
+              for (const k2 of keys2) {
+                slots.get(k2).onsuccess = ({ target: other }) => {
+                  for (const id of other.result?.sounds ?? []) {
+                    also.add(id);
+                  }
+                  if (--left === 0) {
+                    for (const id of stale) {
+                      if (!also.has(id)) {
+                        sounds.delete(id);
+                      }
+                    }
+                  }
+                };
               }
             };
           }
@@ -49815,6 +49833,30 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
         }
       });
     }
+    // a copy of what is open now, kept in this browser among the recent sessions: the newest of each name, eight at most
+    remember(name) {
+      return this.line(async () => {
+        const db = await this.open(), s2 = () => db.transaction("slots", "readwrite").objectStore("slots"), now = await ask(s2().get("now"));
+        if (!now?.sounds) {
+          return [];
+        }
+        const key = `copy:${Date.now()}`;
+        await ask(s2().put(now, key));
+        let list = await ask(s2().get("copies")) ?? [];
+        const gone = list.filter((c) => c.name === name);
+        list = [{ key, name, at: Date.now(), n: now.scene?.objects?.length ?? 0 }, ...list.filter((c) => c.name !== name)];
+        gone.push(...list.slice(8));
+        list = list.slice(0, 8);
+        await ask(s2().put(list, "copies"));
+        for (const c of gone) {
+          await ask(s2().delete(c.key));
+        }
+        return list;
+      });
+    }
+    copies() {
+      return this.get("copies").then((l) => l ?? []);
+    }
     async recent(handle = null) {
       return this.line(async () => {
         const db = await this.open(), s2 = () => db.transaction("slots", "readwrite").objectStore("slots");
@@ -49826,7 +49868,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
               kept.push(r);
             }
           }
-          list = [{ handle, name: handle.name.replace(/\.room$/i, ""), at: Date.now() }, ...kept].slice(0, 5);
+          list = [{ handle, name: handle.name.replace(/\.room$/i, ""), at: Date.now() }, ...kept].slice(0, 8);
           await ask(s2().put(list, "recent"));
         }
         return list;
@@ -58547,12 +58589,80 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
     }
     // a new, empty session: no sounds, nothing built, the clean open ground. What was open and unsaved goes one step back
     // first, so Session › Bring back the last session fetches it again.
+    // the Open menu in the bar: a file, or one of the recent sessions
+    recentMenu(on2) {
+      let m = $3("recentmenu");
+      if (!m) {
+        m = document.createElement("div");
+        m.id = "recentmenu";
+        m.setAttribute("role", "dialog");
+        m.ariaLabel = "Open";
+        m.hidden = true;
+        document.body.append(m);
+        addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && !m.hidden) {
+            m.hidden = true;
+          }
+        });
+      }
+      on2 ??= m.hidden;
+      m.hidden = !on2;
+      $3("openrecent").ariaPressed = String(on2);
+      if (!on2) {
+        return;
+      }
+      const ago = (at2) => {
+        const x2 = (Date.now() - at2) / 6e4;
+        return x2 < 2 ? "just now" : x2 < 60 ? `${Math.round(x2)} min ago` : x2 < 1440 ? `${Math.round(x2 / 60)} h ago` : `${Math.round(x2 / 1440)} days ago`;
+      };
+      const b = (label2, small, fn) => {
+        const e = document.createElement("button");
+        e.type = "button";
+        const n = document.createElement("b");
+        n.textContent = label2;
+        e.append(n);
+        if (small) {
+          const s2 = document.createElement("small");
+          s2.textContent = small;
+          e.append(s2);
+        }
+        e.onclick = () => {
+          m.hidden = true;
+          $3("openrecent").ariaPressed = "false";
+          fn();
+        };
+        return e;
+      };
+      const head2 = document.createElement("div");
+      head2.className = "rmhead";
+      const h = document.createElement("strong");
+      h.textContent = "Open";
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "shutx";
+      x.textContent = "×";
+      x.ariaLabel = "Close";
+      x.onclick = () => this.recentMenu(false);
+      head2.append(h, x);
+      m.replaceChildren(head2, b("Open a file…", "a saved session, sounds, a project", () => this.openPicker()), b("New session", "an empty room", () => this.newSession()));
+      if (this.hasLast) {
+        m.append(b("Bring back the last session", "what was open before this one", () => this.bringBack()));
+      }
+      const list = this.recentList, t = document.createElement("div");
+      t.className = "rmtitle";
+      t.textContent = list.length ? "Open recent" : "Nothing recent yet: sessions you save, open or leave show here";
+      m.append(t);
+      for (const r of list) {
+        m.append(b(r.name, `${ago(r.at)} · ${r.from === "file" ? "from its file" : "kept in this browser"}${r.n ? ` · ${r.n} sounds` : ""}`, r.open));
+      }
+    }
     async newSession() {
       if (this.ready && this.scene.objects.length) {
         try {
           await this.keepNow();
           await this.shelf.turn();
           this.hasLast = true;
+          await this.rememberNow();
         } catch (_) {
           if (!await this.setAside()) {
             return;
@@ -58656,6 +58766,7 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
         await this.keepNow();
         await this.shelf.turn();
         this.hasLast = true;
+        await this.rememberNow();
         return true;
       } catch (_) {
         if (performance.now() - (this.warned ?? -1e9) < 8e3) {
@@ -58714,6 +58825,39 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
       this.settled(slot.unsaved);
       this.changeSpace();
       this.touch(true);
+    }
+    // recent sessions: files this browser may open again, and copies it keeps itself (which work in every browser)
+    async rememberNow() {
+      if (!this.scene.objects.length || this.isDemo && !this.unsaved) {
+        return;
+      }
+      try {
+        this.copies = await this.shelf.remember(this.title || "Untitled");
+        this.paneStale = true;
+      } catch (_) {
+      }
+    }
+    get recentList() {
+      const files = (this.recents ?? []).map((r) => ({ name: r.name, at: r.at, from: "file", open: () => this.openRecent(r.handle) }));
+      const kept = (this.copies ?? []).map((c) => ({ name: c.name, at: c.at, from: "browser", n: c.n, open: () => this.openCopy(c.key) }));
+      return [...files, ...kept.filter((k2) => !files.some((f) => f.name === k2.name && Math.abs(f.at - k2.at) < 12e4))].sort((a, b) => b.at - a.at).slice(0, 10);
+    }
+    async openCopy(key) {
+      try {
+        const slot = await this.shelf.get(key);
+        if (!slot) {
+          this.say("That copy is not here any more.");
+          return;
+        }
+        if (!await this.setAside()) {
+          return;
+        }
+        await this.putBack(slot);
+        this.say(`${this.title} is open again.`);
+      } catch (error2) {
+        this.progress(null);
+        this.say(`It could not be opened: ${error2.message}`);
+      }
     }
     async bringBack() {
       try {
@@ -59233,7 +59377,7 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
           await this.saveFile(`${this.title.replace(/[^\p{L}\p{N} ._-]+/gu, " ").trim() || "Untitled"}.room`, blob);
         }
         this.savedAs = text3;
-        this.keepNow().catch(() => {
+        this.keepNow().then(() => this.rememberNow()).catch(() => {
         });
         this.say(handle ? `Saved to ${handle.name}.` : `${this.title}.room is saved.`);
       } catch (error2) {
@@ -61326,6 +61470,10 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
         $3("newsession").innerHTML = "<span>New</span>";
         $3("newsession").onclick = () => this.newSession();
       }
+      if ($3("openrecent")) {
+        $3("openrecent").innerHTML = "<span>Open</span>";
+        $3("openrecent").onclick = () => this.recentMenu();
+      }
       $3("saveas").innerHTML = "<span>Save as</span>";
       $3("saveas").onclick = () => this.saveSession(true);
       document.addEventListener("visibilitychange", () => {
@@ -61614,6 +61762,11 @@ body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80
           this.keep();
           this.shelf.get("last").then((l) => {
             this.hasLast ||= !!l;
+            this.paneStale = true;
+          }).catch(() => {
+          });
+          this.shelf.copies().then((l) => {
+            this.copies = l;
             this.paneStale = true;
           }).catch(() => {
           });

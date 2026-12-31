@@ -25,17 +25,36 @@ export class Shelf {
                 const have = new Set(target.result); for (const id of used) {const s = tracks.get(id); if (s && !s.demo && !have.has(id)) {sounds.put({blob: s.blob, channels: s.channels, frames: s.frames, float: s.float}, id)}}
                 // recordings that neither this session nor the one before it uses any more
                 for (const id of have) {if (!used.has(id)) {stale.push(id)}}
-                if (stale.length) {slots.get(key === "now" ? "last" : "now").onsuccess = ({target: other}) => {const also = new Set(other.result?.sounds ?? []); for (const id of stale) {if (!also.has(id)) {sounds.delete(id)}}}}
+                if (stale.length) {
+                    // a sound stays while the other slot or any recent copy still uses it
+                    const also = new Set(), keys = [key === "now" ? "last" : "now"]
+                    slots.get("copies").onsuccess = ({target: list}) => {
+                        for (const c of list.result ?? []) {keys.push(c.key)}
+                        let left = keys.length
+                        for (const k of keys) {slots.get(k).onsuccess = ({target: other}) => {for (const id of other.result?.sounds ?? []) {also.add(id)} if (--left === 0) {for (const id of stale) {if (!also.has(id)) {sounds.delete(id)}}}}}
+                    }
+                }
             }
             await finished
         })
     }
     // now becomes last
     turn() {return this.line(async () => {const db = await this.open(), s = db.transaction("slots", "readwrite").objectStore("slots"), now = await ask(s.get("now")); if (now) {await ask(s.put(now, "last"))}})}
+    // a copy of what is open now, kept in this browser among the recent sessions: the newest of each name, eight at most
+    remember(name) {
+        return this.line(async () => {
+            const db = await this.open(), s = () => db.transaction("slots", "readwrite").objectStore("slots"), now = await ask(s().get("now")); if (!now?.sounds) {return []}
+            const key = `copy:${Date.now()}`; await ask(s().put(now, key))
+            let list = (await ask(s().get("copies"))) ?? []; const gone = list.filter(c => c.name === name); list = [{key, name, at: Date.now(), n: now.scene?.objects?.length ?? 0}, ...list.filter(c => c.name !== name)]
+            gone.push(...list.slice(8)); list = list.slice(0, 8); await ask(s().put(list, "copies")); for (const c of gone) {await ask(s().delete(c.key))}
+            return list
+        })
+    }
+    copies() {return this.get("copies").then(l => l ?? [])}
     async recent(handle = null) {
         return this.line(async () => {
             const db = await this.open(), s = () => db.transaction("slots", "readwrite").objectStore("slots"); let list = (await ask(s().get("recent"))) ?? []
-            if (handle) {const kept = []; for (const r of list) {if (!(await r.handle.isSameEntry(handle).catch(() => false))) {kept.push(r)}} list = [{handle, name: handle.name.replace(/\.room$/i, ""), at: Date.now()}, ...kept].slice(0, 5); await ask(s().put(list, "recent"))}
+            if (handle) {const kept = []; for (const r of list) {if (!(await r.handle.isSameEntry(handle).catch(() => false))) {kept.push(r)}} list = [{handle, name: handle.name.replace(/\.room$/i, ""), at: Date.now()}, ...kept].slice(0, 8); await ask(s().put(list, "recent"))}
             return list
         })
     }

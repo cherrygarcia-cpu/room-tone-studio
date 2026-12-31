@@ -260,7 +260,8 @@ const panelOf = (app, mode) => {
             {t: "buttons", opts: [{name: "New session", do: () => app.newSession()}, {name: "Save", do: () => app.saveSession()}, {name: "Save as", do: () => app.saveSession(true)}, {name: "Open", do: () => app.openPicker()}]},
             {t: "read", label: "state", get: () => app.unsaved ? app.kept === null ? "Not saved to a file, and this browser is not keeping a copy. Save before you leave." : "Changes are not in a file yet. This browser is keeping a safety copy." : app.file ? `Everything is in ${app.file.name}.` : "Nothing new to save."})
         if (app.hasLast) {rows.push({t: "card", name: "Bring back the last session", say: "what was open and unsaved before this one", do: () => app.bringBack()})}
-        for (const r of app.recents) {rows.push({t: "card", name: r.name, say: `opened or saved ${ago(r.at)}`, do: () => app.openRecent(r.handle)})}
+        const recent = app.recentList; if (recent.length) {rows.push({t: "note", text: "Open recent"})}
+        for (const r of recent) {rows.push({t: "card", name: r.name, say: `${r.from === "file" ? "opened or saved" : "kept in this browser"} ${ago(r.at)}${r.n ? `, ${r.n} sounds` : ""}`, do: r.open})}
         rows.push({t: "note", text: "The picture: a video to mix to, on a screen in the room, in step with the song."}, ...(app.video?.rows() ?? []))
         rows.push({t: "slider", k: "pace", label: "Speed of moving and steering", min: .2, max: 5, get: () => app.stride, set: v => {app.paceNow = v}, fmt: v => `${v.toFixed(2)} times`, log: 1, say: "[ slower, ] faster, at any time"})
         rows.push({t: "toggle", label: "Click a sound to steer it", say: "and click the sky or the ground to walk again", get: () => app.clickSteer, set: v => app.setClickSteer(v)})
