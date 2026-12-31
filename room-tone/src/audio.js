@@ -129,7 +129,7 @@ export class Sound {
         this.volume = this.context.createGain()
         this.field = field; this.glue.connect(this.desk)
         this.desk.connect(this.volume).connect(this.context.destination)
-        this.field.port.onmessage = ({data}) => {if (data.type === "state") {this.heard = performance.now(); this.state = data; this.onState?.(data)} else if (data.type === "scope") {this.onScope?.(data.x)} else if (data.type === "ended") {this.onEnd()} else if (data.type === "healed") {this.falls = (this.falls ?? 0) + 1; console.warn(`Room Tone restarted ${data.who ?? "the engine"} (${data.why}) ${data.error ?? ""}`)} else if (data.type === "eased") {this.eco = data.level; this.onEased?.(data.level)}}
+        this.field.port.onmessage = ({data}) => {if (data.type === "state") {this.heard = performance.now(); this.state = data; this.onState?.(data)} else if (data.type === "scope") {this.onScope?.(data.x)} else if (data.type === "ended") {this.onEnd()} else if (data.type === "healed") {this.falls = (this.falls ?? 0) + 1; console.warn(`Earlift restarted ${data.who ?? "the engine"} (${data.why}) ${data.error ?? ""}`)} else if (data.type === "eased") {this.eco = data.level; this.onEased?.(data.level)}}
         for (const n of [this.field, this.glue, this.desk]) {n.onprocessorerror = () => this.rebuild("the engine stopped")}
         this.desk.port.onmessage = ({data}) => {this.master = data}
         await this.listen(this.mode)
@@ -152,7 +152,7 @@ export class Sound {
     }
     // a new engine in place of a dead one, with the same sounds, at the same place in the song
     async rebuild(why) {
-        const now = performance.now(); if (this.building || now - (this.built ?? -1e9) < Math.min(60000, 4000 * (this.rebuilds ?? 0))) {return} this.building = true; this.built = now; this.rebuilds = (this.rebuilds ?? 0) + 1; console.warn(`Room Tone rebuilt its sound: ${why}`); const at = {...this.state}, volume = this.volume.gain.value
+        const now = performance.now(); if (this.building || now - (this.built ?? -1e9) < Math.min(60000, 4000 * (this.rebuilds ?? 0))) {return} this.building = true; this.built = now; this.rebuilds = (this.rebuilds ?? 0) + 1; console.warn(`Earlift rebuilt its sound: ${why}`); const at = {...this.state}, volume = this.volume.gain.value
         try {
             const old = this.context; this.field = null; this.chain = null; old.onstatechange = null; old.close?.().catch(() => {}); const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext; this.context = new Context({latencyHint: "playback", sampleRate: 48000}); this.context.resume().catch(() => {}); route = 0
             await this.wire(); this.volume.gain.value = volume; for (const id of this.tracks.keys()) {const planes = await this.planes(id); this.send({type: "track", id, planes}, planes.map(p => p.buffer))} if (this.eco) {this.send({type: "eco", on: this.eco})}
@@ -188,7 +188,7 @@ export class Sound {
         const C = gains.length, tail = Math.min(9, 1 + tailOf(scene)), context = new OfflineAudioContext(C, Math.ceil((seconds + tail) * 48000), 48000); await addWorklet(context, this.code); const field = new AudioWorkletNode(context, "field", {...FIELD, processorOptions: {offline: true, scene, tracks, ear, length: Math.ceil(seconds * 48000)}}), split = context.createChannelSplitter(16); field.connect(split)
         const merger = context.createChannelMerger(C); gains.forEach((row, c) => row.forEach((g, i) => {if (Math.abs(g) > 1e-6) {const n = context.createGain(); n.gain.value = g; split.connect(n, i); n.connect(merger, 0, c)}})); merger.connect(context.destination); context.destination.channelInterpretation = "discrete"; return context.startRendering()
     }
-    async atmos(scene, {ear, seconds, title = "Room Tone", onProgress = () => {}}) {
+    async atmos(scene, {ear, seconds, title = "Earlift", onProgress = () => {}}) {
         const loud = scene.objects.some(o => o.solo), heard = scene.objects.filter(o => !o.mute && (!loud || o.solo)), singles = heard.filter(alone).slice(0, 112), used = new Set(heard.flatMap(o => o.clips.map(c => c.src))), tracks = []; for (const id of used) {if (this.tracks.has(id)) {tracks.push({id, planes: await this.planes(id)})}}
         const M = decoder(), out = [], meter = new Loudness(), keep = (buffer, c, w) => {const x = buffer.getChannelData(c); meter.add(x, w); out.push(new Blob([x])); return x.length}; let frames = 0; const bed = {...scene, objects: scene.objects.map(o => singles.some(s => s.id === o.id) ? {...o, ghost: true} : o)}, needed = heard.length > singles.length || scene.props.length || !SPACES[scene.space].dry, steps = (needed ? 4 : 0) + Math.ceil(singles.length / 8) + 1; let at = 0
         for (let g = 0; g < 16; g += 4) {const rows = [0, 1, 2, 3].map(k => RING[g + k][1] === null ? Array(16).fill(0) : M[g + k]); if (!needed) {for (let k = 0; k < 4; k++) {out.push(null)} continue} onProgress(at++ / steps, "Atmos: the bed"); const b = await this.pass(bed, tracks, ear, seconds, rows); for (let k = 0; k < 4; k++) {const a = Math.abs(RING[g + k][1] ?? 0), e = RING[g + k][2]; frames = keep(b, k, a >= 60 && a <= 120 && e < 30 ? 1.41 : 1)}}

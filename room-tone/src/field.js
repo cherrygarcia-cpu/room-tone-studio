@@ -70,7 +70,11 @@ export const PROPS = {
     "Leaves": {l: .84, h: .58, back: 0, backL: .14, backH: .3, size: [3.4, 3, 3.4], kind: "drift", group: "air", color: "#b5652c", grain: .07, flat: 1, say: "big flat flakes: they catch the middle too, and rustle what they throw back"},
     "Feathers": {l: .8, h: .34, back: 0, backL: .03, backH: .05, size: [3, 2.6, 3], kind: "drift", group: "air", color: "#f1ece2", grain: .08, flat: 1, say: "soft and slow: soaks up the highs, gives back nothing"},
     "Glass dust": {l: .97, h: .72, back: 0, backL: .1, backH: .85, size: [2.6, 2.4, 2.6], kind: "drift", group: "air", color: "#e8fbff", grain: .018, glint: 1, say: "hard little mirrors: a shimmering glint thrown back from everywhere in it"},
-    "Ash": {l: .86, h: .3, back: 0, backL: .02, backH: .06, size: [3.4, 3, 3.4], kind: "drift", group: "air", color: "#6e6a66", grain: .03, say: "dark and dry: takes the air out of the top"}
+    "Ash": {l: .86, h: .3, back: 0, backL: .02, backH: .06, size: [3.4, 3, 3.4], kind: "drift", group: "air", color: "#6e6a66", grain: .03, say: "dark and dry: takes the air out of the top"},
+    // water: a body of it to put a sound in, its currents moving through it. It swallows the top far more than air does and
+    // gives back a soft, wet reflection from its surface; bubbles in it throw back a bright, glassy wash
+    "Water": {l: .82, h: .1, back: 0, backL: .1, backH: .18, size: [3, 2.4, 3], kind: "drift", group: "air", color: "#4fa3d6", grain: .14, soft: 1, wet: 1, say: "a body of water: what passes is deep and muffled, and its surface gives back a soft, wet ring"},
+    "Bubbles": {l: .92, h: .45, back: 0, backL: .05, backH: .5, size: [2.6, 2.6, 2.6], kind: "drift", group: "air", color: "#cfeefd", grain: .05, glint: 1, wet: 1, say: "rising bubbles: each a tiny wobbling mirror, a bright, glassy wash thrown back"}
 }
 // How a cloud of an element can hang or move. Hanging shapes stay put and breathe; blowing ones move with the wind.
 export const DRIFT_FORMS = {

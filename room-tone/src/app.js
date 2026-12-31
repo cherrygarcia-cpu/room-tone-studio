@@ -4,7 +4,7 @@ import {Sound, EXPORTS, LISTEN, basisOf, toInt16, hold, unpack} from "./audio.js
 import {SEAT, SPACES, PROPS, SHAPES, newScene, newObject, newProp, objectPose, propPose, clamp, smooth, rotate, yawTimes, ground, setGround} from "./field.js"
 import {buildRooms, buildConsole, STRIPS, GLASS_Z, DESK, DESK_TOP} from "./studio.js"
 import {Body, buildProp, propKey, buildSpace, guideFloor} from "./bodies.js"
-import {buildPanel, toUnit, fromUnit, metres, distanceOf, azimuthOf, setDistance, setAzimuth, facingOf, meanSize, scaleTo, turnBy, faceMe, heightTo, heightFrom, putBack, restKnob} from "./panels.js"
+import {buildPanel, toUnit, fromUnit, metres, distanceOf, azimuthOf, setDistance, setAzimuth, facingOf, meanSize, scaleTo, turnBy, faceMe, heightTo, heightFrom, putBack, restKnob, setRest, toRest} from "./panels.js"
 import {DEMO, SETUPS, SONGS, songFrames, placeSong, applySetup, colorAt, fan} from "./setups.js"
 import {zipOf} from "./zip.js"
 import {WavFile} from "@opendaw/lib-dsp"
@@ -40,6 +40,9 @@ import {Rack} from "./hardware.js"
 import {installConsoleOnly} from "./consoleview.js"
 import {installDeck} from "./deck3d.js"
 import {installVideo, isVideo} from "./video.js"
+import {installPalette} from "./palette.js"
+import {installViewing} from "./viewing.js"
+import {installTouch} from "./touch.js"
 import {installTour, STOPS as TOUR_STOPS} from "./tour.js"
 
 const $ = id => document.getElementById(id)
@@ -132,7 +135,8 @@ class App {
             if (keep && v && v !== o.name) {this.mark(); o.name = v; this.touch(true); this.paneStale = true; this.tracks.stale = true; this.onRename?.(o); this.say(`Renamed to ${v}.`)}
         }
         i.onkeydown = e => {e.stopPropagation(); if (e.key === "Enter") {finish(true)} else if (e.key === "Escape") {finish(false)}}
-        i.onblur = () => finish(true); document.body.append(i); i.focus(); i.select()
+        // a tap that lands just after it opened (a double tap's own click) does not close it
+        const born = performance.now(); i.onblur = () => {if (performance.now() - born < 400) {setTimeout(() => {if (!done) {i.focus()}}, 0); return} finish(true)}; document.body.append(i); i.focus(); i.select()
     }
     // Click a sound and the keys steer it; click the sky or the ground and they walk you again. On by default; Session has the switch.
     get clickSteer() {if (this.clickSteerSet === undefined) {try {this.clickSteerSet = localStorage.getItem("roomtone.clicksteer") !== "0"} catch {this.clickSteerSet = true}} return this.clickSteerSet}
@@ -149,6 +153,14 @@ class App {
     // one speed for every move of the keys: walking, turning, and steering a sound. [ slower, ] faster
     get stride() {return this.paceNow ?? 1}
     setPace(v) {this.paceNow = clamp(v, .2, 5); this.say(`Speed ${this.paceNow < .995 || this.paceNow > 1.005 ? this.paceNow.toFixed(2) + " times" : "normal"}. [ slower, ] faster.`); this.paneStale = true}
+    // Back to the middle: the chair, looking straight ahead, the usual lens. At the board in Console only; in the headset,
+    // where you stand now becomes the middle again.
+    centreView() {
+        this.lookGoal = null; this.touchMove = this.touchLook = null
+        if (this.renderer.xr.isPresenting) {this.rig.position.set(0, 0, 0); this.xr.centre(); this.say("Centred."); return}
+        if (document.body.classList.contains("console")) {this.consoleOnly?.toBoard?.(); this.say("Back at the board."); return}
+        this.setView("seat"); this.look = {yaw: 0, pitch: -.13}; this.camera.fov = 66; this.camera.updateProjectionMatrix(); this.say("Back in the chair, looking at the middle of the mix. Home does this at any time.")
+    }
     setAutoLook(on) {this.autoLook = on; try {localStorage.setItem("roomtone.autolook", on ? "1" : "0")} catch {} this.say(on ? "Choosing a sound you cannot see turns you to it." : "Choosing a sound no longer turns you. Session has the switch to bring it back."); this.paneStale = true}
     step(d) {const list = this.scene.objects, i = list.findIndex(o => o.id === this.selectedId); if (list.length) {this.select(list[(i + d + list.length) % list.length].id)}}
     removeSelected() {
@@ -559,7 +571,7 @@ class App {
         if (plan.bpm) {this.scene.bpm = Math.round(plan.bpm * 100) / 100} if (missing.size) {plan.notes.push(`${missing.size} ${missing.size === 1 ? "recording" : "recordings"} could not be found or read`)} finish(`${this.scene.objects.length} tracks from ${plan.kind}.${plan.notes.length ? ` ${plan.notes.map(n => n[0].toUpperCase() + n.slice(1)).join(". ")}.` : ""}`); this.sessionNotes = plan.notes; return true
     }
     async openRoom({scene, zip, name, handle}) {
-        if (!Array.isArray(scene?.objects)) {throw new Error("this is not a Room Tone session")}
+        if (!Array.isArray(scene?.objects)) {throw new Error("this is not a Earlift session")}
         // everything is read before the room is touched, so a damaged file changes nothing
         const used = new Set(scene.objects.flatMap(o => [o.track, ...(o.clips ?? []).map(c => c.src)])), sounds = []; used.delete(undefined); used.delete(null); let lost = 0
         for (const id of used) {const file = zip.file(`sounds/${id}.wav`); if (!file) {lost++; continue} const b = await this.sound.context.decodeAudioData(await file.async("arraybuffer")); sounds.push([id, Array.from({length: b.numberOfChannels}, (_, c) => b.getChannelData(c))]); this.progress(sounds.length / used.size, "Bringing in the sounds")}
@@ -577,7 +589,7 @@ class App {
         try {
             let handle = as ? null : this.file; if (handle && !(await allowed(handle))) {handle = null}
             if (!handle && this.picker) {
-                try {handle = await showSaveFilePicker({suggestedName: `${this.title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Untitled"}.room`, types: [{description: "Room Tone session", accept: {"application/octet-stream": [".room"]}}]})} catch (error) {if (error.name === "AbortError") {return} this.picker = false}
+                try {handle = await showSaveFilePicker({suggestedName: `${this.title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Untitled"}.room`, types: [{description: "Earlift session", accept: {"application/octet-stream": [".room"]}}]})} catch (error) {if (error.name === "AbortError") {return} this.picker = false}
             }
             if (!handle && (as || this.title === "Untitled")) {
                 if (!this.naming) {this.naming = true; this.open("files", false); this.say("Give it a name, then press Save."); setTimeout(() => {const f = $("t-name"); f?.focus(); f?.select()}, 80); return}
@@ -598,14 +610,15 @@ class App {
         if (downloads) {await downloads.save({filename, data: blob}); return}
         const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000)
     }
+    async renderNow(seconds = this.seconds, format = "uhj") {const {wav} = await this.sound.render(JSON.parse(bare(this.scene)), format, {ear: {pos: SEAT, basis: basisOf([0, 0, 0, 1])}, seconds, bits: 16, normalise: true}); return wav}
     async print() {
         const e = this.export; if (e.busy || !this.scene.objects.length) {return}
         e.busy = true; e.progress = 0; const resume = this.isPlaying; this.play(false); this.paneStale = true
         try {
             const ear = e.from === "here" ? this.earNow() : {pos: SEAT, basis: basisOf([0, 0, 0, 1])}
-            if (e.format === "atmos") {const {blob, lufs, peak, objects} = await this.sound.atmos(JSON.parse(bare(this.scene)), {ear, seconds: this.seconds, title: this.title, onProgress: (u, text) => {e.progress = u; this.progress(u, text)}}); await this.saveFile(`${this.title.replace(/[^\p{L}\p{N} ._-]+/gu, " ").trim() || "room-tone"} Atmos ADM.wav`, blob); this.say(`Printed: a bed, ${objects} moving objects, ${lufs.toFixed(1)} LUFS, peak ${peak.toFixed(1)} dB. Check it in an Atmos renderer before release.`); return}
+            if (e.format === "atmos") {const {blob, lufs, peak, objects} = await this.sound.atmos(JSON.parse(bare(this.scene)), {ear, seconds: this.seconds, title: this.title, onProgress: (u, text) => {e.progress = u; this.progress(u, text)}}); await this.saveFile(`${this.title.replace(/[^\p{L}\p{N} ._-]+/gu, " ").trim() || "earlift"} Atmos ADM.wav`, blob); this.say(`Printed: a bed, ${objects} moving objects, ${lufs.toFixed(1)} LUFS, peak ${peak.toFixed(1)} dB. Check it in an Atmos renderer before release.`); return}
             const {wav, peak} = await this.sound.render(JSON.parse(bare(this.scene)), e.format, {ear, seconds: this.seconds, bits: e.bits, normalise: e.normalise, onProgress: u => {e.progress = u; this.progress(u, `Printing ${EXPORTS[e.format].name.toLowerCase()}`)}})
-            await this.saveFile(`room-tone-${e.format === "foa" ? "ambix-4ch" : e.format === "toa" ? "ambix-16ch" : e.format}.wav`, new Blob([wav], {type: "audio/wav"}))
+            await this.saveFile(`earlift-${e.format === "foa" ? "ambix-4ch" : e.format === "toa" ? "ambix-16ch" : e.format}.wav`, new Blob([wav], {type: "audio/wav"}))
             this.say(peak > 1 && !e.normalise ? "Printed. It was over full scale, so it was turned down to fit." : "Printed.")
         } catch (error) {console.warn(error); this.say(`Not printed: ${error.message}`)} finally {e.busy = false; this.progress(null); if (resume) {this.play(true)} this.paneStale = true}
     }
@@ -879,11 +892,13 @@ class App {
         } else {
             const speed = 2.6 * dt * this.stride, f = !me ? 0 : (this.walk.has("KeyW") ? 1 : 0) - (this.walk.has("KeyS") ? 1 : 0), s = !me ? 0 : (this.walk.has("KeyD") ? 1 : 0) - (this.walk.has("KeyA") ? 1 : 0)
             // W A S D walk and strafe; the arrows turn you left and right and look up and down
+            const TL = this.touchLook; if (TL && (Math.abs(TL.x) > .08 || Math.abs(TL.y) > .08)) {this.lookGoal = null; this.look = {yaw: this.look.yaw - TL.x * 1.9 * dt * Math.sqrt(this.stride), pitch: clamp(this.look.pitch - TL.y * 1.2 * dt * Math.sqrt(this.stride), -1.45, 1.45)}}
             if (me) {const turn = (this.walk.has("ArrowLeft") ? 1 : 0) - (this.walk.has("ArrowRight") ? 1 : 0), tilt = (this.walk.has("ArrowUp") ? 1 : 0) - (this.walk.has("ArrowDown") ? 1 : 0); if (turn || tilt) {this.lookGoal = null; this.look = {yaw: this.look.yaw + turn * 1.7 * dt * Math.sqrt(this.stride), pitch: clamp(this.look.pitch + tilt * 1.1 * dt * Math.sqrt(this.stride), -1.45, 1.45)}}}
             // turning to face a chosen sound: the shortest way round, easing in; any look of your own takes over
             if (this.lookGoal) {const G = this.lookGoal, dy = Math.atan2(Math.sin(G.yaw - this.look.yaw), Math.cos(G.yaw - this.look.yaw)), dp = G.pitch - this.look.pitch, k = Math.min(1, dt * 5); this.look = {yaw: this.look.yaw + dy * k, pitch: this.look.pitch + dp * k}; if (Math.abs(dy) + Math.abs(dp) < .004) {this.lookGoal = null}}
             const {yaw, pitch} = this.look
-            this.seat ??= V(...SEAT); if (f || s) {this.seat.x += (-Math.sin(yaw) * f + Math.cos(yaw) * s) * speed; this.seat.z += (-Math.cos(yaw) * f - Math.sin(yaw) * s) * speed}
+            const TM = this.touchMove, fw = f - (TM && Math.abs(TM.y) > .08 ? TM.y : 0), sd = s + (TM && Math.abs(TM.x) > .08 ? TM.x : 0)
+            this.seat ??= V(...SEAT); if (fw || sd) {this.seat.x += (-Math.sin(yaw) * fw + Math.cos(yaw) * sd) * speed; this.seat.z += (-Math.cos(yaw) * fw - Math.sin(yaw) * sd) * speed}
             c.position.copy(this.seat); c.rotation.set(pitch, yaw, 0, "YXZ")
         }
     }
@@ -938,7 +953,13 @@ class App {
                 if (c.key === "fader" && e.shiftKey && this.scene.objects[c.strip]) {const o = this.scene.objects[c.strip]; this.mark(); o.ganged = !o.ganged; this.say(o.ganged ? `${o.name} is ganged: moving any ganged fader moves them all together. Shift-click again to free it.` : `${o.name} moves on its own again.`); this.touch(); drag = {idle: true}; return}
                 if (!("w" in c)) {this.mark(); const o = this.scene.objects[c.strip]; if (o && o.id !== this.selectedId) {this.select(o.id)} if (o && c.strip >= 0) {this.hold(o)} drag = {control: c, held: o && c.strip >= 0, start: c.key === "fader" ? 1 - Math.log(clamp(distanceOf(o ?? {pos: [0, 0, -2]}), .4, 300) / .4) / Math.log(750) : c.key === "pan" ? .5 + azimuthOf(o ?? {pos: [0, 0, -1]}) / 360 : c.strip < 0 ? this.roomValue(c.key) : o ? this.knobValue(o, c.key) : 0, y: e.clientY, x: e.clientX}}
                 else {this.pressControl(c)}
+            } else if (hit?.item && !e.shiftKey && !this.tool) {
+                if (hit.item !== this.selectedId) {this.select(hit.item)} if (this.clickSteer && !this.steering && this.selected) {this.setSteering(true)} drag = {look: true, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, spot: null}
             } else if (hit?.item && !e.shiftKey) {
+                // a double click puts back what the tool in hand does (Turn: straight again; Stretch: its first size), and
+                // with recorded moves it writes that as a point at this moment
+                const now2 = performance.now(), twice2 = this.lastItemTap?.id === hit.item && now2 - this.lastItemTap.at < 380; this.lastItemTap = {id: hit.item, at: now2}
+                if (twice2 && this.tool !== "Move") {this.lastItemTap = null; this.doubleReset(hit.item); drag = {idle: true}; return}
                 this.mark(); if (hit.item !== this.selectedId) {this.select(hit.item)} if (this.clickSteer && !this.steering && this.selected) {this.setSteering(true)}
                 const it = this.item; this.hold(it); if (hit.speck !== undefined && this.tool === "Move" && (it.swarm.grip ?? "whole") !== "whole" !== e.altKey) {drag = {specks: this.takeSpecks(it, hit, e.altKey ? "handful" : it.swarm.grip), held: true, x: e.clientX, y: e.clientY}; return}
                 const p = V(...it.pos); this.grabbed = drag = {item: it, x: e.clientX, y: e.clientY, point: p, far: p.distanceTo(this.camera.position), grab: hit.point.clone().sub(p), moved: false}
@@ -986,6 +1007,8 @@ class App {
             if (e.code === "Escape" && this.drawing) {this.choose(null); return} if (/^Arrow/.test(e.code)) {e.preventDefault()}
             if (e.code === "Escape" && !this.tape.on && this.selected && !e.ctrlKey && !e.metaKey) {this.select(null, true); this.say("Nothing chosen: the keys walk you round the room."); this.touch(true); return}
             if (e.code === "KeyN" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {this.setWalkOnly(); return}
+            if (e.code === "Home" && !e.ctrlKey && !e.metaKey) {e.preventDefault(); this.centreView(); return}
+            if (e.code === "KeyZ" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {this.resetSize(); return}
             if ((e.code === "BracketLeft" || e.code === "BracketRight") && !e.ctrlKey && !e.metaKey) {this.setPace(this.stride * (e.code === "BracketRight" ? 1.25 : .8)); return}
             if (e.code === "Space") {e.preventDefault(); this.play()} else if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ") {e.preventDefault(); this.undo()} else if ((e.ctrlKey || e.metaKey) && this.ready && e.code === "KeyS") {e.preventDefault(); this.saveSession(e.shiftKey)} else if ((e.ctrlKey || e.metaKey) && this.ready && e.code === "KeyO") {e.preventDefault(); this.openPicker()}
             else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.repeat && this.ready && (e.code === "KeyM" || e.code === "KeyO") && this.scene.objects[0]) {e.preventDefault(); this.command = true; this.mark(); this.flip(this.scene.objects[0], e.code === "KeyM" ? "mute" : "solo"); this.touch()}
@@ -1020,8 +1043,21 @@ class App {
     }
     finishDrag() {this.grabbed = null; this.letGo(); if (this.flight?.live) {this.endFlight()}}
     // undo what the tool in your hand does; with Shift, all of it at once
-    reset(all = false) {const it = this.item; if (!it) {this.say("Pick a sound first."); return} this.mark(); const what = all ? ["Turn", "Stretch", "Motion", "Move"] : [this.tool]; for (const w of what) {putBack(it, w)} this.paneStale = true; this.touch(true); this.say(`${it.name ?? it.type}: ${all ? "back to the start" : {Move: "back in front of you", Turn: "straight again", Stretch: "its first size again"}[this.tool]}. Undo brings it back.`)}
-    setTool(tool) {this.tool = tool; for (const b of $("tools").children) {b.ariaPressed = b.dataset.v === tool}}
+    reset(all = false) {const it = this.item; if (!it) {this.say("Pick a sound first."); return} if (!all && !this.tool) {this.say("No tool in hand: press 1, 2 or 3 first, or Shift 0 to put everything back."); return} this.mark(); const what = all ? ["Turn", "Stretch", "Motion", "Move"] : [this.tool]; for (const w of what) {putBack(it, w)} this.paneStale = true; this.touch(true); this.say(`${it.name ?? it.type}: ${all ? "back to the start" : {Move: "back in front of you", Turn: "straight again", Stretch: "its first size again"}[this.tool]}. Undo brings it back.`)}
+    doubleReset(id) {
+        const it = this.scene.objects.find(q => q.id === id) ?? this.scene.props.find(q => q.id === id); if (!it) {return}
+        this.mark(); const what = this.tool === "Turn" ? "Turn" : "Stretch", key = what === "Turn" ? "face" : "size", lane = it.clips && it.auto?.[key]?.length
+        // with recorded moves the lane is kept and the reset is a point in it at this moment; without, it is simply put back
+        if (lane) {toRest(it, what); putPoint(it, key, this.now(), readLanes(it)[key])} else {putBack(it, what)}
+        this.paneStale = true; this.touch(true); this.say(`${it.name ?? it.type}: ${what === "Turn" ? it.rest ? "turned as it rests" : "straight again" : it.rest ? "its resting size" : "back to its first size"}${lane ? `, written at ${this.stamp(this.now()).toLowerCase()}` : ""}. Undo brings it back.`)
+    }
+    // Z, or the pad's ↺: the chosen sound (or piece) back to the size it came in at
+    resetSize() {const it = this.item; if (!it) {this.say("Choose a sound first."); return} this.mark(); putBack(it, "Stretch"); this.paneStale = true; this.touch(true); this.say(`${it.name ?? it.type}: back to its first size. Undo brings the other back.`)}
+    setTool(tool) {
+        // the same tool again lets go of it: dragging a sound then only looks round, and a click still chooses it
+        if (tool && tool === this.tool && this.ready) {tool = null; this.say("No tool in hand: dragging looks round. 1, 2 or 3 picks one up again.")}
+        this.tool = tool; for (const b of $("tools").children) {b.ariaPressed = b.dataset.v === tool}
+    }
 
     // ---------------------------------------------------------------- the page around the picture
     open(mode, toggle = true) {
@@ -1031,7 +1067,7 @@ class App {
     }
     drawList() {
         const el = $("list"); el.replaceChildren(...this.scene.objects.map(o => {
-            const li = document.createElement("button"); li.type = "button"; li.className = "snd"; li.ariaPressed = o.id === this.selectedId; li.style.setProperty("--c", o.color); const name = document.createElement("span"); name.textContent = o.name; const bar = document.createElement("i"), face = document.createElement("img"); face.src = pictureURL(kindOf(o)); face.alt = ""; li.append(bar, face, name); li.onclick = () => this.select(o.id); li.ondblclick = e => {e.preventDefault(); const r = li.getBoundingClientRect(); this.renameAt(o, r.left + 4, r.top + r.height / 2)}; li.title = "Double-click to rename"; li.dataset.id = o.id; return li
+            const li = document.createElement("button"); li.type = "button"; li.className = "snd"; li.ariaPressed = o.id === this.selectedId; li.style.setProperty("--c", o.color); const name = document.createElement("span"); name.textContent = o.name; const bar = document.createElement("i"), face = document.createElement("img"); face.src = pictureURL(kindOf(o)); face.alt = ""; li.append(bar, face, name); li.onclick = e => this.listClick ? this.listClick(o.id, e) : this.select(o.id); li.classList.toggle("held", !!this.also?.has(o.id)); li.ondblclick = e => {e.preventDefault(); const r = li.getBoundingClientRect(); this.renameAt(o, r.left + 4, r.top + r.height / 2)}; li.title = "Click to choose, Ctrl or Cmd and click to add more, Shift and click for a run. Double-click to rename"; li.dataset.id = o.id; const solos = this.scene.objects.some(q => q.solo); li.classList.toggle("muted", !!o.mute); li.classList.toggle("soloed", !!o.solo); li.classList.toggle("unheard", solos && !o.solo && !o.mute); if (o.mute || o.solo) {const tag = document.createElement("b"); tag.className = "ms"; tag.textContent = o.solo ? "S" : "M"; li.append(tag)} return li
         }))
     }
     // the rack below the room: the chosen sound's strip, or the desk's buses and master
@@ -1049,7 +1085,7 @@ class App {
         this.rackNow()
         const grip = (this.selected?.swarm ?? this.scene.objects.find(o => o.swarm)?.swarm)?.grip ?? "whole"; if (grip !== this.gripShown) {this.gripShown = grip; $("grip").textContent = `Dragging moves ${GRIPS[grip]}`}
         const cloud = this.clouds, n = this.scene.objects.some(o => o.swarm) ? cloud.apart.count : 0, held = this.scene.apart !== false && !!this.scene.clear, text = !n ? "" : held ? "Particles never overlap, in space or pitch" : this.scene.apart !== false ? "Pitches may clash" : this.scene.clear ? "Particles may touch" : "Particles may overlap"; const dust = allSplit(this.scene); if (dust !== this.dustShown) {this.dustShown = dust; } if (text !== this.apartText) {this.apartText = text; const b = $("apart"); b.hidden = !n; $("grip").hidden = !n; b.ariaChecked = held; b.lastElementChild.textContent = text; this.lay?.()}
-        if (this.steering) {for (const b of this.padKeys ??= [...document.querySelectorAll("#pad button")]) {b.classList.toggle("dn", this.walk.has(b.dataset.k))}}
+        if (this.steering) {for (const b of this.padKeys ??= [...document.querySelectorAll("#pad button[data-k]")]) {b.classList.toggle("dn", this.walk.has(b.dataset.k))}}
         this.tick = (this.tick ?? 0) + 1
         if (this.tick % 3 === 0) {
             for (const li of $("list").children) {li.firstChild.style.transform = `scaleY(${clamp((this.sound.state.voices[li.dataset.id]?.[0] ?? 0) * 4)})`}
@@ -1094,14 +1130,15 @@ class App {
     }
     bindPage() {
         const put = (id, name, label = "") => {$(id).innerHTML = icon(name) + (label ? `<span>${label}</span>` : "")}
-        put("save", "Save", "Save"); $("save").onclick = () => this.saveSession(); $("saveas").innerHTML = "<span>Save as</span>"; $("saveas").onclick = () => this.saveSession(true); document.addEventListener("visibilitychange", () => {if (document.hidden) {this.keepNow().catch(() => {})}}); addEventListener("beforeunload", e => {if (this.unsaved && !this.isDemo && this.kept === null) {e.preventDefault()}}); put("home", "Start"); put("play", "Play"); put("loop", "Loop"); put("undo", "Undo"); put("viewbtn", "Above", "From above")
+        put("save", "Save", "Save"); $("save").onclick = () => this.saveSession(); $("saveas").innerHTML = "<span>Save as</span>"; $("saveas").onclick = () => this.saveSession(true); document.addEventListener("visibilitychange", () => {if (document.hidden) {this.keepNow().catch(() => {})}}); addEventListener("beforeunload", e => {if (this.unsaved && !this.isDemo && this.kept === null) {e.preventDefault()}}); put("home", "Start"); put("centrebtn", "Chair", "Centre me"); $("centrebtn").onclick = () => this.centreView(); put("play", "Play"); put("loop", "Loop"); put("undo", "Undo"); put("viewbtn", "Above", "From above")
         $("home").onclick = () => this.seek(0); $("play").onclick = () => this.play(); $("loop").onclick = () => this.toggleLoop(); $("undo").onclick = () => this.undo(); $("viewbtn").onclick = () => this.setView(this.view === "seat" ? "above" : "seat")
         $("scrub").oninput = e => {this.scrubbing = true; this.seek(e.target.value / 1000 * this.seconds)}; $("scrub").onchange = () => {this.scrubbing = false}
         $("vol").oninput = e => {if (this.sound.volume) {this.sound.volume.gain.value = Math.pow(e.target.value / 100, 2) * 2}}
         $("listen").replaceChildren(...Object.entries(LISTEN).map(([v, x]) => {const o = document.createElement("option"); o.value = v; o.textContent = x.name; return o})); $("listen").value = this.sound?.mode ?? "uhj"; $("listen").onchange = e => this.listen(e.target.value); $("uhjback").onclick = () => this.listen("uhj"); $("uhjoff").onclick = () => {this.uhjNote = false; this.drawUhj()}
         $("tools").replaceChildren(...["Move", "Turn", "Stretch"].map(v => {const b = document.createElement("button"); b.type = "button"; b.dataset.v = v; b.innerHTML = icon(v) + `<span>${v}</span>`; b.onclick = () => this.setTool(v); return b})); {const b = document.createElement("button"); b.type = "button"; b.id = "reset"; b.title = "0. Resets what the tool in hand does. Shift resets place, turn, size and motion together."; b.innerHTML = icon("Reset") + "<span>Reset</span>"; b.onclick = e => this.reset(e.shiftKey); $("tools").append(b)} this.setTool("Move")
         put("rec", "Record", "Record"); put("tracksbtn", "Tracks", "Tracks"); put("steer", "Steer", "Steer"); put("walkonly", "Walk", "Walk only"); $("walkonly").onclick = () => this.setWalkOnly(); put("guidebtn", "Guide", "Guide"); put("wavesbtn", "Waves", "Waves"); $("wavesbtn").onclick = () => this.showWaves(); $("wavepic").append(this.waves.canvas); this.bindSqueeze(); $("weavebtn").innerHTML = icon("Weave") + "<span>Weave</span>"; $("weavebtn").onclick = () => this.showWeave(); $("tapebtn").innerHTML = icon("Tape") + "<span>Tape</span>"; $("tapebtn").onclick = () => this.showTape(); $("grip").onclick = () => {const K = Object.keys(GRIPS), next = K[(K.indexOf(this.gripShown) + 1) % K.length]; this.scene.objects.forEach(o => {if (o.swarm) {o.swarm.grip = next}}); this.touch(true)}; $("apart").onclick = () => {this.mark(); const on = !(this.scene.apart !== false && this.scene.clear); this.scene.apart = this.scene.clear = on; this.paneStale = true; this.touch(true)}; $("dust").innerHTML = icon("Cloud") + "<span>Particles</span>"; $("dust").onclick = () => this.open("particles"); $("weaveback").onclick = () => {this.mark(); this.selected.fx.threads = null; this.touch(true)}; for (const [p, name] of [["pitch", "Low to high"], ["map", "Left to right"], ["press", "Squeeze"]]) {const b = document.createElement("button"); b.type = "button"; b.textContent = name; b.dataset.p = p; b.onclick = () => {this.waves.pane = p; this.drawWaves()}; $("wavetabs").append(b)} $("guidebtn").onclick = () => this.setGuide(); $("rec").onclick = () => this.arm(); $("tracksbtn").onclick = () => this.showTracks(); $("steer").onclick = () => this.setSteering(!this.steering); this.setSteering(innerWidth >= 760)
-        for (const b of document.querySelectorAll("#pad button")) {const code = b.dataset.k; b.onpointerdown = e => {b.setPointerCapture(e.pointerId); this.walk.add(code)}; b.onpointerup = b.onpointercancel = () => this.walk.delete(code)}
+        $("padsize").onclick = () => this.resetSize()
+        for (const b of document.querySelectorAll("#pad button[data-k]")) {const code = b.dataset.k; b.onpointerdown = e => {b.setPointerCapture(e.pointerId); this.walk.add(code)}; b.onpointerup = b.onpointercancel = () => this.walk.delete(code)}
         this.bindLanes()
         for (const b of document.querySelectorAll("#bar [data-m]")) {b.onclick = () => this.open(b.dataset.m)} $("pface").onclick = () => this.open(this.mode === "look" ? "sound" : "look", false); $("shut").onclick = () => this.open(this.mode)
         this.sound.onEnd = () => {this.play(false); this.seek(0)}
@@ -1204,6 +1241,16 @@ class Headset {
         if (other.hold?.item === it) {const gap = this.gap(); this.pair = {it, gap: gap.length(), size: [...it.size], dir: gap.normalize().applyQuaternion(new T.Quaternion(...it.rot).invert())}}
         if (app.flight?.id === it.id) {app.flight.live = true; app.flight.clock = 0} this.buzz(h, .7)
     }
+    // Both palms flat together: copy the chosen sound's palette. Both fists together: paste it on top of the chosen sound.
+    claps() {
+        const [a, b] = this.hands, app = this.app; if (!a?.source?.hand || !b?.source?.hand || a.hold || b.hold || !app.selected) {this.clap = null; return}
+        const P = (h, n) => {const j = h.hand.joints?.[n]; return j?.visible ? V().setFromMatrixPosition(j.matrixWorld) : null}, wa = P(a, "wrist"), wb = P(b, "wrist"), ma = P(a, "middle-finger-metacarpal"), mb = P(b, "middle-finger-metacarpal"), ta = P(a, "middle-finger-tip"), tb = P(b, "middle-finger-tip")
+        if (!wa || !wb || !ma || !mb || !ta || !tb) {this.clap = null; return}
+        const open = h => P(h, "middle-finger-tip").distanceTo(P(h, "wrist")) > .14, fist = h => P(h, "middle-finger-tip").distanceTo(P(h, "middle-finger-metacarpal")) < .045
+        const kind = ma.distanceTo(mb) < .07 && open(a) && open(b) ? "copy" : ma.distanceTo(mb) < .09 && fist(a) && fist(b) ? "paste" : null
+        const now = performance.now(); if (!kind) {this.clap = null; return} if (this.clap?.kind !== kind) {this.clap = {kind, at: now}; return}
+        if (!this.clap.done && now - this.clap.at > 400) {this.clap.done = true; if (kind === "copy") {app.palette?.copy()} else {app.palette?.paste(true)} this.buzz(a, .8); this.buzz(b, .8)}
+    }
     // fingertips of both hands together like a church roof, held for a moment: the last recorded move is taken back
     steeple() {
         const [a, b] = this.hands; let on = false; if (a?.source && b?.source && !a.hold && !b.hold) {
@@ -1293,7 +1340,7 @@ class Headset {
     }
     update(dt) {
         const app = this.app
-        if (this.settle > 0 && --this.settle === 0) {this.centre()} this.steeple(); this.fingers()
+        if (this.settle > 0 && --this.settle === 0) {this.centre()} this.steeple(); this.claps(); this.fingers()
         for (const h of this.hands) {
             if (!h.source) {h.dot.visible = false; continue}
             const caster = this.aim(h), pad = h.source.gamepad, ax = pad?.axes?.[2] ?? 0, ay = pad?.axes?.[3] ?? 0, stick = Math.hypot(ax, ay) > .18
@@ -1364,7 +1411,7 @@ export const start = async workletCode => {
         console.error(error); $("enter").textContent = "The studio cannot be drawn here"
         $("entersay").textContent = "This browser is not giving the page any 3D graphics. Turn on hardware acceleration in its settings, or try another browser."; globalThis.roomToneReady = true; return
     }
-    app.xr = new Headset(app); app.bindPointer(); app.bindPage(); app.tips = installTips(app); app.tapeBar = installTapeBar(app); app.rack = new Rack(app); app.consoleOnly = installConsoleOnly(app); app.deck = installDeck(app); app.addCloses(); app.video = installVideo(app); app.tour = installTour(app); app.tourStops = TOUR_STOPS
+    app.xr = new Headset(app); app.bindPointer(); app.bindPage(); app.tips = installTips(app); app.tapeBar = installTapeBar(app); app.rack = new Rack(app); app.consoleOnly = installConsoleOnly(app); app.deck = installDeck(app); app.addCloses(); app.video = installVideo(app); app.palette = installPalette(app); app.viewing = installViewing(app); app.touch_ = installTouch(app); app.tour = installTour(app); app.tourStops = TOUR_STOPS
     const enter = $("enter"); enter.onclick = () => app.begin().catch(() => {}); $("retry").onclick = () => app.begin().catch(() => {}); enter.textContent = "Enter the studio"; enter.disabled = false; globalThis.roomToneReady = true; globalThis.roomTonePictures = pictures
     // The headset is asked about only now, and nobody waits for the answer.
     const offer = async (kind, id, words) => {

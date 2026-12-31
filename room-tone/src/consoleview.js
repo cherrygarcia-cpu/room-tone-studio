@@ -219,5 +219,5 @@ body.console.tapehidden #tapeback{display:inline-flex}
     const up = () => {held = null; app.scrubbing = false}; canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up)
     // only a sideways scroll (or Shift and the wheel) rolls the tape: an ordinary scroll that lands on it must not move the song
     canvas.addEventListener("wheel", e => {const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0; if (!d) {return} e.preventDefault(); app.seek(Math.min(Math.max(app.now() - d / IPS0, 0), app.seconds || 0))}, {passive: false})
-    return {set, get on() {return on}}
+    return {set, toBoard, get on() {return on}}
 }

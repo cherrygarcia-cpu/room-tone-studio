@@ -37,6 +37,8 @@ export const TIPS = {
     "#grip": {t: "Grip", does: "What moves when you drag a particle: one, or a handful. Alt swaps for one drag.", words: ["Granular"]},
     "#consolebar": {t: "Console tools", does: "Only what a mix on faders needs: record moves, mutes and solos off, gang, the chosen strip, buses and master, gain staging, buses, the room switch and the tape.", how: "Fader moves are a ride unless Record moves is on."},
     "m:effects": {t: "Effects", does: "Standard effects — doubling, chorus, slapback, gated reverb, flanger, telephone and more — each done with a real thing in the room, any number at once. Below them, each effect by hand.", how: "Choose the track, then press as many as you like. Take them all off, or Undo."},
+    "#centrebtn": {t: "Centre me", does: "Back in the chair, looking straight ahead at the middle of the mix. In Console only, back at the board.", how: "Home, at any time. In the headset, the left controller's lower button, or this."},
+    "#palettebtn": {t: "Palette", does: "Shows everything making the chosen sound: each effect, each part of the room working on it, the place. × takes one away, → opens its controls. Copy and paste a palette onto another sound.", how: "L, or this button. In the headset: palms together to copy, fists together to paste on top."},
     "#walkonly": {t: "Walk only", does: "Nothing in the room can be chosen or lit up: the keys and the mouse only move you. The desk still works.", how: "N, or this button. W A S D walk, the arrows look round. Press it again to choose things.", daw: "Like locking the edit so a stray click changes nothing."},
     "#drawdone": {t: "Done drawing", does: "Stops drawing and takes you back to the view you were in.", how: "Esc does the same."},
     "#steer": {t: "Steer", does: "On: the keys move the sound you have chosen. Off: they walk you round the room.", how: "W and S near and far, A and D round you, arrow up and down for height, left and right to turn it, E and Q bigger and smaller. Off, or with Shift held: W A S D walk and strafe, the arrows turn you and look up and down. In the headset: circle an open hand in front of you to walk (clockwise forward, the other way back), or hold both triggers and push a stick."},
@@ -54,7 +56,7 @@ export const TIPS = {
     "#vol": {t: "Volume", does: "How loud you hear it. It changes nothing in the mix or the print.", daw: "The monitor level knob."},
     "#scrub": {t: "Song position", does: "Where you are in the song. Drag to go anywhere.", daw: "The timeline ruler and playhead."},
     "#reset": {t: "Reset", does: "Undoes what the tool in your hand does: back in front of you, straightened, or its first size. Shift resets everything about the sound.", how: "Press 0."},
-    "tool:Move": {t: "Move", does: "Dragging a sound moves it round you.", how: "Press 1.", daw: "Panning and fader, in one drag."},
+    "tool:Move": {t: "Move", does: "Dragging a sound moves it round you.", how: "Press 1. Press it again to put the tool down: then dragging only looks round.", daw: "Panning and fader, in one drag."},
     "tool:Turn": {t: "Turn", does: "Dragging a sound turns it, so it faces you or away. A sound that faces away is duller, like a guitar amp turned from the microphone.", how: "Press 2.", words: ["Off-axis"]},
     "tool:Stretch": {t: "Stretch", does: "Dragging a sound makes it bigger or smaller. Small is a point, big is wide and wrapped round you.", how: "Press 3.", daw: "Stereo width.", words: ["Stereo image"]},
     "k:KeyW": {t: "W: nearer", does: "Brings the chosen sound nearer: louder, clearer, more direct.", daw: "Fader up, a touch less reverb send.", words: ["Depth"]},
@@ -332,7 +334,7 @@ const css = `
 .tippulse{animation:tippulse 1.2s ease-out 3;outline:3px solid #ffc766!important;outline-offset:2px}@keyframes tippulse{50%{outline-color:transparent}}
 #tipnote{position:fixed;z-index:59;left:50%;bottom:70px;transform:translateX(-50%);background:#15171cee;color:#eee;padding:8px 14px;border-radius:8px;font:14px 'Barlow Semi Condensed',system-ui,sans-serif;border:1px solid #ffc76666}
 `
-const KEYS = [["Space", "play or stop"], ["W S", "walk forward, back (with a sound steered: nearer, further)"], ["A D", "step left, right (steered: round to the left, right)"], ["↑ ↓", "look up, down (steered: higher, lower)"], ["← →", "turn left, right (steered: turn it)"], ["Q E", "steered: smaller, bigger"], ["Shift", "the keys and the mouse always move you: a Shift-click on a sound looks round and leaves it where it is"], ["[ ]", "slower, faster: walking, turning and steering"], ["Alt-drag", "Turn on its other axis, Stretch every way at once, a handful of specks"], ["N", "walk only"], ["Esc", "let go of the chosen sound"], ["1 2 3", "Move, Turn, Stretch"], ["0", "reset what the tool does (Shift: everything)"], ["M O", "mute, solo"], ["R", "record moves"], ["G", "floor guide"], ["P", "every sound into particles"], ["F", "waves"], ["B", "weave"], ["C", "tape"], ["T", "tracks"], ["S", "in Tape: cut"], ["X", "in Tracks: split"], ["V", "chair or above"], ["Delete", "remove the chosen sound or piece"], ["Ctrl/Cmd Z", "undo"], ["Ctrl/Cmd S", "save (Shift: save as)"], ["Ctrl/Cmd O", "open"], ["K", "console only"], ["Shift-click fader", "gang it"], ["H", "tips on or off"], ["?", "this guide"]]
+const KEYS = [["Space", "play or stop"], ["W S", "walk forward, back (with a sound steered: nearer, further)"], ["A D", "step left, right (steered: round to the left, right)"], ["↑ ↓", "look up, down (steered: higher, lower)"], ["← →", "turn left, right (steered: turn it)"], ["Q E", "steered: smaller, bigger"], ["Z", "the chosen sound back to its first size"], ["Shift", "the keys and the mouse always move you: a Shift-click on a sound looks round and leaves it where it is"], ["[ ]", "slower, faster: walking, turning and steering"], ["Alt-drag", "Turn on its other axis, Stretch every way at once, a handful of specks"], ["N", "walk only"], ["Home", "centre me: back in the chair, looking at the middle"], ["L", "the palette on or off"], ["I", "what you see: specks, pointing cones, floor lines, names, paths"], ["J", "just the sound in hand in view (again: everything)"], ["Ctrl/Cmd-click", "in the list: add a sound to the ones in hand; Shift-click: a run of them. Move one, they all move; M and O act on them all"], ["Esc", "let go of the chosen sound"], ["1 2 3", "Move, Turn, Stretch; the same again puts the tool down"], ["0", "reset what the tool does (Shift: everything)"], ["M O", "mute, solo"], ["R", "record moves"], ["G", "floor guide"], ["P", "every sound into particles"], ["F", "waves"], ["B", "weave"], ["C", "tape"], ["T", "tracks"], ["S", "in Tape: cut"], ["X", "in Tracks: split"], ["V", "chair or above"], ["Delete", "remove the chosen sound or piece"], ["Ctrl/Cmd Z", "undo"], ["Ctrl/Cmd S", "save (Shift: save as)"], ["Ctrl/Cmd O", "open"], ["K", "console only"], ["Shift-click fader", "gang it"], ["H", "tips on or off"], ["?", "this guide"]]
 
 const textOf = el => (el?.textContent || "").replace(/\s+/g, " ").trim()
 const clean = s => s.replace(/\s*\([A-Z]\)$/, "").trim()
@@ -354,7 +356,7 @@ export function installTips(app) {
     const item = (text, run) => {const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem"); b.textContent = text; b.style.textAlign = "left"; b.onclick = () => {menu.hidden = true; run()}; menu.append(b); return b}
     const shut = document.createElement("button"); shut.type = "button"; shut.textContent = "×"; shut.setAttribute("aria-label", "Close"); shut.style.cssText = "align-self:flex-end;width:26px;height:26px;padding:0;font-size:17px;line-height:1"; shut.onclick = () => {menu.hidden = true}; menu.append(shut)
     const cards = item("", () => set(!on))
-    item("How do I…  (?)", () => openGuide("goals")); item("Hear it done: the tour of effects", () => openGuide("demos")); item("Start the tour now", () => app.tour?.start(0)); item("Words", () => openGuide("words")); item("Keys", () => openGuide("keys"))
+    item("How do I…  (?)", () => openGuide("goals")); item("Hear it done: the tour of effects", () => openGuide("demos")); item("Start the tour now", () => app.tour?.start(0)); item("Watch the tour play by itself", () => app.tour?.start(0, {auto: true})); item("Words", () => openGuide("words")); item("Keys", () => openGuide("keys"))
     btn.onclick = e => {if (e.shiftKey) {openGuide(); return} cards.textContent = on ? "Tips on cards: on (H)" : "Tips on cards: off (H)"; menu.hidden = !menu.hidden; if (!menu.hidden) {cards.focus()}}
     btn.oncontextmenu = e => {e.preventDefault(); openGuide()}
     addEventListener("pointerdown", e => {if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) {menu.hidden = true}}, true)
@@ -426,9 +428,10 @@ export function installTips(app) {
             // the tour of effects: a sound made here, then something done to it, stop after stop
             const STOPS = app.tourStops ?? [], intro = document.createElement("p"); intro.textContent = "A sound is made here from nothing, then something is done to it: the effects every mixer knows, the same done with things in the room, then the unusual, then what only a room like this can do. Each stop has Plain, to hear it without. Ending the tour puts your session back."
             const go = document.createElement("button"); go.type = "button"; go.textContent = "Start the tour"; go.onclick = () => {guide.style.display = "none"; app.tour?.start(0)}
-            const parts = [intro, go]; let group = null, ol = null
+            const watch = document.createElement("button"); watch.type = "button"; watch.textContent = "Watch it play by itself"; watch.onclick = () => {guide.style.display = "none"; app.tour?.start(0, {auto: true})}
+            const parts = [intro, go, watch]; let group = null, ol = null
             STOPS.forEach((st, i) => {
-                if (!hit(st.title + " " + st.say + " " + st.group)) {return}
+                if (!hit(st.title + " " + st.is + " " + st.listen + " " + st.parts.join(" ") + " " + st.group)) {return}
                 if (st.group !== group) {group = st.group; const h = document.createElement("h4"); h.textContent = group; ol = document.createElement("ol"); parts.push(h, ol)}
                 const li = document.createElement("li"); li.textContent = st.title + " "; const b = document.createElement("button"); b.type = "button"; b.textContent = "Hear it"; b.onclick = () => {guide.style.display = "none"; app.tour?.start(i)}; li.append(b); ol.append(li)
             })
@@ -465,5 +468,5 @@ export function installTips(app) {
     }, true)
     // the first time, say how it works
     try {if (on && !localStorage.getItem(SEEN)) {localStorage.setItem(SEEN, "1"); const n = document.createElement("div"); n.id = "tipnote"; n.textContent = "Tips are on: point at anything to see what it does. H switches them off, ? opens How do I…"; document.body.append(n); setTimeout(() => n.remove(), 9000)}} catch (e) {}
-    return {set, openGuide, get on() {return on}}
+    return {set, openGuide, showAt: (el, x, y) => {if (tipFor(el)) {show(el, x, y)}}, hide: () => hide(), get on() {return on}}
 }

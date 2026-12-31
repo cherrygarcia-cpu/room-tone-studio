@@ -139,6 +139,11 @@ export function installTapeBar(app) {
     const let_go = () => {if (held) {const was = held.dragging; held = null; wrap.classList.remove("held"); if (was) {app.scrubbing = false}}}
     wrap.addEventListener("pointerup", let_go); wrap.addEventListener("pointercancel", let_go)
     wrap.addEventListener("dblclick", () => {view = null})
+    // two fingers on the bar pinch it in and out, round the middle of them
+    const fingers = new Map(); let pinch = null
+    wrap.addEventListener("pointerdown", e => {if (e.pointerType !== "touch") {return} fingers.set(e.pointerId, e.clientX); if (fingers.size === 2) {const [a, b] = [...fingers.values()], total = app.seconds || 0, r = wrap.getBoundingClientRect(); held = null; app.scrubbing = false; pinch = {gap: Math.max(20, Math.abs(a - b)), span: span(total), at: timeAt((a + b) / 2 - r.left)}}}, true)
+    wrap.addEventListener("pointermove", e => {if (!fingers.has(e.pointerId)) {return} fingers.set(e.pointerId, e.clientX); if (pinch && fingers.size === 2) {const [a, b] = [...fingers.values()], total = app.seconds || 0, [s0, s1] = pinch.span, len = Math.min(total, Math.max(1, (s1 - s0) * pinch.gap / Math.max(20, Math.abs(a - b)))), k = (pinch.at - s0) / Math.max(1e-6, s1 - s0); view = len >= total - 1e-3 ? null : [pinch.at - k * len, pinch.at - k * len + len]}}, true)
+    const lift = e => {fingers.delete(e.pointerId); if (fingers.size < 2) {pinch = null}}; wrap.addEventListener("pointerup", lift, true); wrap.addEventListener("pointercancel", lift, true)
     // Ctrl or Cmd and the wheel zoom round the pointer; once zoomed, a sideways scroll moves along. An ordinary scroll does nothing here.
     wrap.addEventListener("wheel", e => {
         const total = app.seconds || 0; if (!total) {return}

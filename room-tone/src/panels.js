@@ -47,11 +47,14 @@ const restOf = (r, app, mode) => {
 }
 const forget = (o, lane) => {if (o?.auto?.[lane]) {o.auto = {...o.auto}; delete o.auto[lane]}}
 // what the tool in your hand does, undone: "Move" puts it back in front of you, "Turn" straightens it, "Stretch" gives it its first size, "Motion" stops everything that moves it
+// A sound's resting pose: where it stands, how it is turned, how big it is. Putting back goes to it, if one was chosen.
+export const setRest = o => {o.rest = {pos: [...o.pos], turns: turnsOf(o), size: [...o.size]}}
+export const toRest = (o, what) => {const R = o.rest; if (what === "Move") {const t = turnsOf(o); o.pos = R ? [...R.pos] : [0, EAR, -2.5]; setTurns(o, t)} else if (what === "Turn") {setTurns(o, R ? R.turns : [0, 0, 0])} else if (what === "Stretch") {o.size = R ? [...R.size] : [...FRESH.size]}}
 export const putBack = (o, what) => {
     if (!o.shape || o.type) {const f = newProp(o.type); if (what === "Move") {o.pos = [0, f.size[1] < 1 ? f.pos[1] : o.pos[1], -1.4]} else if (what === "Turn") {o.rot = [0, 0, 0, 1]} else if (what === "Stretch") {o.size = [...f.size]} else {o.spin = o.slide = 0} return}
-    if (what === "Move") {["near", "around", "up"].forEach(l => forget(o, l)); const t = turnsOf(o); o.pos = [0, EAR, -2.5]; setTurns(o, t)}
-    else if (what === "Turn") {forget(o, "face"); setTurns(o, [0, 0, 0])}
-    else if (what === "Stretch") {forget(o, "size"); o.size = [...FRESH.size]; if (o.swarm) {o.unsplit = [...FRESH.size]; o.size = o.size.map(() => 2.2)}}
+    if (what === "Move") {["near", "around", "up"].forEach(l => forget(o, l)); toRest(o, "Move")}
+    else if (what === "Turn") {forget(o, "face"); toRest(o, "Turn")}
+    else if (what === "Stretch") {forget(o, "size"); toRest(o, "Stretch"); if (o.swarm && !o.rest) {o.unsplit = [...FRESH.size]; o.size = o.size.map(() => 2.2)}}
     else {Object.assign(o, {motion: "Still", speed: FRESH.speed, reach: FRESH.reach, spin: 0, path: null, heads: false, spring: 0, shovedBy: "", auto: null}); if (o.swarm) {o.swarm.gait = ""; o.swarm.moved = null}}
 }
 // the same for one knob or fader of the desk
@@ -101,7 +104,7 @@ const panelOf = (app, mode) => {
             rows.push({t: "buttons", opts: [{name: "Change its picture or name", do: () => app.changeLook()}, {name: o.swarm ? "Its particles…" : "Split it into particles…", do: () => app.open("particles", false)}]})
             rows.push({t: "choice", label: "Shape", icons: 1, get: () => o.shape, set: v => {o.shape = v}, opts: names(SHAPES)},
                 slide("whole", "Whole size", .04, 200, () => meanSize(app.seen(o)), v => scaleTo(o, v), metres, {log: 1, ends: ["a coin", "a mountain"]}),
-                ...["Width", "Height", "Depth"].map((label, i) => slide("s" + i, label, .03, 250, () => o.size[i], v => {o.size[i] = v}, metres, {log: 1})), {t: "buttons", opts: [{name: "Reset size", do: () => putBack(o, "Stretch")}]})
+                ...["Width", "Height", "Depth"].map((label, i) => slide("s" + i, label, .03, 250, () => o.size[i], v => {o.size[i] = v}, metres, {log: 1})), {t: "buttons", opts: [{name: "Reset size", do: () => putBack(o, "Stretch")}, {name: o.rest ? "Make this its resting pose (again)" : "Make this its resting pose", do: () => {app.mark(); setRest(o); app.paneStale = true; app.say(`${o.name}: this is where it goes back to now: its place, its turn and its size. Double-click it, Z or 0 return it here.`)}}]})
             if (o.shape === "Zigzag" || o.shape === "Spiral") {rows.push(slide("folds", o.shape === "Zigzag" ? "Folds" : "Turns", 2, 12, () => o.folds, v => {o.folds = Math.round(v)}, v => `${Math.round(v)}`))}
             rows.push(slide("run", "Runs along its body", 0, 1, () => o.run, v => {o.run = v}, v => v < .02 ? "all at once" : pct(v), {ends: ["all at once", "end to end"]}))
         } else if (tab === "Body") {
@@ -176,10 +179,10 @@ const panelOf = (app, mode) => {
                 // an element in the air: which one, how it hangs or moves, how scattered, how fast the wind
                 const airs = Object.keys(PROPS).filter(k => PROPS[k].kind === "drift"), forms = DRIFT_FORMS[item.form] ?? DRIFT_FORMS.Hanging
                 rows.push({t: "choice", label: "Element", get: () => item.type, set: v => {item.type = v}, opts: airs.map(v => ({v, name: v, say: PROPS[v].say}))},
-                    {t: "choice", label: "How it moves", get: () => item.form, set: v => {item.form = v; item.pattern = DRIFT_FORMS[v][0]; item.spin = v === "Blowing" ? item.wind : 0}, opts: [{v: "Hanging", name: "Hanging in the air", say: "still shapes that only breathe"}, {v: "Blowing", name: "Blowing", say: "carried by the wind in a pattern"}]},
+                    {t: "choice", label: "How it moves", get: () => item.form, set: v => {item.form = v; item.pattern = DRIFT_FORMS[v][0]; item.spin = v === "Blowing" ? item.wind : 0}, opts: [{v: "Hanging", name: PROPS[item.type].wet ? "Still water" : "Hanging in the air", say: "still shapes that only breathe"}, {v: "Blowing", name: PROPS[item.type].wet ? "Currents" : "Blowing", say: PROPS[item.type].wet ? "carried by a current in a pattern: what it throws back ripples with it" : "carried by the wind in a pattern"}]},
                     {t: "choice", label: item.form === "Blowing" ? "Pattern" : "Shape", get: () => item.pattern, set: v => {item.pattern = v}, opts: forms.map(v => ({v, name: v}))},
                     slide("dscat", "How scattered", 0, 1, () => item.scatter ?? .5, v => {item.scatter = v}, pct, {ends: ["packed close", "far apart"], say: "packed close, it catches more; far apart, it is a sheen"}))
-                if (item.form === "Blowing") {rows.push(slide("dwind", "Wind", 0, 2, () => item.wind ?? .4, v => {item.wind = v; item.spin = v}, v => v < .02 ? "still" : pct(v / 2), {ends: ["a breath", "a gale"], say: "faster wind, faster shimmer in what it throws back"}))}
+                if (item.form === "Blowing") {rows.push(slide("dwind", PROPS[item.type].wet ? "Current" : "Wind", 0, 2, () => item.wind ?? .4, v => {item.wind = v; item.spin = v}, v => v < .02 ? "still" : pct(v / 2), {ends: ["a breath", "a gale"], say: "faster wind, faster shimmer in what it throws back"}))}
                 rows.push({t: "note", text: `${item.type}: ${PROPS[item.type].say}. Small grains let the lows by and catch the highs, so what passes is duller and what comes back is a scattered hiss from all of it at once.`})
             }
             if (kind !== "tube") {rows.push(slide("dens", kind === "pocket" ? "How solid its walls" : kind === "hush" ? "How deep the silence" : kind === "drift" ? "How thick" : "How solid", 0, 1, () => item.density, v => {item.density = v}))} else {rows.push(slide("dens", "How well it carries", 0, 1, () => item.density, v => {item.density = v}), {t: "buttons", opts: [{name: "Show me the other mouth", do: () => app.select(item.mate)}]})}
