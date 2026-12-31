@@ -140,7 +140,7 @@ function orbSound() {
             const cx = Math.cos(az) * Math.cos(el), sy = Math.sin(az) * Math.cos(el), w = Math.SQRT1_2, S = .9396926 * w + .185574 * cx, J = -.3420201 * w + .5098604 * cx, Y = .6554516 * sy, t = C.currentTime
             gains[0].gain.setTargetAtTime(.5 * (S + Y), t, .05); gains[1].gain.setTargetAtTime(.5 * J, t, .05); gains[2].gain.setTargetAtTime(.5 * (S - Y), t, .05); gains[3].gain.setTargetAtTime(-.5 * J, t, .05)
         },
-        fade(on) {out.gain.setTargetAtTime(on ? .32 : 0, C.currentTime, on ? .6 : .25); if (!on) {setTimeout(() => {if (out.gain.value < .01) {C.suspend()}}, 1500)} else {C.resume()}},
+        fade(on, slow) {out.gain.setTargetAtTime(on ? .32 : 0, C.currentTime, on ? .6 : slow ? slow / 3 : .25); if (!on) {setTimeout(() => {if (out.gain.value < .01) {C.suspend()}}, (slow ?? 1.5) * 1000 + 600)} else {C.resume().catch(() => {})}},
     }
 }
 
@@ -172,20 +172,20 @@ export function drawDoor() {
     const ears = [{g: $("dfearl"), base: [182, 470], root: [186, 412], side: -1}, {g: $("dfearr"), base: [418, 470], root: [414, 412], side: 1}]
     const strings = [$("dfsl"), $("dfsr")], irises = [{g: $("dfeliris"), c: [244, 418]}, {g: $("dferiris"), c: [356, 418]}], clips = [$("dfcl"), $("dfcr")]
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches
-    // the Hear button: the orb's sound floating round your head, in UHJ, as it floats round his
+    // the orb sounds as the page opens: floating round your head, in UHJ, where the figure floats round his. Where the
+    // browser holds sound back until you touch the page, it starts at the first click or key; it fades out as you go in.
     let orb = null, hearing = false
-    const hear = document.createElement("button"); hear.type = "button"; hear.id = "hearorb"; hear.textContent = "Hear the orb"; hear.title = "A sound that floats round your head where the figure floats round his, in UHJ stereo. Wear headphones."
-    hear.onclick = () => {hearing = !hearing; if (hearing && !orb) {try {orb = orbSound()} catch {hearing = false; return}} orb?.fade(hearing); hear.ariaPressed = String(hearing); hear.textContent = hearing ? "Quiet the orb" : "Hear the orb"}
-    door.querySelector(".go")?.append(hear)
-    document.getElementById("enter")?.addEventListener("click", () => {if (hearing) {hearing = false; orb?.fade(false)}})
+    const begin = () => {if (hearing || door.hidden) {return} try {orb ??= orbSound(); orb.fade(true); hearing = orb.C.state !== "closed"} catch {}}
+    begin(); for (const k of ["pointerdown", "keydown", "touchstart"]) {addEventListener(k, () => {if (orb?.C.state === "suspended" || !hearing) {hearing = false; begin()}}, {capture: true})}
+    document.getElementById("enter")?.addEventListener("click", () => {if (orb) {orb.fade(false, 2.4)} hearing = false})
     let look = [0, 0]
     const frame = now => {
-        if (door.hidden || !svg.isConnected) {if (hearing) {hearing = false; orb?.fade(false)} return}
+        if (door.hidden || !svg.isConnected) {if (hearing) {hearing = false; orb?.fade(false, 2.4)} return}
         const t = still ? 2 : now / 1000
         // the sphere wanders above his head
         const x = 300 + Math.sin(t * .42) * 96 + Math.sin(t * 1.1) * 14, y = 140 + Math.sin(t * .73 + 1) * 40 + Math.cos(t * .31) * 12
         sphere.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`)
-        if (hearing && orb) {orb.place(-(x - 300) / 96 * 1.4, (170 - y) / 90 * .6)}
+        if (orb) {orb.place(-(x - 300) / 96 * 1.4, (170 - y) / 90 * .6)}
         sign.setAttribute("transform", `rotate(${(t * 9 % 360).toFixed(1)}) scale(${(1 + .03 * Math.sin(t * 1.7)).toFixed(3)})`)
         rings.forEach((r, i) => {const u = ((t / 3.2) + i / 2) % 1; r.setAttribute("r", (62 + u * 90).toFixed(1)); r.setAttribute("opacity", ((1 - u) * .55).toFixed(2))})
         ;[...motes.children].forEach((c, i) => {const a = t * (.6 + i * .07) + i * 2.1, r = 72 + (i % 5) * 9; c.setAttribute("cx", (Math.cos(a) * r).toFixed(1)); c.setAttribute("cy", (Math.sin(a) * r * .45).toFixed(1)); c.setAttribute("opacity", (.35 + .5 * Math.abs(Math.sin(a * 1.7))).toFixed(2))})
