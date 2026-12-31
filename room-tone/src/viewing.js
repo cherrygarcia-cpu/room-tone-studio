@@ -104,10 +104,41 @@ export function installViewing(app) {
         last = {id: o.id, scene: app.scene, pos: [...o.pos], rot: [...o.rot]}
     }
 
+    // ---- carrying: Ctrl or Cmd and a click on a sound picks it up (with any others in hand); then walking, turning and
+    // the touch sticks take it along, keeping its place in front of you and turning as you turn. Click it again, Ctrl or
+    // Cmd and click again, or Esc to set it down. (Ctrl W would close the browser tab, so the modifier is only for the click.)
+    // In the headset this is already how holding works: keep the trigger (or the pinch) on a sound and travel, and it comes.
+    const me = () => {const p = new T.Vector3(); app.camera.getWorldPosition(p); const d = new T.Vector3(); app.camera.getWorldDirection(d); return {p, yaw: Math.atan2(-d.x, -d.z)}}
+    const rotY = (v, a) => new T.Vector3(v.x * Math.cos(a) + v.z * Math.sin(a), v.y, -v.x * Math.sin(a) + v.z * Math.cos(a))
+    app.carrying = null
+    app.pickUp = (on = !app.carrying) => {
+        if (!on) {if (app.carrying) {app.carrying = null; app.letGo?.(); app.say("Set down."); app.touch(true)} return}
+        const o = app.selected; if (!o || app.view === "above" || app.renderer.xr.isPresenting) {return}
+        app.mark(); app.hold?.(o); const {p, yaw} = me()
+        app.carrying = {yaw, items: [...inHand()].map(id => app.scene.objects.find(q => q.id === id)).filter(Boolean).map(q => ({q, at: rotY(new T.Vector3(...q.pos).sub(p), -yaw), rot: [...q.rot]}))}
+        app.say(`Carrying ${app.carrying.items.length > 1 ? `${app.carrying.items.length} sounds` : o.name}: walk and turn and it comes with you. Click it or press Esc to set it down.`); app.touch(true)
+    }
+    const bring = () => {
+        const C = app.carrying; if (!C) {return} if (app.view === "above" || !app.selected) {app.pickUp(false); return}
+        const {p, yaw} = me(), turn = yaw - C.yaw, q = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), turn), r = new T.Quaternion()
+        for (const it of C.items) {const w = rotY(it.at, yaw).add(p); it.q.pos = [w.x, it.at.y + p.y, w.z]; r.set(...it.rot).premultiply(q); it.q.rot = [r.x, r.y, r.z, r.w]}
+        const o = app.selected; last = {id: o.id, scene: app.scene, pos: [...o.pos], rot: [...o.rot]}; app.dirty = true; app.touch?.()
+    }
+    app.renderer.domElement.addEventListener("pointerdown", e => {
+        if (app.carrying) {e.stopImmediatePropagation(); e.preventDefault(); app.pickUp(false); return}
+        if (!(e.ctrlKey || e.metaKey) || e.button !== 0) {return}
+        const uv = new T.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); app.ray.setFromCamera(uv, app.camera)
+        let hit = null; try {hit = app.pick(app.ray)} catch {} const o = hit?.item && app.scene.objects.find(q => q.id === hit.item); if (!o) {return}
+        e.stopImmediatePropagation(); e.preventDefault()
+        if (o.id !== app.selectedId && !inHand().has(o.id)) {app.select(o.id)}
+        app.pickUp(true)
+    }, true)
+    addEventListener("keydown", e => {if (e.code === "Escape" && app.carrying) {e.stopImmediatePropagation(); app.pickUp(false)}}, true)
+
     // ---- per frame, after the sounds are drawn
     const draw = app.drawThings.bind(app)
     app.drawThings = t => {
-        carry(); draw(t)
+        carry(); bring(); draw(t)
         const ids = inHand(), solo = app.onlyOne && ids.size > 0, chosen = app.selectedId, keep = id => {const o = app.scene.objects.find(q => q.id === id); return ids.has(id) || (o?.twin && ids.has(o.twin))}
         let k = 0
         for (const o of app.scene.objects) {
@@ -140,7 +171,7 @@ export function installViewing(app) {
     specks(app.clouds); specks(app.crowds)
 
     // ---- the View menu
-    const btn = document.createElement("button"); btn.type = "button"; btn.id = "seebtn"; btn.textContent = "View"; btn.title = "I. What is drawn in the room: specks, pointing cones, floor lines, names, paths, the ring. J shows only the sound in hand"
+    const btn = document.createElement("button"); btn.type = "button"; btn.id = "seebtn"; btn.dataset.key = "I"; btn.textContent = "View"; btn.title = "I. What is drawn in the room: specks, pointing cones, floor lines, names, paths, the ring. J shows only the sound in hand"
     const menu = document.createElement("div"); menu.id = "seemenu"; menu.hidden = true; menu.setAttribute("role", "dialog"); menu.ariaLabel = "What you see"
     const paint = () => {
         menu.replaceChildren()

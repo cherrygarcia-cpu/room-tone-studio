@@ -1,23 +1,42 @@
 // The palette: everything that is making the chosen sound sound the way it does, listed by what it is in the room. Click
 // a sound and it opens beside it: each effect laid on it, each part of the room working on it (the porthole and the
 // blanket, the copies beside it, a board behind it, a cliff, a fan, a room it stands in, the way it moves, its specks),
-// each with × to take it away and → to open its own controls. The Palette button (or L) switches it on and off.
+// each with × to take it away and → to open its own controls. The Palette button (or L) switches it on and off. It is
+// shaped like a painter's palette, with a dab of paint for each part on it; the + opens every effect that can go on one
+// sound, sorted into trees (paladd.js).
 import {EFFECTS} from "./advice.js"
 import {unlayer, capture, apply, layer} from "./recipes.js"
-import {specOf} from "./stdfx.js"
+import {specOf, STANDARD} from "./stdfx.js"
 import {PROPS, inside, propPose} from "./field.js"
 import {twins, double} from "./tricks.js"
 import {split} from "./swarm.js"
+import {addTree} from "./paladd.js"
 import {icon} from "./icons.js"
 
 const KEY = "roomtone.palette"
 
 export function installPalette(app) {
     const box = document.createElement("section"); box.id = "palette"; box.setAttribute("aria-label", "Palette: what is making this sound"); box.hidden = true
-    box.style.cssText = "position:fixed;left:12px;bottom:140px;z-index:29;width:300px;max-height:52vh;overflow:auto;padding:10px 12px;border-radius:10px;background:#121618ee;color:#ece6d4;box-shadow:0 8px 26px #000a;font:13px 'Barlow Semi Condensed',system-ui"
     document.body.append(box)
+    const css = document.createElement("style"); css.textContent = `
+#palette{position:fixed;left:12px;bottom:calc(var(--foot,130px) + 10px);z-index:29;width:340px;color:#2a1a0c;font:13px 'Barlow Semi Condensed',system-ui;
+ background:radial-gradient(ellipse at 30% 25%,#e9c48f,#c98f52 70%,#a96f38);border-radius:56% 44% 48% 52% / 46% 54% 46% 54%;
+ box-shadow:0 10px 28px #000b,inset 0 2px 0 #fff4,inset 0 -6px 14px #6a3d1655;padding:30px 30px 34px 58px}
+#palette::before{content:"";position:absolute;left:16px;top:52%;width:30px;height:38px;border-radius:50%;background:#0c0f11;box-shadow:inset 0 3px 6px #000,0 0 0 3px #8a5a2c}
+#palette .palin{max-height:44vh;overflow:auto;scrollbar-width:thin}
+#palette .dabs{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 8px;min-height:20px}
+#palette .dab{width:20px;height:16px;border-radius:48% 52% 60% 40%/55% 45% 55% 45%;box-shadow:inset -2px -2px 0 #0003,inset 2px 2px 0 #fff5;cursor:pointer;border:0;padding:0;min-height:0}
+#palette button{background:#3a2412;color:#ffe9c4;border-radius:6px}
+#palette .palrow{display:flex;align-items:center;gap:6px;padding:5px 0;border-top:1px solid #5a361a40}
+#palette .palrow small{display:block;color:#5a3a1c;font-size:12px}
+#palette .paladd{width:34px;height:34px;min-height:0;border-radius:50%;padding:0;font:700 24px/1 system-ui;background:#fff6e6;color:#2a1a0c;box-shadow:0 2px 0 #6a3d16,inset 0 -2px 0 #0002}
+#palette .paladd[aria-expanded=true]{background:#ffd23c}
+@media(max-width:760px){#palette{width:auto;right:8px;padding:22px 20px 26px 50px}}`
+    document.head.append(css)
+    const DAB = {Effect: "#ffd23c", Part: "#e2483a", Thing: "#3d8fd6", Place: "#4fae5c"}
+    const tree = addTree(app, () => {last = ""; refresh()})
     let on = true; try {on = localStorage.getItem(KEY) !== "0"} catch {}
-    const btn = document.createElement("button"); btn.type = "button"; btn.id = "palettebtn"; btn.title = "L. The palette: everything making the chosen sound, each with × to take it away and → for its controls"
+    const btn = document.createElement("button"); btn.type = "button"; btn.id = "palettebtn"; btn.dataset.key = "L"; btn.title = "L. The palette: everything making the chosen sound, each with × to take it away and → for its controls"
     const paint = () => {btn.innerHTML = icon("Palette") + `<span>${on ? "Palette: on" : "Palette: off"}</span>`; btn.ariaPressed = String(on); btn.style.outline = on ? "2px solid #ffc766" : ""}
     const anchor = document.getElementById("tracksbtn"); if (anchor) {anchor.after(btn)} else {document.body.append(btn)}
     const set = v => {on = v; try {localStorage.setItem(KEY, v ? "1" : "0")} catch {} paint(); last = ""; refresh(); app.say?.(v ? "The palette shows what is making the chosen sound. L or the Palette button hides it." : "The palette is hidden. L or the Palette button brings it back.")}
@@ -67,26 +86,34 @@ export function installPalette(app) {
     let last = ""
     const refresh = () => {
         const o = app.selected, show = on && !!o && !document.body.classList.contains("console") && !app.renderer?.xr?.isPresenting && !app.tour?.on
-        if (!show) {box.hidden = true; last = ""; return}
-        const list = parts(o), key = o.id + o.name + (clip?.from ?? "") + list.map(p => p.kind + p.name).join("|"); if (key === last && !box.hidden) {return} last = key
+        if (!show) {box.hidden = true; last = ""; tree.hide(); return}
+        tree.follow(o)
+        const list = parts(o), key = (tree.open ? "+" : "") + o.id + o.name + (clip?.from ?? "") + list.map(p => p.kind + p.name).join("|"); if (key === last && !box.hidden) {return} last = key
         box.replaceChildren(); box.hidden = false
-        const head = document.createElement("div"); head.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px"
-        const title = document.createElement("strong"); title.textContent = `Palette: ${o.name}`; title.style.cssText = "flex:1;font-size:15px;color:#ffc766"
-        const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Hide the palette"); x.style.cssText = "width:26px;height:26px;padding:0;font-size:17px;line-height:1"; x.onclick = () => set(false)
-        head.append(title, x); box.append(head)
+        const head = document.createElement("div"); head.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:2px"
+        const title = document.createElement("strong"); title.textContent = o.name; title.style.cssText = "flex:1;font-size:16px;color:#2a1a0c"
+        const plus = document.createElement("button"); plus.type = "button"; plus.className = "paladd"; plus.textContent = "+"; plus.title = "Add to this sound: every effect that can go on one track, sorted into trees"; plus.setAttribute("aria-label", plus.title); plus.ariaExpanded = String(tree.open); plus.onclick = () => {tree.toggle(); last = ""; refresh()}
+        const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Hide the palette"); x.style.cssText = "width:26px;height:26px;min-height:0;padding:0;font-size:17px;line-height:1"; x.onclick = () => set(false)
+        head.append(title, plus, x); box.append(head)
+        // a dab of paint for every part on it: yellow effects, red parts of the sound, blue things in the room, green the place
+        const dabs = document.createElement("div"); dabs.className = "dabs"
+        for (const it of list) {const d = document.createElement("button"); d.type = "button"; d.className = "dab"; d.style.background = DAB[it.kind]; d.title = `${it.name}: ${it.what}`; d.setAttribute("aria-label", d.title); d.onclick = it.go; dabs.append(d)}
+        if (!list.length) {const e = document.createElement("small"); e.textContent = "No paint on it yet: press + to add some."; e.style.color = "#5a3a1c"; dabs.append(e)}
+        box.append(dabs)
+        const inner = document.createElement("div"); inner.className = "palin"; box.append(inner)
         const tools = document.createElement("div"); tools.style.cssText = "display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px"
-        const tb = (text, tip, run) => {const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.title = tip; b.style.cssText = "padding:2px 8px;font-size:12px"; b.onclick = run; tools.append(b)}
+        const tb = (text, tip, run) => {const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.title = tip; b.style.cssText = "padding:2px 8px;font-size:12px;min-height:26px"; b.onclick = run; tools.append(b)}
         tb("Copy", "Copy everything making this sound, to paste on another (in the headset: bring both palms together)", () => copy(o))
         if (clip && clip.fromId !== o.id) {tb(`Paste over: ${clip.from}`, "Replace this sound's palette with the copied one", () => paste(o, false)); tb("Paste on top", "Add the copied palette to what is already here (in the headset: bring both fists together)", () => paste(o, true))}
-        box.append(tools)
-        if (!list.length) {const p = document.createElement("p"); p.textContent = "Nothing is working on it: it is the sound as it is. Effects, Build and Particles add to it."; p.style.margin = "4px 0"; box.append(p); return}
+        inner.append(tools)
         for (const it of list) {
-            const row = document.createElement("div"); row.style.cssText = "display:flex;align-items:center;gap:6px;padding:4px 0;border-top:1px solid #ffffff14"
-            const txt = document.createElement("div"); txt.style.flex = "1"; txt.innerHTML = `<div style="font-weight:600">${it.name}</div><div style="opacity:.75;font-size:12px">${it.kind === "Effect" ? "effect" : it.kind === "Thing" ? "in the room" : it.kind === "Place" ? "the place" : "part"}: ${it.what}</div>`
+            const row = document.createElement("div"); row.className = "palrow"
+            const dot = document.createElement("i"); dot.style.cssText = `width:10px;height:10px;border-radius:50%;flex:none;background:${DAB[it.kind]}`
+            const txt = document.createElement("div"); txt.style.flex = "1"; const n = document.createElement("b"); n.textContent = it.name; const w = document.createElement("small"); w.textContent = `${it.kind === "Effect" ? "effect" : it.kind === "Thing" ? "in the room" : it.kind === "Place" ? "the place" : "part"}: ${it.what}`; txt.append(n, w)
             const go = document.createElement("button"); go.type = "button"; go.textContent = "→"; go.title = `Open the controls for ${it.name}`; go.setAttribute("aria-label", go.title); go.onclick = it.go
-            row.append(txt, go)
+            row.append(dot, txt, go)
             if (it.off) {const del = document.createElement("button"); del.type = "button"; del.textContent = "×"; del.title = `Take ${it.name} away`; del.setAttribute("aria-label", del.title); del.onclick = () => {app.mark?.(); it.off(); app.touch?.(true); app.paneStale = true; last = ""; refresh(); app.say?.(`${it.name} taken away. Undo brings it back.`)}; row.append(del)}
-            box.append(row)
+            inner.append(row)
         }
     }
     setInterval(refresh, 400)

@@ -57,7 +57,7 @@ input[type=range]::-moz-range-thumb{border:0;width:15px;height:26px;border-radiu
 
 <style>
 #foot{position:fixed;left:0;right:0;bottom:0;padding:0 max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));display:grid;gap:8px;pointer-events:none}#foot>*{pointer-events:auto}
-#save{position:relative}#save.due::after{content:"";position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--lamp)}body.taping #pad{display:none!important}#uhj{display:flex;gap:10px;align-items:center;justify-self:center;pointer-events:auto;background:rgba(47,63,71,.96);border:2px solid #f0b04a;border-radius:9px;padding:6px 8px 6px 14px;margin:0 auto 6px;font-weight:600}#uhj[hidden]{display:none}#uhj button{min-height:34px;padding:4px 11px;flex:none}#uhjback{background:var(--red)}#motes{max-width:calc(100vw - 364px);display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-self:center;justify-self:center;margin:0 354px 6px 0;pointer-events:none}#grip{pointer-events:auto;padding:7px 14px;min-height:38px;font-weight:600;border:2px solid transparent}#grip[hidden]{display:none}#apart{display:flex;gap:9px;align-items:center;pointer-events:auto;padding:7px 14px;min-height:38px;background:rgba(47,63,71,.95);border:2px solid var(--lamp);font-weight:600}#apart[hidden]{display:none}#apart i{width:34px;height:19px;border-radius:10px;background:#1a2429;position:relative;flex:none}#apart i::after{content:"";position:absolute;left:2px;top:2px;width:15px;height:15px;border-radius:50%;background:var(--ink);transition:left .15s}#apart[aria-checked=true] i{background:var(--red)}#apart[aria-checked=true] i::after{left:17px}#hands{display:flex;gap:4px 10px;justify-content:center;flex-wrap:wrap;pointer-events:none}#hands>*{pointer-events:auto}@media(min-width:761px) and (max-width:1500px){#hands{gap:4px 5px}#tools{gap:3px!important}#hands>button,#tools button{padding:6px 9px;gap:5px}}#hands>button{display:flex;gap:7px;align-items:center;background:rgba(47,63,71,.92)}#hands>button[aria-pressed=true]{background:var(--ink)}#hands #rec[aria-pressed=true]{background:var(--red);color:var(--ink)}
+#save{position:relative}#save.due::after{content:"";position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--lamp)}body.taping #pad{display:none!important}#uhj{display:flex;gap:10px;align-items:center;justify-self:center;pointer-events:auto;background:rgba(47,63,71,.96);border:2px solid #f0b04a;border-radius:9px;padding:6px 8px 6px 14px;margin:0 auto 6px;font-weight:600}#uhj[hidden]{display:none}#uhj button{min-height:34px;padding:4px 11px;flex:none}#uhjback{background:var(--red)}#motes{max-width:calc(100vw - 364px);display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-self:center;justify-self:center;margin:0 354px 6px 0;pointer-events:none}#grip{pointer-events:auto;padding:7px 14px;min-height:38px;font-weight:600;border:2px solid transparent}#grip[hidden]{display:none}#apart{display:flex;gap:9px;align-items:center;pointer-events:auto;padding:7px 14px;min-height:38px;background:rgba(47,63,71,.95);border:2px solid var(--lamp);font-weight:600}#apart[hidden]{display:none}#apart i{width:34px;height:19px;border-radius:10px;background:#1a2429;position:relative;flex:none}#apart i::after{content:"";position:absolute;left:2px;top:2px;width:15px;height:15px;border-radius:50%;background:var(--ink);transition:left .15s}#apart[aria-checked=true] i{background:var(--red)}#apart[aria-checked=true] i::after{left:17px}#hands{display:flex;gap:4px 10px;justify-content:center;flex-wrap:wrap;pointer-events:none}#hands>*{pointer-events:auto}@media(min-width:761px) and (max-width:1500px){#hands{gap:4px 5px}#tools{gap:3px!important}#hands>button,#tools button{padding:6px 9px;gap:5px}}#hands>button{display:flex;gap:7px;align-items:center;background:rgba(47,63,71,.92)}#hands button[data-key]::before{content:attr(data-key);flex:none;min-width:17px;height:17px;padding:0 3px;border-radius:4px;background:#0009;color:#ffd23c;font:700 12px/17px 'Barlow Semi Condensed',system-ui;text-align:center}#resetrow{flex-basis:100%;display:flex;justify-content:center;align-items:center;gap:10px;pointer-events:none}#resetrow button{pointer-events:auto;display:flex;gap:7px;align-items:center;background:rgba(47,63,71,.92);padding:4px 12px;min-height:32px}#resetrow small{color:#e6e0cf;text-shadow:0 1px 3px #000;font-size:13px}@media(max-width:760px){#resetrow small{display:none}}#hands>button[aria-pressed=true]{background:var(--ink)}#hands #rec[aria-pressed=true]{background:var(--red);color:var(--ink)}
 #pad{display:flex;gap:22px;justify-self:center;pointer-events:none}#pad div{display:grid;grid-template-columns:repeat(3,58px);gap:4px}#pad button{pointer-events:auto;min-height:40px;padding:2px 3px 3px;font-size:13px;line-height:1.05;font-weight:400;background:rgba(24,33,38,.78);display:grid;justify-items:center;touch-action:none}#pad kbd{font:600 17px/1.05 inherit;font-family:inherit}#pad button:active,#pad button.dn{background:var(--ink);color:#1a2429}
 #tracks{--th:min(42vh,380px);height:var(--th);background:var(--plate);border-radius:10px;overflow:hidden;position:relative;animation:rise .28s ease-out}@keyframes rise{from{transform:translateY(40%);opacity:0}}#lanes{position:absolute;inset:8px 0 0}#lanes canvas{width:100%;height:100%;display:block;touch-action:none;outline-offset:-3px}#lift{position:absolute;left:0;right:0;top:0;height:9px;cursor:ns-resize;touch-action:none}#lift::after{content:"";position:absolute;left:50%;top:3px;width:46px;height:3px;margin-left:-23px;border-radius:2px;background:#7f959e}
 #waves{height:min(46vh,372px);background:var(--plate);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;animation:rise .28s ease-out}#waves[hidden]{display:none}#airboard{position:fixed;left:150px;right:364px;top:70px;bottom:calc(var(--foot,122px) + 8px);display:flex;align-items:center;justify-content:center;pointer-events:none}#airboard[hidden]{display:none}#airboard canvas{pointer-events:auto;max-width:100%;max-height:100%;aspect-ratio:960/600;cursor:crosshair;width:auto;height:auto;touch-action:none}.xr #airboard{display:none}#wavesay{display:flex;gap:10px;align-items:center;min-height:36px}#wavesay p{margin:0;flex:1;font-weight:600;font-size:16px;line-height:1.25}#wavesay p.bad{color:#ff8d7c}#wavefix{display:flex;gap:6px}#wavefix button{padding:6px 11px;min-height:36px}#wavetabs{display:none;gap:4px}#wavetabs button{flex:1;padding:5px 4px;min-height:36px}#wavepic{min-height:0;flex:1;position:relative}#wavepic canvas{position:absolute;inset:0;display:block}#wavelayers{display:flex;gap:4px;overflow-x:auto;align-items:center;scrollbar-width:none}#wavelayers button{flex:none;padding:3px 9px;min-height:30px;font-size:14px}#wavelayers span{flex:none;color:var(--dim);font-size:14px;padding:0 3px}#waves.weaving{height:auto}#waves.weaving #wavepic,#waves.weaving #wavelayers,#waves.weaving #wavetabs{display:none!important}#waveend{display:flex;gap:10px;align-items:center}#waveend p{flex:1}#waveend button{padding:4px 11px;min-height:34px}#wavehold{margin:0;font-size:14px;color:#cdd8d8;line-height:1.3}@media(max-width:860px){#waves{height:min(58vh,430px)}#wavetabs{display:flex}#wavesay{display:grid;gap:6px}#wavefix{flex-wrap:wrap}}.lanes #list{display:none}.paned #hands,.paned #pad{margin-right:344px}.armed #deck{box-shadow:0 0 0 3px var(--red)}#tools{display:flex;gap:4px;justify-self:center}#tools button{display:flex;gap:7px;align-items:center;background:rgba(47,63,71,.92)}#tools button[aria-pressed=true]{background:var(--ink)}
@@ -74,11 +74,11 @@ input[type=range]::-moz-range-thumb{border:0;width:15px;height:26px;border-radiu
 <div id="say" role="status"></div><div id="work" hidden role="status"><span id="worktext">Working</span><div><i id="workbar"></i></div></div>
 
 <style>
-#door{position:fixed;inset:0;display:grid;align-content:end;justify-items:start;padding:clamp(20px,5vw,64px);background:linear-gradient(0deg,rgba(8,10,11,.94),rgba(8,10,11,.5) 48%,rgba(8,10,11,0) 78%);z-index:10;transition:opacity .6s}#door.gone{opacity:0;pointer-events:none}
-#door h2{font-size:clamp(46px,9vw,104px);line-height:.95;margin:0;font-weight:600}#door p{max-width:50ch;font-size:19px;margin:14px 0 20px}#door .go{display:flex;flex-wrap:wrap;gap:10px}#door button{font-size:20px;min-height:54px;padding:8px 26px}#enter{background:var(--red)}#door small{display:block;margin-top:14px;color:var(--dim);font-size:15px;max-width:62ch}
+#door{position:fixed;inset:0;display:grid;align-content:center;justify-items:center;text-align:center;gap:6px;padding:clamp(14px,3vw,40px);background:radial-gradient(ellipse at 50% 38%,#2a2014,#0b0d0e 68%);z-index:10;transition:opacity .6s}#doorface{height:min(62vh,560px);width:auto;max-width:92vw}#door.gone{opacity:0;pointer-events:none}
+#door h2{font-size:clamp(40px,7vw,84px);line-height:.95;margin:4px 0 14px;font-weight:700;letter-spacing:.12em}#door p{max-width:50ch;font-size:19px;margin:14px 0 20px}#door .go{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}#door button{font-size:20px;min-height:54px;padding:8px 26px}#enter{background:var(--red)}#door small{display:block;margin-top:12px;color:var(--dim);font-size:15px;max-width:62ch}
 </style>
 <div id="trouble" hidden role="alert"><p id="troubletext"></p><button type="button" id="retry">Try again</button></div>
-<section id="door"><h2>EARLIFTER</h2><p>Every track is a thing in the room. Take hold of it, pull it close, turn it over, stretch it as wide as a mountain, stand something in its way.</p><div class="go"><button type="button" id="enter" disabled>Building the studio</button><button type="button" id="vr" hidden>Enter in the headset</button><button type="button" id="ar" hidden>Mix in my own room</button></div><small><span id="entersay">Wear headphones.</span> <span id="vrnote" hidden>For the headset view, open the downloaded file in a headset's browser.</span></small></section>
+<section id="door"><svg id="doorface" viewBox="0 0 600 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A listener, eyes rolled back and mouth open, his ears pulled straight up, with a glowing sphere of sound hanging over his face"><defs><radialGradient id="dfskin" cx="45%" cy="38%" r="70%"><stop offset="0" stop-color="#f0c39c"/><stop offset=".65" stop-color="#d4996f"/><stop offset="1" stop-color="#a8694a"/></radialGradient><linearGradient id="dfear" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#d4996f"/><stop offset="1" stop-color="#e9a07e"/></linearGradient><radialGradient id="dforb" cx="40%" cy="35%" r="65%"><stop offset="0" stop-color="#fff8d8"/><stop offset=".35" stop-color="#ffd23c" stop-opacity=".85"/><stop offset=".8" stop-color="#ff8a2a" stop-opacity=".35"/><stop offset="1" stop-color="#ff8a2a" stop-opacity=".1"/></radialGradient><radialGradient id="dfglow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffd23c" stop-opacity=".45"/><stop offset="1" stop-color="#ffd23c" stop-opacity="0"/></radialGradient><radialGradient id="dfmouth" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#5a1616"/><stop offset="1" stop-color="#1c0606"/></radialGradient><clipPath id="dfeyeL"><ellipse cx="244" cy="418" rx="31" ry="17"/></clipPath><clipPath id="dfeyeR"><ellipse cx="356" cy="418" rx="31" ry="17"/></clipPath></defs><!-- strings that hold the ears up, going off the top --><g stroke="#cfc6b0" stroke-width="2" opacity=".75"><line x1="122" y1="0" x2="122" y2="128"/><line x1="478" y1="0" x2="478" y2="128"/></g><g fill="#c8a24a" stroke="#5b4416" stroke-width="2"><rect x="113" y="118" width="18" height="26" rx="3"/><rect x="469" y="118" width="18" height="26" rx="3"/></g><!-- shoulders and neck --><path d="M40 720 C60 628 168 592 246 582 L354 582 C432 592 540 628 560 720 Z" fill="#2c3a42"/><path d="M246 582 L300 642 L354 582" fill="none" stroke="#1b252b" stroke-width="6"/><path d="M252 540 L252 600 Q300 630 348 600 L348 540 Z" fill="#b97a55"/><!-- ears, pulled up long --><g id="dfears"><path d="M180 470 C146 458 134 380 126 300 C119 228 116 178 122 140 C140 170 164 252 176 324 C182 362 186 396 184 420 Z" fill="url(#dfear)" stroke="#8a5236" stroke-width="2.5"/><path d="M170 430 C154 404 146 346 140 290 C136 244 134 206 134 180 C148 224 160 290 166 340 C170 380 172 410 170 430 Z" fill="#b8664c" opacity=".7"/><path d="M420 470 C454 458 466 380 474 300 C481 228 484 178 478 140 C460 170 436 252 424 324 C418 362 414 396 416 420 Z" fill="url(#dfear)" stroke="#8a5236" stroke-width="2.5"/><path d="M430 430 C446 404 454 346 460 290 C464 244 466 206 466 180 C452 224 440 290 434 340 C430 380 428 410 430 430 Z" fill="#b8664c" opacity=".7"/></g><!-- head --><ellipse cx="300" cy="432" rx="128" ry="160" fill="url(#dfskin)" stroke="#8a5236" stroke-width="2.5"/><path d="M174 392 C164 286 226 262 300 262 C374 262 436 286 426 392 C410 328 372 304 300 304 C228 304 190 328 174 392 Z" fill="#2a1a10"/><!-- brows, shot up --><path d="M206 384 Q240 360 276 378" fill="none" stroke="#2a1a10" stroke-width="7" stroke-linecap="round"/><path d="M324 378 Q360 360 394 384" fill="none" stroke="#2a1a10" stroke-width="7" stroke-linecap="round"/><!-- eyes rolled back: whites, a sliver of iris under the top lid --><g><ellipse cx="244" cy="418" rx="31" ry="17" fill="#fbf6ea" stroke="#5a3424" stroke-width="2.5"/><g clip-path="url(#dfeyeL)"><circle cx="244" cy="396" r="15" fill="#4b6d7a"/><circle cx="244" cy="393" r="7" fill="#111"/><path d="M220 426 q8-4 14 0 M262 428 q6-5 12-1" stroke="#d98a80" stroke-width="1.2" fill="none"/></g><ellipse cx="356" cy="418" rx="31" ry="17" fill="#fbf6ea" stroke="#5a3424" stroke-width="2.5"/><g clip-path="url(#dfeyeR)"><circle cx="356" cy="396" r="15" fill="#4b6d7a"/><circle cx="356" cy="393" r="7" fill="#111"/><path d="M332 428 q8-4 14 0 M372 426 q6-5 12-1" stroke="#d98a80" stroke-width="1.2" fill="none"/></g><path d="M212 412 Q244 396 276 412" fill="none" stroke="#5a3424" stroke-width="3.5"/><path d="M324 412 Q356 396 388 412" fill="none" stroke="#5a3424" stroke-width="3.5"/></g><!-- nose --><path d="M300 424 C296 452 288 474 284 486 C292 494 308 494 316 486" fill="none" stroke="#8a5236" stroke-width="3" stroke-linecap="round"/><!-- cheeks --><ellipse cx="222" cy="478" rx="22" ry="12" fill="#e0806a" opacity=".35"/><ellipse cx="378" cy="478" rx="22" ry="12" fill="#e0806a" opacity=".35"/><!-- mouth, agape --><ellipse cx="300" cy="540" rx="34" ry="42" fill="url(#dfmouth)" stroke="#6a2a1c" stroke-width="3"/><path d="M272 516 Q300 506 328 516 L326 524 Q300 516 274 524 Z" fill="#f6efe0"/><ellipse cx="300" cy="566" rx="20" ry="11" fill="#b8434a"/><!-- the sound field: rings going out, and the orb over his face --><g fill="none" stroke="#ffd23c" stroke-width="2"><circle cx="300" cy="334" r="96" opacity=".35"><animate attributeName="r" values="80;150" dur="3.2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".5;0" dur="3.2s" repeatCount="indefinite"/></circle><circle cx="300" cy="334" r="96" opacity=".35"><animate attributeName="r" values="80;150" dur="3.2s" begin="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" values=".5;0" dur="3.2s" begin="1.6s" repeatCount="indefinite"/></circle></g><circle cx="300" cy="334" r="120" fill="url(#dfglow)"/><g id="dforbg"><circle cx="300" cy="334" r="64" fill="url(#dforb)" stroke="#fff3c4" stroke-width="2"/><!-- the sphere's lines, turning --><g fill="none" stroke="#7a3d10" stroke-width="1.4" opacity=".55"><ellipse cx="300" cy="334" rx="64" ry="20"/><ellipse cx="300" cy="312" rx="56" ry="15"/><ellipse cx="300" cy="356" rx="56" ry="15"/><ellipse cx="300" cy="334" rx="20" ry="64"><animate attributeName="rx" values="64;0;64" dur="6s" repeatCount="indefinite"/></ellipse><ellipse cx="300" cy="334" rx="44" ry="64"><animate attributeName="rx" values="0;64;0" dur="6s" repeatCount="indefinite"/></ellipse></g><!-- its four first-order lobes: one all round, three figure-eights --><g fill="#fff8e0" opacity=".35"><ellipse cx="276" cy="334" rx="22" ry="12"/><ellipse cx="324" cy="334" rx="22" ry="12"/><ellipse cx="300" cy="310" rx="11" ry="20"/><ellipse cx="300" cy="358" rx="11" ry="20"/></g><ellipse cx="280" cy="310" rx="16" ry="9" fill="#fff" opacity=".55" transform="rotate(-30 280 310)"/><animateTransform attributeName="transform" type="translate" values="0 0;0 -6;0 0" dur="4s" repeatCount="indefinite"/></g></svg><h2>EARLIFTER</h2><div class="go"><button type="button" id="enter" disabled>Building the studio</button><button type="button" id="vr" hidden>Enter in the headset</button><button type="button" id="ar" hidden>Mix in my own room</button></div><small><span id="entersay">Wear headphones.</span> <span id="vrnote" hidden>For the headset view, open the downloaded file in a headset's browser.</span></small></section>
 <script>
 /* Nothing on this door fails in silence. */
 addEventListener("error", e => {if (!globalThis.roomToneReady && e.message) {document.getElementById("entersay").textContent = "The studio could not be built here: " + e.message}});
@@ -50888,7 +50888,7 @@ void main(){vec2 n=vec2(${M2.N}.);vec2 u=vec2(q.x,1.-q.y);float r=length(q*2.-1.
 .tippulse{animation:tippulse 1.2s ease-out 3;outline:3px solid #ffc766!important;outline-offset:2px}@keyframes tippulse{50%{outline-color:transparent}}
 #tipnote{position:fixed;z-index:59;left:50%;bottom:70px;transform:translateX(-50%);background:#15171cee;color:#eee;padding:8px 14px;border-radius:8px;font:14px 'Barlow Semi Condensed',system-ui,sans-serif;border:1px solid #ffc76666}
 `;
-  var KEYS = [["Space", "play or stop"], ["W S", "walk forward, back (with a sound steered: nearer, further)"], ["A D", "step left, right (steered: round to the left, right)"], ["↑ ↓", "look up, down (steered: higher, lower)"], ["← →", "turn left, right (steered: turn it)"], ["Q E", "steered: smaller, bigger"], ["Z", "the chosen sound back to its first size"], ["Shift", "the keys and the mouse always move you: a Shift-click on a sound looks round and leaves it where it is"], ["[ ]", "slower, faster: walking, turning and steering"], ["Alt-drag", "Turn on its other axis, Stretch every way at once, a handful of specks"], ["N", "walk only"], ["Home", "centre me: back in the chair, looking at the middle"], ["L", "the palette on or off"], ["I", "what you see: specks, pointing cones, floor lines, names, paths"], ["J", "just the sound in hand in view (again: everything)"], ["Ctrl/Cmd-click", "in the list: take another sound in hand (its row lights up); Shift-click: a run of them. Move one, they all move; M and O act on them all"], ["Esc", "let go of the chosen sound"], ["1 2 3", "Move, Turn, Stretch; the same again puts the tool down"], ["0", "reset what the tool does (Shift: everything)"], ["M O", "mute, solo"], ["R", "record moves"], ["G", "floor guide"], ["P", "every sound into particles"], ["F", "waves"], ["B", "weave"], ["C", "tape"], ["T", "tracks"], ["S", "in Tape: cut"], ["X", "in Tracks: split"], ["V", "chair or above"], ["Delete", "remove the chosen sound or piece"], ["Ctrl/Cmd Z", "undo"], ["Ctrl/Cmd S", "save (Shift: save as)"], ["Ctrl/Cmd M", "mute everything, or unmute everything if anything is muted"], ["Ctrl/Cmd O", "unsolo everything"], ["Ctrl/Cmd Shift O", "open a session"], ["K", "console only"], ["Shift-click fader", "gang it"], ["H", "tips on or off"], ["?", "this guide"]];
+  var KEYS = [["Space", "play or stop"], ["W S", "walk forward, back (with a sound steered: nearer, further)"], ["A D", "step left, right (steered: round to the left, right)"], ["↑ ↓", "look up, down (steered: higher, lower)"], ["← →", "turn left, right (steered: turn it)"], ["Q E", "steered: smaller, bigger"], ["Z", "the chosen sound back to its first size"], ["Shift", "the keys and the mouse always move you: a Shift-click on a sound looks round and leaves it where it is"], ["[ ]", "slower, faster: walking, turning and steering"], ["Alt-drag", "Turn on its other axis, Stretch every way at once, a handful of specks"], ["N", "walk only"], ["Home", "centre me: back in the chair, looking at the middle"], ["L", "the palette on or off"], ["I", "what you see: specks, pointing cones, floor lines, names, paths"], ["J", "just the sound in hand in view (again: everything)"], ["Ctrl/Cmd-click", "in the list: take another sound in hand (its row lights up); Shift-click: a run of them. Move one, they all move; M and O act on them all"], ["Esc", "let go of the chosen sound"], ["Ctrl/Cmd-click a sound", "pick it up and carry it as you walk and turn; click or Esc sets it down (in the headset: keep the trigger or pinch on it and travel)"], ["1 2 3", "Move, Turn, Stretch; the same again puts the tool down"], ["4 5 6 7 8 9", "Steer, Walk only, Guide, Record, Waves, Weave (each button shows its key)"], ["0", "reset what the tool does (Shift: everything)"], ["M O", "mute, solo"], ["R", "record moves"], ["G", "floor guide"], ["P", "every sound into particles"], ["F", "waves"], ["B", "weave"], ["C", "tape"], ["T", "tracks"], ["S", "in Tape: cut"], ["X", "in Tracks: split"], ["V", "chair or above"], ["Delete", "remove the chosen sound or piece"], ["Ctrl/Cmd Z", "undo"], ["Ctrl/Cmd S", "save (Shift: save as)"], ["Ctrl/Cmd M", "mute everything, or unmute everything if anything is muted"], ["Ctrl/Cmd O", "unsolo everything"], ["Ctrl/Cmd Shift O", "open a session"], ["K", "console only"], ["Shift-click fader", "gang it"], ["H", "tips on or off"], ["?", "this guide"]];
   var textOf = (el2) => (el2?.textContent || "").replace(/\s+/g, " ").trim();
   var clean = (s2) => s2.replace(/\s*\([A-Z]\)$/, "").trim();
   function installTips(app) {
@@ -54116,6 +54116,279 @@ body.console.tapehidden #tapeback{display:inline-flex}
     } };
   }
 
+  // src/paladd.js
+  var THINGS = { wall: "Walls and boards", steer: "Steering the sound", built: "Built shapes to play into", room: "Rooms to stand it in", air: "Elements in the air" };
+  function addTree(app, changed) {
+    const box2 = document.createElement("section");
+    box2.id = "paltree";
+    box2.hidden = true;
+    box2.setAttribute("aria-label", "Add to this sound");
+    document.body.append(box2);
+    const css2 = document.createElement("style");
+    css2.textContent = `
+#paltree{position:fixed;left:372px;bottom:calc(var(--foot,130px) + 10px);z-index:30;width:340px;max-height:64vh;display:flex;flex-direction:column;background:#17110b;color:#f3e6cf;border-radius:12px;box-shadow:0 10px 28px #000b,0 0 0 2px #c98f52;font:14px 'Barlow Semi Condensed',system-ui;padding:10px 12px}
+#paltree[hidden]{display:none}
+#paltree .pthead{display:flex;align-items:center;gap:8px}#paltree .pthead b{flex:1;font-size:16px;color:#ffd23c}
+#paltree input[type=search]{margin:8px 0;padding:6px 9px;border-radius:6px;border:1px solid #6a4a2a;background:#0d0a07;color:#f3e6cf;font:inherit}
+#paltree .ptbody{overflow:auto;scrollbar-width:thin}
+#paltree details{margin:2px 0}#paltree summary{cursor:pointer;padding:5px 4px;font-weight:700;border-radius:5px;list-style:none;display:flex;gap:6px;align-items:center}
+#paltree summary::before{content:"▸";width:12px;color:#c98f52}#paltree details[open]>summary::before{content:"▾"}
+#paltree summary:hover{background:#2a1d10}#paltree summary span{margin-left:auto;font-weight:400;color:#a8916f;font-size:12px}
+#paltree details details{margin-left:14px;border-left:1px solid #4a321a;padding-left:6px}#paltree details details summary{font-weight:600}
+#paltree .leaf{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;background:none;color:inherit;padding:5px 6px 5px 22px;border-radius:5px;min-height:0}
+#paltree .leaf:hover{background:#2f2112}#paltree .leaf i{flex:none;width:14px;font-style:normal;color:#ffd23c;font-weight:700}
+#paltree .leaf b{display:block;font-weight:600}#paltree .leaf small{display:block;color:#b9a27e;font-size:12px;line-height:1.25}
+#paltree .leaf.on{background:#3a2a10}
+@media(max-width:860px){#paltree{left:8px;right:8px;width:auto;bottom:auto;top:64px;max-height:46vh}}
+.console #paltree,.xr #paltree{display:none}`;
+    document.head.append(css2);
+    let open = false, who = null, find = "", key = "";
+    const remember = /* @__PURE__ */ new Set(["Standard effects"]);
+    const done = (o, say2) => {
+      app.touch?.(true);
+      app.paneStale = true;
+      app.say?.(say2);
+      key = "";
+      changed();
+    };
+    const panel = (mode, before) => () => {
+      before?.();
+      app.open(mode, false);
+      app.paneStale = true;
+    };
+    const grow = (o) => {
+      const std = Object.entries(STANDARD).map(([group, list]) => [group, Object.entries(list).map(([n, x]) => {
+        const on2 = (o.layers ?? []).includes(n);
+        return { name: n, say: `In a mixer: ${x.is}. Here: ${x.how}.`, on: on2, put: () => {
+          app.mark();
+          if (on2) {
+            unlayer(app, o, n, specOf);
+            done(o, `${n} off ${o.name}.`);
+          } else {
+            layer(app, o, n, x.a);
+            done(o, `${n} on ${o.name}: ${x.how}.`);
+          }
+        } };
+      })]);
+      const byHand = {};
+      for (const [n, e] of Object.entries(EFFECTS)) {
+        let on2 = false;
+        try {
+          on2 = !!e.on?.(o, app);
+        } catch {
+        }
+        const show = panel("effects", () => {
+          app.kit.effect = n;
+        });
+        (byHand[e.g ?? "Other"] ??= []).push({ name: n, say: `${e.is ? `Here it is ${e.is}. ` : ""}${e.does ?? ""}`, on: on2, put: () => {
+          if (!on2 && e.start) {
+            app.mark();
+            try {
+              e.start(o, app);
+            } catch {
+            }
+            done(o, `${n} on ${o.name}. Its controls are open.`);
+          }
+          show();
+        } });
+      }
+      const things = {};
+      for (const [n, P4] of Object.entries(PROPS)) {
+        const near2 = app.scene.props.some((p) => p.type === n && (p.ride?.id === o.id || p.only?.includes(o.id) || Math.hypot(...p.pos.map((v, i) => v - o.pos[i])) < Math.max(...p.size) / 2 + 1.2));
+        (things[THINGS[P4.group] ?? "Other things"] ??= []).push({ name: n, say: P4.say ?? "", on: near2, put: () => {
+          const keep = [...app.inHand?.() ?? [o.id]];
+          app.addProp(n);
+          app.select(o.id, true);
+          keep.forEach((id) => id !== o.id && app.also?.add(id));
+          done(o, `${n} put by ${o.name}. Click it in the room to move it.`);
+        } });
+      }
+      const copies = twins(app, o).length;
+      const self2 = [
+        ["Its body", [
+          { name: "Play it through an amplifier", say: "Its size becomes the cabinet's size; push it for crunch.", on: !!o.amp, put: () => {
+            app.mark();
+            o.amp = !o.amp;
+            done(o, o.amp ? `${o.name} through an amplifier. Sound › Body sets how hard it is pushed and the cabinet.` : `${o.name} off the amplifier.`);
+            if (o.amp) {
+              panel("sound", () => {
+                app.tab = "Body";
+              })();
+            }
+          } },
+          { name: "What it is made of, and its surface", say: "Wood, metal, glass, stone; smooth, rough, gravel, liquid.", on: o.material !== "Air" || o.texture !== "Smooth", put: panel("sound", () => {
+            app.tab = "Body";
+          }) },
+          { name: "Its shape and size", say: "A sphere, a sheet, a horn, a spiral; a coin to a mountain.", on: o.shape !== "Sphere", put: panel("sound", () => {
+            app.tab = "Shape";
+          }) }
+        ]],
+        ["More of it", [
+          { name: "A copy beside it", say: "A second one a little apart: doubling and chorus are made this way.", on: copies > 0, put: () => {
+            app.mark();
+            double(app, o, !copies);
+            done(o, copies ? "The copies are gone." : `A copy of ${o.name} stands beside it.`);
+          } },
+          { name: "Break it into specks", say: "A cloud of points, each carrying its own part of the sound.", on: !!o.swarm, put: () => {
+            app.mark();
+            split(o, !o.swarm);
+            done(o, o.swarm ? `${o.name} is a cloud of specks. Particles shapes it.` : `${o.name} is whole again.`);
+          } },
+          { name: "Copies round the room", say: "A troupe of it placed about the room, a choir of one.", on: !!o.troupe, put: panel("sound", () => {
+            app.tab = "Many";
+          }) }
+        ]],
+        ["How it moves", [
+          { name: "Its moves", say: "Circling, swinging, drifting, or a path you draw.", on: !!(o.motion && o.motion !== "Still"), put: panel("sound", () => {
+            app.tab = "Flight";
+          }) },
+          { name: "The forces on it", say: "A spring, a door, heat: what pushes it about.", on: (o.spring ?? 0) > 0.02 || (o.door ?? 0) > 0.02, put: panel("sound", () => {
+            app.tab = "Forces";
+          }) }
+        ]]
+      ];
+      return [
+        ["Standard effects", std],
+        ["Effects by hand", Object.entries(byHand)],
+        ["Things in the room", Object.entries(things)],
+        ["The sound itself", self2]
+      ];
+    };
+    const draw2 = () => {
+      const o = who;
+      if (!o) {
+        return;
+      }
+      const T4 = grow(o), k = JSON.stringify([o.id, find, T4.map(([, tw]) => tw.map(([, l]) => l.map((x2) => x2.on ? 1 : 0)))]);
+      if (k === key) {
+        return;
+      }
+      key = k;
+      const top = box2.querySelector(".ptbody")?.scrollTop ?? 0;
+      box2.replaceChildren();
+      const head2 = document.createElement("div");
+      head2.className = "pthead";
+      const h = document.createElement("b");
+      h.textContent = `Add to ${o.name}`;
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "shutx";
+      x.textContent = "×";
+      x.ariaLabel = "Close";
+      x.onclick = () => toggle2(false);
+      head2.append(h, x);
+      const q = document.createElement("input");
+      q.type = "search";
+      q.placeholder = "Find an effect: echo, wide, gritty…";
+      q.value = find;
+      q.oninput = () => {
+        find = q.value;
+        key = "";
+        draw2();
+        box2.querySelector("input")?.focus();
+      };
+      const body3 = document.createElement("div");
+      body3.className = "ptbody";
+      const want = find.trim().toLowerCase(), fits = (l) => !want || (l.name + " " + l.say).toLowerCase().includes(want);
+      for (const [branch, twigs] of T4) {
+        const all2 = twigs.flatMap(([, l]) => l).filter(fits);
+        if (!all2.length) {
+          continue;
+        }
+        const d = document.createElement("details");
+        d.open = !!want || remember.has(branch);
+        d.ontoggle = () => {
+          d.open ? remember.add(branch) : remember.delete(branch);
+        };
+        const s2 = document.createElement("summary");
+        s2.textContent = branch;
+        const c = document.createElement("span");
+        const lit2 = all2.filter((l) => l.on).length;
+        c.textContent = `${all2.length}${lit2 ? ` · ${lit2} on` : ""}`;
+        s2.append(c);
+        d.append(s2);
+        for (const [twig, leaves] of twigs) {
+          const shown = leaves.filter(fits);
+          if (!shown.length) {
+            continue;
+          }
+          const name = branch + "/" + twig, t = document.createElement("details");
+          t.open = !!want || remember.has(name);
+          t.ontoggle = () => {
+            t.open ? remember.add(name) : remember.delete(name);
+          };
+          const ts = document.createElement("summary");
+          ts.textContent = twig;
+          const tc = document.createElement("span");
+          tc.textContent = shown.length;
+          ts.append(tc);
+          t.append(ts);
+          for (const l of shown) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "leaf" + (l.on ? " on" : "");
+            b.title = l.on ? "On: click for its controls" + (branch === "Standard effects" ? " (or to take it off)" : "") : "Click to put it on";
+            const mark = document.createElement("i");
+            mark.textContent = l.on ? "✓" : "+";
+            const txt = document.createElement("span");
+            const n = document.createElement("b");
+            n.textContent = l.name;
+            const w = document.createElement("small");
+            w.textContent = l.say;
+            txt.append(n, w);
+            b.append(mark, txt);
+            b.onclick = () => l.put();
+            t.append(b);
+          }
+          d.append(t);
+        }
+        body3.append(d);
+      }
+      if (!body3.children.length) {
+        const p = document.createElement("p");
+        p.textContent = "Nothing by that name. Try a plainer word: echo, room, wide, dull, gritty.";
+        body3.append(p);
+      }
+      box2.append(head2, q, body3);
+      body3.scrollTop = top;
+    };
+    const toggle2 = (on2 = !open) => {
+      open = on2;
+      key = "";
+      if (on2 && who) {
+        box2.hidden = false;
+        draw2();
+      } else {
+        box2.hidden = true;
+      }
+      changed();
+    };
+    setInterval(() => {
+      if (open && who && !box2.hidden && document.activeElement?.type !== "search") {
+        draw2();
+      }
+    }, 600);
+    return {
+      get open() {
+        return open;
+      },
+      toggle: toggle2,
+      follow(o) {
+        if (o !== who) {
+          who = o;
+          key = "";
+        }
+        if (open) {
+          box2.hidden = false;
+          draw2();
+        }
+      },
+      hide() {
+        box2.hidden = true;
+      }
+    };
+  }
+
   // src/palette.js
   var KEY3 = "roomtone.palette";
   function installPalette(app) {
@@ -54123,8 +54396,28 @@ body.console.tapehidden #tapeback{display:inline-flex}
     box2.id = "palette";
     box2.setAttribute("aria-label", "Palette: what is making this sound");
     box2.hidden = true;
-    box2.style.cssText = "position:fixed;left:12px;bottom:140px;z-index:29;width:300px;max-height:52vh;overflow:auto;padding:10px 12px;border-radius:10px;background:#121618ee;color:#ece6d4;box-shadow:0 8px 26px #000a;font:13px 'Barlow Semi Condensed',system-ui";
     document.body.append(box2);
+    const css2 = document.createElement("style");
+    css2.textContent = `
+#palette{position:fixed;left:12px;bottom:calc(var(--foot,130px) + 10px);z-index:29;width:340px;color:#2a1a0c;font:13px 'Barlow Semi Condensed',system-ui;
+ background:radial-gradient(ellipse at 30% 25%,#e9c48f,#c98f52 70%,#a96f38);border-radius:56% 44% 48% 52% / 46% 54% 46% 54%;
+ box-shadow:0 10px 28px #000b,inset 0 2px 0 #fff4,inset 0 -6px 14px #6a3d1655;padding:30px 30px 34px 58px}
+#palette::before{content:"";position:absolute;left:16px;top:52%;width:30px;height:38px;border-radius:50%;background:#0c0f11;box-shadow:inset 0 3px 6px #000,0 0 0 3px #8a5a2c}
+#palette .palin{max-height:44vh;overflow:auto;scrollbar-width:thin}
+#palette .dabs{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 8px;min-height:20px}
+#palette .dab{width:20px;height:16px;border-radius:48% 52% 60% 40%/55% 45% 55% 45%;box-shadow:inset -2px -2px 0 #0003,inset 2px 2px 0 #fff5;cursor:pointer;border:0;padding:0;min-height:0}
+#palette button{background:#3a2412;color:#ffe9c4;border-radius:6px}
+#palette .palrow{display:flex;align-items:center;gap:6px;padding:5px 0;border-top:1px solid #5a361a40}
+#palette .palrow small{display:block;color:#5a3a1c;font-size:12px}
+#palette .paladd{width:34px;height:34px;min-height:0;border-radius:50%;padding:0;font:700 24px/1 system-ui;background:#fff6e6;color:#2a1a0c;box-shadow:0 2px 0 #6a3d16,inset 0 -2px 0 #0002}
+#palette .paladd[aria-expanded=true]{background:#ffd23c}
+@media(max-width:760px){#palette{width:auto;right:8px;padding:22px 20px 26px 50px}}`;
+    document.head.append(css2);
+    const DAB = { Effect: "#ffd23c", Part: "#e2483a", Thing: "#3d8fd6", Place: "#4fae5c" };
+    const tree = addTree(app, () => {
+      last = "";
+      refresh();
+    });
     let on2 = true;
     try {
       on2 = localStorage.getItem(KEY3) !== "0";
@@ -54133,6 +54426,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
     const btn = document.createElement("button");
     btn.type = "button";
     btn.id = "palettebtn";
+    btn.dataset.key = "L";
     btn.title = "L. The palette: everything making the chosen sound, each with × to take it away and → for its controls";
     const paint2 = () => {
       btn.innerHTML = icon("Palette") + `<span>${on2 ? "Palette: on" : "Palette: off"}</span>`;
@@ -54286,9 +54580,11 @@ body.console.tapehidden #tapeback{display:inline-flex}
       if (!show) {
         box2.hidden = true;
         last = "";
+        tree.hide();
         return;
       }
-      const list = parts(o), key = o.id + o.name + (clip?.from ?? "") + list.map((p) => p.kind + p.name).join("|");
+      tree.follow(o);
+      const list = parts(o), key = (tree.open ? "+" : "") + o.id + o.name + (clip?.from ?? "") + list.map((p) => p.kind + p.name).join("|");
       if (key === last && !box2.hidden) {
         return;
       }
@@ -54296,18 +54592,52 @@ body.console.tapehidden #tapeback{display:inline-flex}
       box2.replaceChildren();
       box2.hidden = false;
       const head2 = document.createElement("div");
-      head2.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
+      head2.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:2px";
       const title = document.createElement("strong");
-      title.textContent = `Palette: ${o.name}`;
-      title.style.cssText = "flex:1;font-size:15px;color:#ffc766";
+      title.textContent = o.name;
+      title.style.cssText = "flex:1;font-size:16px;color:#2a1a0c";
+      const plus = document.createElement("button");
+      plus.type = "button";
+      plus.className = "paladd";
+      plus.textContent = "+";
+      plus.title = "Add to this sound: every effect that can go on one track, sorted into trees";
+      plus.setAttribute("aria-label", plus.title);
+      plus.ariaExpanded = String(tree.open);
+      plus.onclick = () => {
+        tree.toggle();
+        last = "";
+        refresh();
+      };
       const x = document.createElement("button");
       x.type = "button";
       x.textContent = "×";
       x.setAttribute("aria-label", "Hide the palette");
-      x.style.cssText = "width:26px;height:26px;padding:0;font-size:17px;line-height:1";
+      x.style.cssText = "width:26px;height:26px;min-height:0;padding:0;font-size:17px;line-height:1";
       x.onclick = () => set(false);
-      head2.append(title, x);
+      head2.append(title, plus, x);
       box2.append(head2);
+      const dabs = document.createElement("div");
+      dabs.className = "dabs";
+      for (const it of list) {
+        const d = document.createElement("button");
+        d.type = "button";
+        d.className = "dab";
+        d.style.background = DAB[it.kind];
+        d.title = `${it.name}: ${it.what}`;
+        d.setAttribute("aria-label", d.title);
+        d.onclick = it.go;
+        dabs.append(d);
+      }
+      if (!list.length) {
+        const e = document.createElement("small");
+        e.textContent = "No paint on it yet: press + to add some.";
+        e.style.color = "#5a3a1c";
+        dabs.append(e);
+      }
+      box2.append(dabs);
+      const inner = document.createElement("div");
+      inner.className = "palin";
+      box2.append(inner);
       const tools = document.createElement("div");
       tools.style.cssText = "display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px";
       const tb = (text3, tip, run) => {
@@ -54315,7 +54645,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
         b.type = "button";
         b.textContent = text3;
         b.title = tip;
-        b.style.cssText = "padding:2px 8px;font-size:12px";
+        b.style.cssText = "padding:2px 8px;font-size:12px;min-height:26px";
         b.onclick = run;
         tools.append(b);
       };
@@ -54324,27 +54654,26 @@ body.console.tapehidden #tapeback{display:inline-flex}
         tb(`Paste over: ${clip.from}`, "Replace this sound's palette with the copied one", () => paste(o, false));
         tb("Paste on top", "Add the copied palette to what is already here (in the headset: bring both fists together)", () => paste(o, true));
       }
-      box2.append(tools);
-      if (!list.length) {
-        const p = document.createElement("p");
-        p.textContent = "Nothing is working on it: it is the sound as it is. Effects, Build and Particles add to it.";
-        p.style.margin = "4px 0";
-        box2.append(p);
-        return;
-      }
+      inner.append(tools);
       for (const it of list) {
         const row2 = document.createElement("div");
-        row2.style.cssText = "display:flex;align-items:center;gap:6px;padding:4px 0;border-top:1px solid #ffffff14";
+        row2.className = "palrow";
+        const dot = document.createElement("i");
+        dot.style.cssText = `width:10px;height:10px;border-radius:50%;flex:none;background:${DAB[it.kind]}`;
         const txt = document.createElement("div");
         txt.style.flex = "1";
-        txt.innerHTML = `<div style="font-weight:600">${it.name}</div><div style="opacity:.75;font-size:12px">${it.kind === "Effect" ? "effect" : it.kind === "Thing" ? "in the room" : it.kind === "Place" ? "the place" : "part"}: ${it.what}</div>`;
+        const n = document.createElement("b");
+        n.textContent = it.name;
+        const w = document.createElement("small");
+        w.textContent = `${it.kind === "Effect" ? "effect" : it.kind === "Thing" ? "in the room" : it.kind === "Place" ? "the place" : "part"}: ${it.what}`;
+        txt.append(n, w);
         const go = document.createElement("button");
         go.type = "button";
         go.textContent = "→";
         go.title = `Open the controls for ${it.name}`;
         go.setAttribute("aria-label", go.title);
         go.onclick = it.go;
-        row2.append(txt, go);
+        row2.append(dot, txt, go);
         if (it.off) {
           const del = document.createElement("button");
           del.type = "button";
@@ -54362,7 +54691,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
           };
           row2.append(del);
         }
-        box2.append(row2);
+        inner.append(row2);
       }
     };
     setInterval(refresh, 400);
@@ -54569,9 +54898,95 @@ body.console.tapehidden #tapeback{display:inline-flex}
       }
       last = { id: o.id, scene: app.scene, pos: [...o.pos], rot: [...o.rot] };
     };
+    const me = () => {
+      const p = new Vector3();
+      app.camera.getWorldPosition(p);
+      const d = new Vector3();
+      app.camera.getWorldDirection(d);
+      return { p, yaw: Math.atan2(-d.x, -d.z) };
+    };
+    const rotY = (v, a) => new Vector3(v.x * Math.cos(a) + v.z * Math.sin(a), v.y, -v.x * Math.sin(a) + v.z * Math.cos(a));
+    app.carrying = null;
+    app.pickUp = (on2 = !app.carrying) => {
+      if (!on2) {
+        if (app.carrying) {
+          app.carrying = null;
+          app.letGo?.();
+          app.say("Set down.");
+          app.touch(true);
+        }
+        return;
+      }
+      const o = app.selected;
+      if (!o || app.view === "above" || app.renderer.xr.isPresenting) {
+        return;
+      }
+      app.mark();
+      app.hold?.(o);
+      const { p, yaw: yaw2 } = me();
+      app.carrying = { yaw: yaw2, items: [...inHand()].map((id) => app.scene.objects.find((q) => q.id === id)).filter(Boolean).map((q) => ({ q, at: rotY(new Vector3(...q.pos).sub(p), -yaw2), rot: [...q.rot] })) };
+      app.say(`Carrying ${app.carrying.items.length > 1 ? `${app.carrying.items.length} sounds` : o.name}: walk and turn and it comes with you. Click it or press Esc to set it down.`);
+      app.touch(true);
+    };
+    const bring = () => {
+      const C3 = app.carrying;
+      if (!C3) {
+        return;
+      }
+      if (app.view === "above" || !app.selected) {
+        app.pickUp(false);
+        return;
+      }
+      const { p, yaw: yaw2 } = me(), turn = yaw2 - C3.yaw, q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), turn), r = new Quaternion();
+      for (const it of C3.items) {
+        const w = rotY(it.at, yaw2).add(p);
+        it.q.pos = [w.x, it.at.y + p.y, w.z];
+        r.set(...it.rot).premultiply(q);
+        it.q.rot = [r.x, r.y, r.z, r.w];
+      }
+      const o = app.selected;
+      last = { id: o.id, scene: app.scene, pos: [...o.pos], rot: [...o.rot] };
+      app.dirty = true;
+      app.touch?.();
+    };
+    app.renderer.domElement.addEventListener("pointerdown", (e) => {
+      if (app.carrying) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        app.pickUp(false);
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.button !== 0) {
+        return;
+      }
+      const uv = new Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
+      app.ray.setFromCamera(uv, app.camera);
+      let hit = null;
+      try {
+        hit = app.pick(app.ray);
+      } catch {
+      }
+      const o = hit?.item && app.scene.objects.find((q) => q.id === hit.item);
+      if (!o) {
+        return;
+      }
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      if (o.id !== app.selectedId && !inHand().has(o.id)) {
+        app.select(o.id);
+      }
+      app.pickUp(true);
+    }, true);
+    addEventListener("keydown", (e) => {
+      if (e.code === "Escape" && app.carrying) {
+        e.stopImmediatePropagation();
+        app.pickUp(false);
+      }
+    }, true);
     const draw2 = app.drawThings.bind(app);
     app.drawThings = (t) => {
       carry();
+      bring();
       draw2(t);
       const ids = inHand(), solo = app.onlyOne && ids.size > 0, chosen = app.selectedId, keep = (id) => {
         const o = app.scene.objects.find((q) => q.id === id);
@@ -54662,6 +55077,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
     const btn = document.createElement("button");
     btn.type = "button";
     btn.id = "seebtn";
+    btn.dataset.key = "I";
     btn.textContent = "View";
     btn.title = "I. What is drawn in the room: specks, pointing cones, floor lines, names, paths, the ring. J shows only the sound in hand";
     const menu = document.createElement("div");
@@ -54796,7 +55212,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
 body.touch:not(.xr):not(.console) .stick{display:block}
 #stickwalk{left:calc(14px + env(safe-area-inset-left))}#sticklook{right:calc(14px + env(safe-area-inset-right))}
 body.touch button,body.touch input[type=range]{min-height:36px}
-body.touch #palette{top:150px!important;bottom:auto!important;max-height:30vh!important;width:min(300px,72vw)!important}
+body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80vw)!important}body.touch #palette .palin{max-height:22vh}
 @media(max-width:760px){body.touch .stick{bottom:calc(270px + env(safe-area-inset-bottom));width:104px;height:104px}}`;
     document.head.append(style);
     const stick = (id, label2, put3) => {
@@ -56434,7 +56850,7 @@ body.touch #palette{top:150px!important;bottom:auto!important;max-height:30vh!im
     }
     // W S nearer and farther, A D round you, arrows up, down and turning, Q E size. It gathers speed and coasts to a stop.
     steer(dt) {
-      const o = this.selected, w = this.walk, shift = w.has("ShiftLeft") || w.has("ShiftRight"), on2 = this.steering && !this.walkOnly && o && !shift && !this.renderer.xr.isPresenting, d = this.drift, key = (a, b) => on2 ? (w.has(a) ? 1 : 0) - (w.has(b) ? 1 : 0) : 0;
+      const o = this.selected, w = this.walk, shift = w.has("ShiftLeft") || w.has("ShiftRight"), on2 = this.steering && !this.walkOnly && o && !shift && !this.carrying && !this.renderer.xr.isPresenting, d = this.drift, key = (a, b) => on2 ? (w.has(a) ? 1 : 0) - (w.has(b) ? 1 : 0) : 0;
       const want = { near: key("KeyW", "KeyS"), around: key("KeyD", "KeyA"), up: key("ArrowUp", "ArrowDown"), face: key("ArrowRight", "ArrowLeft"), size: key("KeyE", "KeyQ") }, busy = Object.values(want).some((v) => v), quick = this.stride;
       if (busy && this.steered !== o) {
         if (this.steered) {
@@ -58501,7 +58917,7 @@ body.touch #palette{top:150px!important;bottom:auto!important;max-height:30vh!im
       this.renderer.render(this.world, this.camera);
     }
     moveCamera(dt) {
-      const B = document.body.classList, reel2 = B.contains("console") && !B.contains("tapehidden") ? ($3("reelview")?.offsetHeight ?? 0) + 42 : 0, c = this.camera, cover = this.tracksOpen ? $3("tracks").offsetHeight : this.waves.on ? $3("waves").offsetHeight : reel2 ? -reel2 : 0, me = this.walkOnly || !(this.steering && this.selected) || this.walk.has("ShiftLeft") || this.walk.has("ShiftRight");
+      const B = document.body.classList, reel2 = B.contains("console") && !B.contains("tapehidden") ? ($3("reelview")?.offsetHeight ?? 0) + 42 : 0, c = this.camera, cover = this.tracksOpen ? $3("tracks").offsetHeight : this.waves.on ? $3("waves").offsetHeight : reel2 ? -reel2 : 0, me = this.walkOnly || !!this.carrying || !(this.steering && this.selected) || this.walk.has("ShiftLeft") || this.walk.has("ShiftRight");
       this.lift = (this.lift ?? 0) + (cover - (this.lift ?? 0)) * Math.min(1, dt * 8);
       if (Math.abs(this.lift - (this.lifted ?? 0)) > 0.4 || this.liftH !== innerHeight + innerWidth) {
         this.lifted = this.lift;
@@ -59107,6 +59523,8 @@ body.touch #palette{top:150px!important;bottom:auto!important;max-height:30vh!im
           this.setTool("Turn");
         } else if (e.code === "Digit3") {
           this.setTool("Stretch");
+        } else if (/^Digit[4-9]$/.test(e.code)) {
+          $3({ 4: "steer", 5: "walkonly", 6: "guidebtn", 7: "rec", 8: "wavesbtn", 9: "weavebtn" }[e.code.slice(5)])?.click();
         } else if (e.code === "Digit0") {
           this.reset(e.shiftKey);
         } else if (e.code === "Delete" || e.code === "Backspace") {
@@ -59733,9 +60151,27 @@ body.touch #palette{top:150px!important;bottom:auto!important;max-height:30vh!im
         b.title = "0. Resets what the tool in hand does. Shift resets place, turn, size and motion together.";
         b.innerHTML = icon("Reset") + "<span>Reset</span>";
         b.onclick = (e) => this.reset(e.shiftKey);
-        $3("tools").append(b);
+        b.dataset.key = "0";
+        const row2 = document.createElement("div");
+        row2.id = "resetrow";
+        const say2 = document.createElement("small");
+        say2.textContent = "Shift 0: place, turn, size and motion together · Z: size only";
+        row2.append(b, say2);
+        $3("hands").append(row2);
       }
       this.setTool("Move");
+      {
+        const keys2 = { steer: "4", walkonly: "5", guidebtn: "6", rec: "7", wavesbtn: "8", weavebtn: "9", tapebtn: "C", tracksbtn: "T" };
+        [...$3("tools").children].forEach((b, i) => {
+          b.dataset.key = String(i + 1);
+        });
+        for (const [id, k] of Object.entries(keys2)) {
+          const b = $3(id);
+          if (b) {
+            b.dataset.key = k;
+          }
+        }
+      }
       put3("rec", "Record", "Record");
       put3("tracksbtn", "Tracks", "Tracks");
       put3("steer", "Steer", "Steer");

@@ -14,7 +14,7 @@ export function installTouch(app) {
 body.touch:not(.xr):not(.console) .stick{display:block}
 #stickwalk{left:calc(14px + env(safe-area-inset-left))}#sticklook{right:calc(14px + env(safe-area-inset-right))}
 body.touch button,body.touch input[type=range]{min-height:36px}
-body.touch #palette{top:150px!important;bottom:auto!important;max-height:30vh!important;width:min(300px,72vw)!important}
+body.touch #palette{top:150px!important;bottom:auto!important;width:min(320px,80vw)!important}body.touch #palette .palin{max-height:22vh}
 @media(max-width:760px){body.touch .stick{bottom:calc(270px + env(safe-area-inset-bottom));width:104px;height:104px}}`
     document.head.append(style)
     // the two sticks
