@@ -39,6 +39,7 @@ import {installTapeBar} from "./tapebar.js"
 import {Rack} from "./hardware.js"
 import {installConsoleOnly} from "./consoleview.js"
 import {installDeck} from "./deck3d.js"
+import {installVideo, isVideo} from "./video.js"
 import {installTour, STOPS as TOUR_STOPS} from "./tour.js"
 
 const $ = id => document.getElementById(id)
@@ -476,6 +477,8 @@ class App {
     async openRecent(handle) {try {if (!(await allowed(handle, "read"))) {this.say("The browser did not allow that file."); return} await this.openFiles([await handle.getFile()], handle)} catch (_) {this.say("That file is not there any more. It may have been moved or renamed.")}}
     async openFiles(files, handle = null) {
         files = [...files]; if (!files.length) {return}
+        // a video is the picture to mix to, not a sound
+        const pictures = files.filter(isVideo); if (pictures.length) {this.video.load(pictures[0]).catch(e => this.say(`The picture did not open: ${e.message}`)); files = files.filter(f => !isVideo(f)); if (!files.length) {return}}
         this.play(false)
         try {if (await this.openSession(files)) {this.progress(null); this.span(); this.touch(true); return}} catch (error) {console.warn(error); this.progress(null); this.say(`That did not open: ${error.message}`); this.span(); this.touch(true); return}
         const decode = async bytes => {const b = await this.sound.context.decodeAudioData(bytes); return {sampleRate: b.sampleRate, numberOfFrames: b.length, numberOfChannels: b.numberOfChannels, frames: Array.from({length: b.numberOfChannels}, (_, i) => b.getChannelData(i))}}
@@ -829,7 +832,7 @@ class App {
         const real = (time - (this.last ?? time)) / 1000, dt = Math.min(.05, real); this.last = time
         if (this.fade > 0) {this.veil.visible = true; const m = this.veil.material; if (this.fade === 1) {m.opacity = Math.min(1, m.opacity + dt * 6); if (m.opacity >= 1) {this.showSpace(); this.fade = .5}} else {m.opacity -= dt * 2.4; if (m.opacity <= 0) {m.opacity = 0; this.fade = 0; this.veil.visible = false}}}
         this.eye = this.camera.getWorldPosition(this.eyeV ??= V())
-        this.cleanSpace(); if (this.renderer.xr.isPresenting) {this.xr.update(dt)} else {this.moveCamera(dt)} this.deck?.frame()
+        this.cleanSpace(); if (this.renderer.xr.isPresenting) {this.xr.update(dt)} else {this.moveCamera(dt)} this.deck?.frame(); this.video?.frame()
         this.steer(dt); this.ripen(); this.follow(real); this.match.glide(dt); this.match.show(); if (ride(this.scene)) {this.dirty = true}
         if (this.flight?.live) {this.flight.clock += Math.min(1, real); while (this.flight.clock >= .05) {this.flight.clock -= .05; const o = this.scene.objects.find(q => q.id === this.flight.id); if (o) {this.flight.points.push([...o.pos])}}}
         // long jobs get the machine to themselves
@@ -880,6 +883,7 @@ class App {
         if (forSlate) {const h = ray.intersectObjects([this.slate.mesh, this.board].filter(m => m.visible), false)[0]; if (h) {return {[h.object === this.board ? "board" : "slate"]: h.uv, distance: h.distance, point: h.point}}}
         if (forSlate && this.pad.visible) {const h = ray.intersectObject(this.pad, false)[0]; if (h) {return {pad: h.uv, distance: h.distance, point: h.point}}}
         if (forSlate && this.deck) {const d = this.deck.pick(ray); if (d) {return d}}
+        if (forSlate && this.video) {const v = this.video.pick(ray); if (v) {return v}}
         if (this.walkOnly) {const h = ray.intersectObjects(this.desk.controls, true).find(q => q.object.visible), c = h?.object.userData.controls; return c ? {distance: h.distance, point: h.point, control: c[h.instanceId]} : null}
         const strip = this.tape.hit(ray); if (strip) {return strip} const thread = this.loom.hit(ray); if (thread) {return {thread: thread.band, distance: thread.distance, point: thread.point}} const trick = this.tricks.pick(ray); if (trick) {return trick} const light = this.glass.pick(ray); if (light) {return light}
         for (const [id, b] of this.bodies) {if (b.orb.visible) {targets.push(b.orb)} else if (b.mesh.visible) {targets.push(b.mesh)} if (b.cab) {targets.push(...b.cab.children)}}
@@ -1178,6 +1182,7 @@ class Headset {
         const app = this.app; if (h.hold || h.airy && app.playing_.on) {return}
         if (app.tape.on) {const p = app.tape.group.worldToLocal(this.tip(h)); if (hit?.tape || Math.abs(p.z) < .16 && Math.abs(p.y) < .14 && Math.abs(p.x) < .8) {this.takeTape(h, hit?.tape ?? [p.x, p.y]); return}}
         if (hit?.slate || hit?.board) {const m = hit.board ? app.board : app.slate.mesh; h.hold = {carry: m}; h.ray.attach(m); return}
+        if (hit?.screen) {h.hold = {carry: app.video.group}; h.ray.attach(app.video.group); this.buzz(h, .6); return}
         if (hit?.deck) {const other = this.hands[1 - h.i]; if (other.hold?.carry === app.deck.group) {h.hold = {deckSize: true}; app.deck.sizeStart(this.gap().length())} else {h.hold = {carry: app.deck.group}; h.ray.attach(app.deck.group)} this.buzz(h, .6); return}
         const other = this.hands[1 - h.i], id = hit?.item ?? (other.hold?.item ? other.hold.item.id : null); if (!id) {h.hold = {air: true}; return}
         if (id !== app.selectedId) {app.mark(); app.select(id)} else {app.mark()}
@@ -1286,7 +1291,7 @@ class Headset {
             const hit = h.hold ? null : app.pick(caster, true), far = hit?.distance ?? 4
             h.beam.scale.z = h.hold?.item ? Math.min(30, distanceOf(h.hold.item)) : far; h.dot.visible = !!hit; if (hit) {h.dot.position.copy(hit.point); h.dot.scale.setScalar(Math.max(.6, far * .7))}
             if (h.hold?.deckScrub) {app.deck.drag(h, this.tip(h))} else {app.deck.wave(h, dt)} if (h.hold?.deckSize) {app.deck.sizeTo(this.gap().length())}
-            if (hit?.deck && stick) {app.deck.stick(ax, ay, dt)}
+            if (hit?.deck && stick) {app.deck.stick(ax, ay, dt)} if (hit?.screen && stick) {app.video.stick(ay, dt)}
             if (hit?.board && stick) {const K = app.tracks; if (Math.abs(ay) > Math.abs(ax)) {K.zoom(Math.exp(-ay * dt * 1.6), hit.board.x * K.w)} else {K.wheel(0, 0, ax * 900 * dt, 0)}}
             if (hit?.thread !== undefined) {app.loom.over = hit.thread} if (h.hold?.pad) {const s = caster.intersectObject(app.pad, false)[0]; if (s) {app.squeeze.pull(app.gripPad(s.uv))}}
             if (hit?.tape) {app.tape.over = hit.tape; if (stick) {if (Math.abs(ay) > Math.abs(ax)) {app.tape.zoom(Math.exp(-ay * dt * 1.8), hit.tape[0])} else {app.tape.goal = null; app.tape.left = clamp(app.tape.left + ax * dt * app.tape.span * .8, 0, app.seconds)}}}
@@ -1310,7 +1315,7 @@ class Headset {
                     app.setControl(c, clamp(h.hold.start - turn / (Math.PI * 1.5) + (h.ray.position.y - h.hold.y) * 1.2))
                 } else {app.setControl(c, clamp(h.hold.start + (h.ray.position.y - h.hold.y) * 2.6))} app.touch()
             } else if (h.hold?.item && !this.pair) {this.carry(h, dt, ax, ay, stick)}
-            else if (!h.hold && !hit?.slate && !hit?.board && !hit?.deck && stick) {
+            else if (!h.hold && !hit?.slate && !hit?.board && !hit?.deck && !hit?.screen && stick) {
                 if (h.source.handedness === "left") {const q = new T.Quaternion(); app.camera.getWorldQuaternion(q); const f = V(0, 0, -1).applyQuaternion(q); f.y = 0; f.normalize(); const r = V(-f.z, 0, f.x); app.rig.position.addScaledVector(f, -ay * dt * 2.4).addScaledVector(r, ax * dt * 2.4)}
                 else if (Math.abs(ax) > .6) {if (!h.snapped) {h.snapped = true; const head = app.eye.clone(), a = -Math.sign(ax) * Math.PI / 6; app.rig.position.sub(head).applyAxisAngle(V(0, 1, 0), a).add(head); app.rig.rotation.y += a}}
             }
@@ -1343,7 +1348,7 @@ export const start = async workletCode => {
         console.error(error); $("enter").textContent = "The studio cannot be drawn here"
         $("entersay").textContent = "This browser is not giving the page any 3D graphics. Turn on hardware acceleration in its settings, or try another browser."; globalThis.roomToneReady = true; return
     }
-    app.xr = new Headset(app); app.bindPointer(); app.bindPage(); app.tips = installTips(app); app.tapeBar = installTapeBar(app); app.rack = new Rack(app); app.consoleOnly = installConsoleOnly(app); app.deck = installDeck(app); app.tour = installTour(app); app.tourStops = TOUR_STOPS
+    app.xr = new Headset(app); app.bindPointer(); app.bindPage(); app.tips = installTips(app); app.tapeBar = installTapeBar(app); app.rack = new Rack(app); app.consoleOnly = installConsoleOnly(app); app.deck = installDeck(app); app.video = installVideo(app); app.tour = installTour(app); app.tourStops = TOUR_STOPS
     const enter = $("enter"); enter.onclick = () => app.begin().catch(() => {}); $("retry").onclick = () => app.begin().catch(() => {}); enter.textContent = "Enter the studio"; enter.disabled = false; globalThis.roomToneReady = true; globalThis.roomTonePictures = pictures
     // The headset is asked about only now, and nobody waits for the answer.
     const offer = async (kind, id, words) => {

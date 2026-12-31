@@ -32,7 +32,7 @@ export function installDeck(app) {
 
     // ---- the room switch: everything but the desk, the machine, the hands and the lights leaves the picture
     const keep = () => {
-        for (const o of [app.desk?.group, group, tab, app.rig]) {o?.traverse(m => m.layers.enable(LAYER))}
+        for (const o of [app.desk?.group, group, tab, app.rig, app.video?.group]) {o?.traverse(m => m.layers.enable(LAYER))}
         for (const h of app.xr?.hands ?? []) {h.dot.layers.enable(LAYER)}
         app.world.traverse(m => {if (m.isLight) {m.layers.enable(LAYER)}})
     }

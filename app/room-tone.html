@@ -13878,6 +13878,58 @@ CanvasRenderingContext2D.prototype.roundRect ??= function (x, y, w, h, r) {r = M
       });
     }
   }
+  var VideoTexture = class extends Texture {
+    /**
+     * Constructs a new video texture.
+     *
+     * @param {HTMLVideoElement} video - The video element to use as a data source for the texture.
+     * @param {number} [mapping=Texture.DEFAULT_MAPPING] - The texture mapping.
+     * @param {number} [wrapS=ClampToEdgeWrapping] - The wrapS value.
+     * @param {number} [wrapT=ClampToEdgeWrapping] - The wrapT value.
+     * @param {number} [magFilter=LinearFilter] - The mag filter value.
+     * @param {number} [minFilter=LinearFilter] - The min filter value.
+     * @param {number} [format=RGBAFormat] - The texture format.
+     * @param {number} [type=UnsignedByteType] - The texture type.
+     * @param {number} [anisotropy=Texture.DEFAULT_ANISOTROPY] - The anisotropy value.
+     */
+    constructor(video, mapping, wrapS, wrapT, magFilter = LinearFilter, minFilter = LinearFilter, format, type, anisotropy) {
+      super(video, mapping, wrapS, wrapT, magFilter, minFilter, format, type, anisotropy);
+      this.isVideoTexture = true;
+      this.generateMipmaps = false;
+      this._requestVideoFrameCallbackId = 0;
+      const scope = this;
+      function updateVideo() {
+        scope.needsUpdate = true;
+        scope._requestVideoFrameCallbackId = video.requestVideoFrameCallback(updateVideo);
+      }
+      if ("requestVideoFrameCallback" in video) {
+        this._requestVideoFrameCallbackId = video.requestVideoFrameCallback(updateVideo);
+      }
+    }
+    clone() {
+      return new this.constructor(this.image).copy(this);
+    }
+    /**
+     * This method is called automatically by the renderer and sets {@link Texture#needsUpdate}
+     * to `true` every time a new frame is available.
+     *
+     * Only relevant if `requestVideoFrameCallback` is not supported in the browser.
+     */
+    update() {
+      const video = this.image;
+      const hasVideoFrameCallback = "requestVideoFrameCallback" in video;
+      if (hasVideoFrameCallback === false && video.readyState >= video.HAVE_CURRENT_DATA) {
+        this.needsUpdate = true;
+      }
+    }
+    dispose() {
+      if (this._requestVideoFrameCallbackId !== 0) {
+        this.source.data.cancelVideoFrameCallback(this._requestVideoFrameCallbackId);
+        this._requestVideoFrameCallbackId = 0;
+      }
+      super.dispose();
+    }
+  };
   var CubeTexture = class extends Texture {
     /**
      * Constructs a new cube texture.
@@ -43998,11 +44050,12 @@ void main() {
       for (const r of app.recents) {
         rows.push({ t: "card", name: r.name, say: `opened or saved ${ago(r.at)}`, do: () => app.openRecent(r.handle) });
       }
+      rows.push({ t: "note", text: "The picture: a video to mix to, on a screen in the room, in step with the song." }, ...app.video?.rows() ?? []);
       rows.push({ t: "toggle", label: "Click a sound to steer it", say: "and click the sky or the ground to walk again", get: () => app.clickSteer, set: (v) => app.setClickSteer(v) });
       rows.push({ t: "toggle", label: "Turn to face a sound I choose", say: "when it is out of sight, choosing it from the list turns you to look at it", get: () => app.autoLook !== false, set: (v) => app.setAutoLook(v) });
       rows.push({ t: "note", text: "Match: bring your mix toward one you like, by moving things first." }, ...matchRows(app));
       rows.push(
-        { t: "file", label: "Drop or choose sounds, or a project", say: "WAV, MP3, FLAC, OGG, a zip of stems, .dawproject, a .mogg multitrack, openDAW .od and .odb, or a saved .room" },
+        { t: "file", label: "Drop or choose sounds, or a project", say: "WAV, MP3, FLAC, OGG, a zip of stems, .dawproject, a .mogg multitrack, openDAW .od and .odb, a saved .room, or a video to watch with the mix" },
         { t: "file", folder: 1, label: "Choose a session folder", say: "REAPER, Logic or Pro Tools: the whole folder, so the recordings come too. You can also drop it on the room" },
         { t: "note", text: "REAPER comes in with its edits, fades, levels and pans. Logic and Pro Tools keep their edits in closed formats: their recordings come in at the times stamped in them. For Pro Tools edits, first use File, Export, Session Info as Text and save it in the folder. For Logic edits, use File, Export, All Tracks as Audio Files." },
         { t: "buttons", opts: [{ name: app.recording ? "Stop recording" : "Record in the booth", on: app.recording, do: () => app.recordVoice() }] },
@@ -53332,7 +53385,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
     const consoleOn = () => document.body.classList.contains("console");
     const inXR = () => !!app.renderer?.xr?.isPresenting;
     const keep = () => {
-      for (const o of [app.desk?.group, group, tab, app.rig]) {
+      for (const o of [app.desk?.group, group, tab, app.rig, app.video?.group]) {
         o?.traverse((m) => m.layers.enable(LAYER));
       }
       for (const h of app.xr?.hands ?? []) {
@@ -53576,6 +53629,198 @@ body.console.tapehidden #tapeback{display:inline-flex}
       return S3.shown;
     }, set onChange(f) {
       onChange = f;
+    } };
+  }
+
+  // src/video.js
+  var VIDEO = /\.(mp4|m4v|mov|webm|mkv|ogv)$/i;
+  var isVideo = (f) => /^video\//.test(f.type) || VIDEO.test(f.name ?? "");
+  function installVideo(app) {
+    const el2 = document.createElement("video");
+    el2.muted = true;
+    el2.playsInline = true;
+    el2.preload = "auto";
+    el2.crossOrigin = "anonymous";
+    el2.id = "picturewindow";
+    el2.setAttribute("aria-label", "The picture");
+    el2.hidden = true;
+    el2.style.cssText = "position:fixed;left:12px;bottom:96px;width:360px;z-index:33;border:2px solid #000;border-radius:6px;background:#000;resize:both;overflow:hidden;box-shadow:0 6px 24px #000a";
+    document.body.append(el2);
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "video/*,.mp4,.m4v,.mov,.webm,.mkv";
+    input.hidden = true;
+    document.body.append(input);
+    const map = new VideoTexture(el2);
+    map.colorSpace = SRGBColorSpace;
+    const group = new Group();
+    group.name = "picture screen";
+    group.visible = false;
+    const screen = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map, toneMapped: false }));
+    const frame = new Mesh(new BoxGeometry(1.04, 1.04, 0.04), new MeshStandardMaterial({ color: "#16191b", roughness: 0.5 }));
+    frame.position.z = -0.025;
+    group.add(frame, screen);
+    app.world.add(group);
+    const S3 = { file: null, url: null, at: 0, width: 6, shown: true, window: false, placed: false, aspect: 16 / 9, name: "" };
+    const fit = () => {
+      const w = S3.width, h = w / S3.aspect;
+      group.scale.set(w, h, 1);
+    };
+    const place3 = () => {
+      group.position.set(0, 1.4 + S3.width / S3.aspect / 2, -9);
+      group.rotation.set(0, 0, 0);
+      S3.placed = true;
+    };
+    const load = async (file) => {
+      if (S3.url) {
+        URL.revokeObjectURL(S3.url);
+      }
+      S3.file = file;
+      S3.name = file.name;
+      S3.url = URL.createObjectURL(file);
+      el2.src = S3.url;
+      await new Promise((ok, no) => {
+        el2.onloadedmetadata = ok;
+        el2.onerror = () => no(new Error("this browser cannot play that video"));
+      });
+      S3.aspect = el2.videoWidth && el2.videoHeight ? el2.videoWidth / el2.videoHeight : 16 / 9;
+      fit();
+      if (!S3.placed) {
+        place3();
+      }
+      group.visible = S3.shown;
+      el2.hidden = !S3.window;
+      app.picturing = true;
+      app.say(`${file.name}: ${Math.round(el2.duration)} seconds of picture, standing in front of you. It follows the song from ${S3.at.toFixed(1)} seconds.`);
+      app.paneStale = true;
+    };
+    const choose = () => {
+      input.value = "";
+      input.onchange = () => {
+        const f = input.files?.[0];
+        if (f) {
+          load(f).catch((e) => app.say(`The picture did not open: ${e.message}`));
+        }
+      };
+      input.click();
+    };
+    const takeSound = async () => {
+      if (!S3.file) {
+        return;
+      }
+      try {
+        const b = await app.sound.context.decodeAudioData(await S3.file.arrayBuffer()), planes = Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, i) => new Float32Array(b.getChannelData(i)));
+        const o = app.addSound(S3.name.replace(/\.[^.]+$/, "") || "Picture sound", planes, { pos: [0, 1.6, -4] });
+        o.clips[0].at = S3.at;
+        app.edited?.();
+        app.select(o.id, true);
+        app.say("The picture's own sound is a sound in the room now.");
+      } catch (e) {
+        app.say(`Its sound did not come out: ${e.message}`);
+      }
+    };
+    const remove = () => {
+      el2.pause();
+      el2.removeAttribute("src");
+      el2.load();
+      if (S3.url) {
+        URL.revokeObjectURL(S3.url);
+      }
+      S3.file = S3.url = null;
+      S3.name = "";
+      group.visible = false;
+      el2.hidden = true;
+      app.picturing = false;
+      app.paneStale = true;
+    };
+    const frameTick = () => {
+      if (!S3.file || !el2.duration) {
+        return;
+      }
+      group.visible = S3.shown;
+      el2.hidden = !S3.window;
+      const t = app.now() - S3.at, inside2 = t >= 0 && t < el2.duration;
+      if (!inside2) {
+        if (!el2.paused) {
+          el2.pause();
+        }
+        const to = Math.max(0, Math.min(el2.duration - 0.05, t));
+        if (Math.abs(el2.currentTime - to) > 0.1) {
+          el2.currentTime = to;
+        }
+        return;
+      }
+      if (app.isPlaying && !app.scrubbing) {
+        if (el2.paused) {
+          el2.currentTime = t;
+          el2.play().catch(() => {
+          });
+        } else if (Math.abs(el2.currentTime - t) > 0.12) {
+          el2.currentTime = t;
+        }
+      } else {
+        if (!el2.paused) {
+          el2.pause();
+        }
+        if (Math.abs(el2.currentTime - t) > 0.03 && !el2.seeking) {
+          el2.currentTime = t;
+        }
+      }
+    };
+    const rows = () => {
+      const out = [{ t: "buttons", opts: [{ name: S3.file ? "Choose another video" : "Choose a video to watch with the mix", do: choose }] }];
+      if (!S3.file) {
+        out.push({ t: "note", text: "Or drop a video file on the room. It plays on a screen in the room, in step with the song." });
+        return out;
+      }
+      out.push(
+        { t: "read", label: "picture", get: () => `${S3.name}, ${el2.duration ? Math.round(el2.duration) : "?"} seconds, ${el2.videoWidth}×${el2.videoHeight}` },
+        { t: "slider", k: "vat", label: "Starts in the song at", min: 0, max: Math.max(10, app.seconds), get: () => S3.at, set: (v) => {
+          S3.at = v;
+        }, fmt: (v) => `${v.toFixed(1)} s` },
+        { t: "buttons", opts: [{ name: "Start it here", do: () => {
+          S3.at = Math.max(0, app.now());
+          app.paneStale = true;
+          app.say(`The picture starts at ${S3.at.toFixed(1)} seconds.`);
+        } }, { name: "Its sound as a sound", do: takeSound }] },
+        { t: "toggle", label: "Screen in the room", get: () => S3.shown, set: (v) => {
+          S3.shown = v;
+          group.visible = v;
+        } },
+        { t: "toggle", label: "In a window too", say: "drag its corner to size it", get: () => S3.window, set: (v) => {
+          S3.window = v;
+          el2.hidden = !v;
+        } },
+        { t: "slider", k: "vwide", label: "Screen size", min: 1, max: 30, get: () => S3.width, set: (v) => {
+          S3.width = v;
+          fit();
+        }, fmt: (v) => `${v.toFixed(1)} m wide`, log: 1 },
+        { t: "slider", k: "vfar", label: "How far away", min: 2, max: 60, get: () => -group.position.z, set: (v) => {
+          group.position.z = -v;
+        }, fmt: (v) => `${v.toFixed(1)} m`, log: 1 },
+        { t: "slider", k: "vhigh", label: "How high", min: 0, max: 20, get: () => group.position.y, set: (v) => {
+          group.position.y = v;
+        }, fmt: (v) => `${v.toFixed(1)} m` },
+        { t: "buttons", opts: [{ name: "Put it back in front", do: () => {
+          place3();
+          fit();
+        } }, { name: "Remove the picture", do: remove }] }
+      );
+      return out;
+    };
+    const pick = (ray) => {
+      if (!group.visible) {
+        return null;
+      }
+      const h = ray.intersectObjects([screen, frame], false)[0];
+      return h ? { screen: true, distance: h.distance, point: h.point } : null;
+    };
+    const stick = (ay, dt) => {
+      S3.width = Math.min(30, Math.max(1, S3.width * Math.exp(-ay * dt * 1.2)));
+      fit();
+    };
+    return { load, choose, rows, frame: frameTick, pick, stick, remove, group, get on() {
+      return !!S3.file;
     } };
   }
 
@@ -55611,6 +55856,14 @@ body.console.tapehidden #tapeback{display:inline-flex}
       if (!files.length) {
         return;
       }
+      const pictures2 = files.filter(isVideo);
+      if (pictures2.length) {
+        this.video.load(pictures2[0]).catch((e) => this.say(`The picture did not open: ${e.message}`));
+        files = files.filter((f) => !isVideo(f));
+        if (!files.length) {
+          return;
+        }
+      }
       this.play(false);
       try {
         if (await this.openSession(files)) {
@@ -56896,6 +57149,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
         this.moveCamera(dt);
       }
       this.deck?.frame();
+      this.video?.frame();
       this.steer(dt);
       this.ripen();
       this.follow(real2);
@@ -57060,6 +57314,12 @@ body.console.tapehidden #tapeback{display:inline-flex}
         const d = this.deck.pick(ray);
         if (d) {
           return d;
+        }
+      }
+      if (forSlate && this.video) {
+        const v = this.video.pick(ray);
+        if (v) {
+          return v;
         }
       }
       if (this.walkOnly) {
@@ -58623,6 +58883,12 @@ body.console.tapehidden #tapeback{display:inline-flex}
         h.ray.attach(m2);
         return;
       }
+      if (hit?.screen) {
+        h.hold = { carry: app.video.group };
+        h.ray.attach(app.video.group);
+        this.buzz(h, 0.6);
+        return;
+      }
       if (hit?.deck) {
         const other2 = this.hands[1 - h.i];
         if (other2.hold?.carry === app.deck.group) {
@@ -58991,6 +59257,9 @@ body.console.tapehidden #tapeback{display:inline-flex}
         if (hit?.deck && stick) {
           app.deck.stick(ax, ay, dt);
         }
+        if (hit?.screen && stick) {
+          app.video.stick(ay, dt);
+        }
         if (hit?.board && stick) {
           const K2 = app.tracks;
           if (Math.abs(ay) > Math.abs(ax)) {
@@ -59090,7 +59359,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
           app.touch();
         } else if (h.hold?.item && !this.pair) {
           this.carry(h, dt, ax, ay, stick);
-        } else if (!h.hold && !hit?.slate && !hit?.board && !hit?.deck && stick) {
+        } else if (!h.hold && !hit?.slate && !hit?.board && !hit?.deck && !hit?.screen && stick) {
           if (h.source.handedness === "left") {
             const q = new Quaternion();
             app.camera.getWorldQuaternion(q);
@@ -59165,6 +59434,7 @@ body.console.tapehidden #tapeback{display:inline-flex}
     app.rack = new Rack(app);
     app.consoleOnly = installConsoleOnly(app);
     app.deck = installDeck(app);
+    app.video = installVideo(app);
     app.tour = installTour(app);
     app.tourStops = STOPS;
     const enter = $3("enter");

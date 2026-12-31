@@ -79,6 +79,8 @@ The room starts as clean open ground, and the mix is always held still in the ci
 
 **Tips › ? › Hear it done:** a tour of 42 stops. A sound is made here from nothing, then something is done to it: the effects every mixer knows, the same done with things in the room, the unusual (sand blowing round the drums, a fan, a revolving door, snow), and what only a room like this can do (every pitch in its own place, a sound behind you or under the floor, as big as a mountain). Each stop says what you hear and how it is done, and has Plain to hear it without. End the tour and your session comes back; Keep this keeps the stop.
 
+**The picture:** Session › *Choose a video to watch with the mix*, or drop a video file on the room. It plays on a screen standing in the room, in step with the song: it plays, pauses and follows every click and scrub. Set where in the song it starts (or *Start it here*), its size, distance and height, show it in a window over the room too, or bring its own soundtrack in as a sound. In the headset, squeeze the screen to carry it anywhere; point at it and push the stick up or down to size it. The video is not kept inside a saved .room: choose it again after opening one.
+
 ## Moving round the room
 
 - **N, or Walk only:** nothing in the room can be chosen or lit up, so the keys and the mouse only ever move you. The desk still works.
